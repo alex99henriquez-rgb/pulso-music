@@ -73,7 +73,7 @@ class _LibraryViewState extends State<LibraryView> {
           return CustomScrollView(
             slivers: [
               CupertinoSliverNavigationBar(
-                largeTitle: const Text('Biblioteca'),
+                largeTitle: Text('Biblioteca'),
                 border: null,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -85,12 +85,12 @@ class _LibraryViewState extends State<LibraryView> {
                         profiles: profiles,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
                       onPressed: () => AboutView.open(context),
-                      child: const Icon(
+                      child: Icon(
                         CupertinoIcons.info_circle,
                         color: AppleMusicTheme.accent,
                         size: 24,
@@ -114,7 +114,7 @@ class _LibraryViewState extends State<LibraryView> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: AppleMusicTheme.surfaceDark,
+                        color: AppleMusicTheme.surface(context),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: const Color(0x22FFFFFF),
@@ -133,7 +133,7 @@ class _LibraryViewState extends State<LibraryView> {
                             child: Center(
                               child: Text(
                                 activeProfile.initials,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: CupertinoColors.white,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
@@ -141,7 +141,7 @@ class _LibraryViewState extends State<LibraryView> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 11),
+                          SizedBox(width: 11),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,25 +150,25 @@ class _LibraryViewState extends State<LibraryView> {
                                   'Perfil: ${activeProfile.name}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: CupertinoColors.white,
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.labelPrimary(context),
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                const Text(
+                                Text(
                                   'Biblioteca aislada · Toca para cambiar de perfil',
                                   style: TextStyle(
-                                    color: AppleMusicTheme.labelSecondaryDark,
+                                    color: AppleMusicTheme.labelSecondary(context),
                                     fontSize: 12,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             CupertinoIcons.chevron_up_chevron_down,
-                            color: AppleMusicTheme.labelSecondaryDark,
+                            color: AppleMusicTheme.labelSecondary(context),
                             size: 16,
                           ),
                         ],
@@ -182,7 +182,7 @@ class _LibraryViewState extends State<LibraryView> {
                 builder: (context) {
                   final playlistCtrl = PlaylistScope.maybeOf(context);
                   if (playlistCtrl == null) {
-                    return const SliverToBoxAdapter(child: SizedBox.shrink());
+                    return SliverToBoxAdapter(child: SizedBox.shrink());
                   }
                   final userPlaylists = playlistCtrl.playlists;
                   return SliverToBoxAdapter(
@@ -193,16 +193,16 @@ class _LibraryViewState extends State<LibraryView> {
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 CupertinoIcons.music_note_list,
                                 color: AppleMusicTheme.accent,
                                 size: 21,
                               ),
-                              const SizedBox(width: 8),
+                              SizedBox(width: 8),
                               Text(
                                 'Playlists (${userPlaylists.length})',
-                                style: const TextStyle(
-                                  color: CupertinoColors.white,
+                                style: TextStyle(
+                                  color: AppleMusicTheme.labelPrimary(context),
                                   fontSize: 21,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -214,11 +214,11 @@ class _LibraryViewState extends State<LibraryView> {
                                   vertical: 5,
                                 ),
                                 minimumSize: Size.zero,
-                                color: AppleMusicTheme.surfaceDark,
+                                color: AppleMusicTheme.surface(context),
                                 borderRadius: BorderRadius.circular(14),
                                 onPressed: () =>
                                     _showCreatePlaylistDialog(context, playlistCtrl),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(CupertinoIcons.plus,
@@ -245,7 +245,7 @@ class _LibraryViewState extends State<LibraryView> {
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.symmetric(horizontal: 16),
                               itemCount: userPlaylists.length,
-                              separatorBuilder: (_, _) => const SizedBox(width: 12),
+                              separatorBuilder: (_, _) => SizedBox(width: 12),
                               itemBuilder: (context, i) {
                                 final pl = userPlaylists[i];
                                 final thumbs = pl.tracks.isNotEmpty
@@ -271,7 +271,7 @@ class _LibraryViewState extends State<LibraryView> {
                                           width: 118,
                                           height: 118,
                                           decoration: BoxDecoration(
-                                            color: AppleMusicTheme.surfaceDark,
+                                            color: AppleMusicTheme.surface(context),
                                             borderRadius: BorderRadius.circular(10),
                                           ),
                                           child: thumbs.isNotEmpty
@@ -281,7 +281,7 @@ class _LibraryViewState extends State<LibraryView> {
                                                   borderRadius: 10,
                                                   cdnPx: 300,
                                                 )
-                                              : const Center(
+                                              : Center(
                                                   child: Icon(
                                                     CupertinoIcons.music_note_list,
                                                     color: AppleMusicTheme.accent,
@@ -289,21 +289,21 @@ class _LibraryViewState extends State<LibraryView> {
                                                   ),
                                                 ),
                                         ),
-                                        const SizedBox(height: 6),
+                                        SizedBox(height: 6),
                                         Text(
                                           pl.name,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: CupertinoColors.white,
+                                          style: TextStyle(
+                                            color: AppleMusicTheme.labelPrimary(context),
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                         Text(
                                           '${pl.tracks.length} canciones',
-                                          style: const TextStyle(
-                                            color: AppleMusicTheme.labelSecondaryDark,
+                                          style: TextStyle(
+                                            color: AppleMusicTheme.labelSecondary(context),
                                             fontSize: 11.5,
                                           ),
                                         ),
@@ -326,15 +326,15 @@ class _LibraryViewState extends State<LibraryView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Descargando',
                           style: TextStyle(
-                            color: CupertinoColors.white,
+                            color: AppleMusicTheme.labelPrimary(context),
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: 8),
                         for (final t in tasks) _buildActiveTaskTile(t),
                       ],
                     ),
@@ -350,16 +350,16 @@ class _LibraryViewState extends State<LibraryView> {
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               CupertinoIcons.music_albums_fill,
                               color: AppleMusicTheme.accent,
                               size: 21,
                             ),
-                            const SizedBox(width: 8),
+                            SizedBox(width: 8),
                             Text(
                               'Álbumes descargados (${groupedAlbums.length})',
-                              style: const TextStyle(
-                                color: CupertinoColors.white,
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelPrimary(context),
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -373,7 +373,7 @@ class _LibraryViewState extends State<LibraryView> {
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           itemCount: groupedAlbums.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          separatorBuilder: (_, _) => SizedBox(width: 12),
                           itemBuilder: (context, i) {
                             final albName = groupedAlbums[i].key;
                             final items = groupedAlbums[i].value;
@@ -400,21 +400,21 @@ class _LibraryViewState extends State<LibraryView> {
                                       size: 132,
                                       borderRadius: 12,
                                     ),
-                                    const SizedBox(height: 6),
+                                    SizedBox(height: 6),
                                     Text(
                                       albName,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: CupertinoColors.white,
+                                      style: TextStyle(
+                                        color: AppleMusicTheme.labelPrimary(context),
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                     Text(
                                       '${items.length} canciones',
-                                      style: const TextStyle(
-                                        color: AppleMusicTheme.labelSecondaryDark,
+                                      style: TextStyle(
+                                        color: AppleMusicTheme.labelSecondary(context),
                                         fontSize: 12,
                                       ),
                                     ),
@@ -434,18 +434,18 @@ class _LibraryViewState extends State<LibraryView> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         CupertinoIcons.arrow_down_circle_fill,
                         color: AppleMusicTheme.accent,
                         size: 22,
                       ),
-                      const SizedBox(width: 8),
+                      SizedBox(width: 8),
                       Text(
                         groupedAlbums.isNotEmpty
                             ? 'Canciones sueltas (${looseEntries.length})'
                             : 'Descargas (${entries.length})',
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelPrimary(context),
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
                         ),
@@ -456,7 +456,7 @@ class _LibraryViewState extends State<LibraryView> {
                           CupertinoButton(
                             padding: const EdgeInsets.all(6),
                             minimumSize: Size.zero,
-                            color: AppleMusicTheme.surfaceDark,
+                            color: AppleMusicTheme.surface(context),
                             borderRadius: BorderRadius.circular(10),
                             onPressed: () =>
                                 setState(() => _isGridView = !_isGridView),
@@ -465,10 +465,10 @@ class _LibraryViewState extends State<LibraryView> {
                                   ? CupertinoIcons.list_bullet
                                   : CupertinoIcons.square_grid_2x2,
                               size: 16,
-                              color: CupertinoColors.white,
+                              color: AppleMusicTheme.labelPrimary(context),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          SizedBox(width: 8),
                         ],
                         CupertinoButton(
                           padding: const EdgeInsets.symmetric(
@@ -476,11 +476,11 @@ class _LibraryViewState extends State<LibraryView> {
                             vertical: 6,
                           ),
                           minimumSize: Size.zero,
-                          color: AppleMusicTheme.surfaceDark,
+                          color: AppleMusicTheme.surface(context),
                           borderRadius: BorderRadius.circular(14),
                           onPressed: () =>
                               player.playQueue(offlineTracks, shuffled: true),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(CupertinoIcons.shuffle,
@@ -503,7 +503,7 @@ class _LibraryViewState extends State<LibraryView> {
                 ),
               ),
               if (entries.isEmpty)
-                const SliverFillRemaining(
+                SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: Padding(
@@ -514,13 +514,13 @@ class _LibraryViewState extends State<LibraryView> {
                           Icon(
                             CupertinoIcons.cloud_download,
                             size: 48,
-                            color: AppleMusicTheme.labelTertiaryDark,
+                            color: AppleMusicTheme.labelTertiary(context),
                           ),
                           SizedBox(height: 12),
                           Text(
                             'Sin descargas todavía',
                             style: TextStyle(
-                              color: CupertinoColors.white,
+                              color: AppleMusicTheme.labelPrimary(context),
                               fontSize: 18,
                               fontWeight: FontWeight.w600,
                             ),
@@ -530,7 +530,7 @@ class _LibraryViewState extends State<LibraryView> {
                             'Toca "•••" en cualquier canción para guardarla en .m4a con su portada y letras para escuchar sin conexión.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: AppleMusicTheme.labelSecondaryDark,
+                              color: AppleMusicTheme.labelSecondary(context),
                               fontSize: 14,
                             ),
                           ),
@@ -540,7 +540,7 @@ class _LibraryViewState extends State<LibraryView> {
                   ),
                 )
               else if (looseEntries.isEmpty)
-                const SliverToBoxAdapter(child: SizedBox(height: 140))
+                SliverToBoxAdapter(child: SizedBox(height: 140))
               else ...[
                 if (_isGridView)
                   SliverPadding(
@@ -589,11 +589,11 @@ class _LibraryViewState extends State<LibraryView> {
                                             bottom: 8,
                                             child: Container(
                                               padding: const EdgeInsets.all(6),
-                                              decoration: const BoxDecoration(
+                                              decoration: BoxDecoration(
                                                 color: AppleMusicTheme.accent,
                                                 shape: BoxShape.circle,
                                               ),
-                                              child: const Icon(
+                                              child: Icon(
                                                 CupertinoIcons.waveform,
                                                 color: CupertinoColors.white,
                                                 size: 14,
@@ -604,7 +604,7 @@ class _LibraryViewState extends State<LibraryView> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 6),
+                                SizedBox(height: 6),
                                 Text(
                                   entry.track.title,
                                   maxLines: 1,
@@ -612,7 +612,7 @@ class _LibraryViewState extends State<LibraryView> {
                                   style: TextStyle(
                                     color: isCurrent
                                         ? AppleMusicTheme.accent
-                                        : CupertinoColors.white,
+                                        : AppleMusicTheme.labelPrimary(context),
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -621,8 +621,8 @@ class _LibraryViewState extends State<LibraryView> {
                                   entry.track.artistLine,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: AppleMusicTheme.labelSecondaryDark,
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.labelSecondary(context),
                                     fontSize: 12,
                                   ),
                                 ),
@@ -653,7 +653,7 @@ class _LibraryViewState extends State<LibraryView> {
                       childCount: looseEntries.length,
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ],
             ],
           );
@@ -670,14 +670,14 @@ class _LibraryViewState extends State<LibraryView> {
     showCupertinoDialog<void>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('Nueva playlist'),
+        title: Text('Nueva playlist'),
         content: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: CupertinoTextField(
             controller: ctrl,
             placeholder: 'Ej. Gym, C-Kan, Viaje…',
             autofocus: true,
-            style: const TextStyle(color: CupertinoColors.white),
+            style: TextStyle(color: AppleMusicTheme.labelPrimary(context)),
             decoration: BoxDecoration(
               color: const Color(0xFF2C2C2E),
               borderRadius: BorderRadius.circular(8),
@@ -688,7 +688,7 @@ class _LibraryViewState extends State<LibraryView> {
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
+            child: Text('Cancelar'),
           ),
           CupertinoDialogAction(
             isDefaultAction: true,
@@ -698,7 +698,7 @@ class _LibraryViewState extends State<LibraryView> {
               Navigator.pop(ctx);
               await playlistCtrl.createPlaylist(name);
             },
-            child: const Text('Crear'),
+            child: Text('Crear'),
           ),
         ],
       ),
@@ -711,7 +711,7 @@ class _LibraryViewState extends State<LibraryView> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppleMusicTheme.surfaceDark,
+        color: AppleMusicTheme.surface(context),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -724,19 +724,19 @@ class _LibraryViewState extends State<LibraryView> {
                   task.track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: CupertinoColors.white,
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 14.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 4),
+                SizedBox(height: 4),
                 if (task.status == DownloadStatus.failed)
                   Text(
                     task.error ?? 'Error al descargar',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: CupertinoColors.systemRed,
                       fontSize: 12,
                     ),
@@ -748,7 +748,7 @@ class _LibraryViewState extends State<LibraryView> {
                       height: 4,
                       child: Stack(
                         children: [
-                          Container(color: AppleMusicTheme.surfaceElevatedDark),
+                          Container(color: AppleMusicTheme.surfaceElevated(context)),
                           FractionallySizedBox(
                             widthFactor: task.progress.clamp(0.0, 1.0),
                             child: Container(color: AppleMusicTheme.accent),
@@ -760,11 +760,11 @@ class _LibraryViewState extends State<LibraryView> {
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Text(
             task.status == DownloadStatus.failed ? 'Error' : '$pct%',
-            style: const TextStyle(
-              color: AppleMusicTheme.labelSecondaryDark,
+            style: TextStyle(
+              color: AppleMusicTheme.labelSecondary(context),
               fontSize: 12.5,
             ),
           ),

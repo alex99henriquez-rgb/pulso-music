@@ -38,12 +38,15 @@ class MiniPlayer extends StatelessWidget {
             child: Container(
               height: 58,
               decoration: BoxDecoration(
-                color: const Color(0xCC242428),
+                color: AppleMusicTheme.miniPlayerBg(context),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0x22FFFFFF), width: 0.5),
+                border: Border.all(
+                  color: AppleMusicTheme.separator(context),
+                  width: 0.5,
+                ),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x55000000),
+                    color: Color(0x33000000),
                     blurRadius: 16,
                     offset: Offset(0, 6),
                   ),
@@ -75,8 +78,8 @@ class MiniPlayer extends StatelessWidget {
                                   track.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: CupertinoColors.white,
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.labelPrimary(context),
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -86,8 +89,8 @@ class MiniPlayer extends StatelessWidget {
                                     track.artistLine,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppleMusicTheme.labelSecondaryDark,
+                                    style: TextStyle(
+                                      color: AppleMusicTheme.labelSecondary(context),
                                       fontSize: 12.5,
                                     ),
                                   ),
@@ -108,7 +111,7 @@ class MiniPlayer extends StatelessWidget {
                                 player.isPlaying
                                     ? CupertinoIcons.pause_fill
                                     : CupertinoIcons.play_fill,
-                                color: CupertinoColors.white,
+                                color: AppleMusicTheme.labelPrimary(context),
                                 size: 22,
                               ),
                             ),
@@ -116,9 +119,9 @@ class MiniPlayer extends StatelessWidget {
                             padding: const EdgeInsets.only(left: 2, right: 4),
                             minimumSize: const Size(36, 36),
                             onPressed: player.skipNext,
-                            child: const Icon(
+                            child: Icon(
                               CupertinoIcons.forward_fill,
-                              color: CupertinoColors.white,
+                              color: AppleMusicTheme.labelPrimary(context),
                               size: 20,
                             ),
                           ),

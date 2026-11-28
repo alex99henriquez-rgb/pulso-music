@@ -32,7 +32,7 @@ Future<void> main() async {
   _globalAudioHandler = await AudioService.init(
     builder: () => ApoloAudioHandler(),
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.ytmrs.apple_ytm.channel.audio',
+      androidNotificationChannelId: 'mx.com.softwarescobedo.apolo.channel.audio',
       androidNotificationChannelName: 'Apolo',
       androidNotificationChannelDescription: 'Controles de reproducción de Apolo',
       androidNotificationIcon: 'drawable/ic_stat_apolo',
@@ -77,10 +77,14 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final PlaylistController _playlistController;
   late final ProfileController _profileController;
 
+  Brightness _platformBrightness =
+      WidgetsBinding.instance.platformDispatcher.platformBrightness;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _syncSystemOverlay(_platformBrightness);
     _audioHandler = widget.audioHandler ?? ApoloAudioHandler();
     _innerTubeDao = InnerTubeDao();
     _ytmDao = YtmDao(_innerTubeDao);
@@ -128,6 +132,23 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangePlatformBrightness() {
+    final next = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    if (next != _platformBrightness) {
+      setState(() => _platformBrightness = next);
+      _syncSystemOverlay(next);
+    }
+  }
+
+  void _syncSystemOverlay(Brightness brightness) {
+    SystemChrome.setSystemUIOverlayStyle(
+      brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+    );
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _telemetryDao.setAppForeground(state == AppLifecycleState.resumed);
   }
@@ -152,12 +173,13 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = _platformBrightness == Brightness.dark;
     return PlaylistScope(
       controller: _playlistController,
       child: CupertinoApp(
         title: 'Apolo',
         debugShowCheckedModeBanner: false,
-        theme: AppleMusicTheme.darkTheme,
+        theme: isDark ? AppleMusicTheme.darkTheme : AppleMusicTheme.lightTheme,
         home: RootShell(
           ytmDao: _ytmDao,
           homeController: _homeController,

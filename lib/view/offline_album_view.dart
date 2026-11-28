@@ -74,49 +74,49 @@ class OfflineAlbumView extends StatelessWidget {
                             cdnPx: 800,
                           ),
                         ),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       Text(
                         albumTitle,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelPrimary(context),
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.4,
                         ),
                       ),
                       if (artistLine.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        SizedBox(height: 4),
                         Text(
                           artistLine,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppleMusicTheme.accent,
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 4),
+                      SizedBox(height: 4),
                       Text(
                         '${sorted.length} ${sorted.length == 1 ? 'canción descargada' : 'canciones descargadas'}',
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 13,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      SizedBox(height: 18),
                       Row(
                         children: [
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: tracks.isEmpty
                                   ? null
                                   : () => player.playQueue(tracks),
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.play_fill,
@@ -134,10 +134,10 @@ class OfflineAlbumView extends StatelessWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          SizedBox(width: 12),
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: tracks.isEmpty
@@ -146,7 +146,7 @@ class OfflineAlbumView extends StatelessWidget {
                                         tracks,
                                         shuffled: true,
                                       ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.shuffle,
@@ -189,7 +189,7 @@ class OfflineAlbumView extends StatelessWidget {
                   childCount: sorted.length,
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              SliverToBoxAdapter(child: SizedBox(height: 140)),
             ],
           );
         },

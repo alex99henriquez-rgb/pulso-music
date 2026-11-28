@@ -52,8 +52,8 @@ class TrackTile extends StatelessWidget {
                       )
                     : Text(
                         '$trackNumber',
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 15,
                         ),
                       ),
@@ -101,7 +101,7 @@ class TrackTile extends StatelessWidget {
                           style: TextStyle(
                             color: isCurrent
                                 ? AppleMusicTheme.accent
-                                : AppleMusicTheme.labelPrimaryDark,
+                                : AppleMusicTheme.labelPrimary(context),
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
                           ),
@@ -131,10 +131,10 @@ class TrackTile extends StatelessWidget {
                   Row(
                     children: [
                       if (downloaded) ...[
-                        const Icon(
+                        Icon(
                           CupertinoIcons.arrow_down_circle_fill,
                           size: 13,
-                          color: AppleMusicTheme.labelSecondaryDark,
+                          color: AppleMusicTheme.labelSecondary(context),
                         ),
                         const SizedBox(width: 4),
                       ],
@@ -145,8 +145,8 @@ class TrackTile extends StatelessWidget {
                               : (track.album?.name ?? ''),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppleMusicTheme.labelSecondaryDark,
+                          style: TextStyle(
+                            color: AppleMusicTheme.labelSecondary(context),
                             fontSize: 13.5,
                           ),
                         ),
@@ -169,9 +169,9 @@ class TrackTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               minimumSize: const Size(32, 32),
               onPressed: () => _showActions(context, downloaded),
-              child: const Icon(
+              child: Icon(
                 CupertinoIcons.ellipsis,
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: AppleMusicTheme.labelSecondary(context),
                 size: 19,
               ),
             ),

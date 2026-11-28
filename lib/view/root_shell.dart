@@ -86,10 +86,13 @@ class _RootShellState extends State<RootShell> {
           controller: _tabController,
           tabBar: CupertinoTabBar(
             activeColor: AppleMusicTheme.accent,
-            inactiveColor: AppleMusicTheme.labelSecondaryDark,
-            backgroundColor: const Color(0xE0141416),
-            border: const Border(
-              top: BorderSide(color: Color(0x22FFFFFF), width: 0.5),
+            inactiveColor: AppleMusicTheme.labelSecondary(context),
+            backgroundColor: AppleMusicTheme.tabBarBg(context),
+            border: Border(
+              top: BorderSide(
+                color: AppleMusicTheme.separator(context),
+                width: 0.5,
+              ),
             ),
             items: const [
               BottomNavigationBarItem(

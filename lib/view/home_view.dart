@@ -111,7 +111,7 @@ class _HomeViewState extends State<HomeView> {
           return CustomScrollView(
             slivers: [
               CupertinoSliverNavigationBar(
-                largeTitle: const Text('Inicio'),
+                largeTitle: Text('Inicio'),
                 border: null,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -123,12 +123,12 @@ class _HomeViewState extends State<HomeView> {
                         profiles: widget.profiles,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
                       onPressed: () => AboutView.open(context),
-                      child: const Icon(
+                      child: Icon(
                         CupertinoIcons.info_circle,
                         color: AppleMusicTheme.accent,
                         size: 24,
@@ -150,7 +150,7 @@ class _HomeViewState extends State<HomeView> {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                       itemCount: page.chips.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      separatorBuilder: (_, _) => SizedBox(width: 8),
                       itemBuilder: (context, i) {
                         final chip = page.chips[i];
                         return GestureDetector(
@@ -162,7 +162,7 @@ class _HomeViewState extends State<HomeView> {
                             decoration: BoxDecoration(
                               color: chip.selected
                                   ? AppleMusicTheme.accent
-                                  : AppleMusicTheme.surfaceDark,
+                                  : AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(18),
                             ),
                             child: Text(
@@ -184,7 +184,7 @@ class _HomeViewState extends State<HomeView> {
               if (widget.controller.loading &&
                   page.shelves.isEmpty &&
                   !showOfflineHome)
-                const SliverFillRemaining(
+                SliverFillRemaining(
                   child: Center(child: CupertinoActivityIndicator(radius: 14)),
                 )
               else if (showOfflineHome)
@@ -202,23 +202,23 @@ class _HomeViewState extends State<HomeView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             CupertinoIcons.wifi_slash,
                             size: 40,
-                            color: AppleMusicTheme.labelSecondaryDark,
+                            color: AppleMusicTheme.labelSecondary(context),
                           ),
-                          const SizedBox(height: 12),
+                          SizedBox(height: 12),
                           Text(
                             widget.controller.error!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppleMusicTheme.labelSecondaryDark,
+                            style: TextStyle(
+                              color: AppleMusicTheme.labelSecondary(context),
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          SizedBox(height: 14),
                           CupertinoButton.filled(
                             onPressed: () => _loadHome(),
-                            child: const Text('Reintentar'),
+                            child: Text('Reintentar'),
                           ),
                         ],
                       ),
@@ -239,12 +239,12 @@ class _HomeViewState extends State<HomeView> {
                             ? const CupertinoActivityIndicator()
                             : CupertinoButton(
                                 onPressed: widget.controller.loadMore,
-                                child: const Text('Cargar más'),
+                                child: Text('Cargar más'),
                               ),
                       ),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ],
             ],
           );
@@ -281,34 +281,34 @@ class _HomeViewState extends State<HomeView> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: AppleMusicTheme.surfaceDark,
+              color: AppleMusicTheme.surface(context),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0x28FFFFFF), width: 0.7),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   CupertinoIcons.wifi_slash,
                   color: AppleMusicTheme.accent,
                   size: 18,
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Modo sin conexión',
                         style: TextStyle(
-                          color: CupertinoColors.white,
+                          color: AppleMusicTheme.labelPrimary(context),
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
                         'Mostrando música de ${widget.profiles.activeProfile.name}',
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 12,
                         ),
                       ),
@@ -321,7 +321,7 @@ class _HomeViewState extends State<HomeView> {
                   color: AppleMusicTheme.accentSoft,
                   borderRadius: BorderRadius.circular(12),
                   onPressed: () => _loadHome(),
-                  child: const Text(
+                  child: Text(
                     'Reconectar',
                     style: TextStyle(
                       color: AppleMusicTheme.accent,
@@ -342,12 +342,12 @@ class _HomeViewState extends State<HomeView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
                 child: Text(
                   'Tus Playlists',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
@@ -360,7 +360,7 @@ class _HomeViewState extends State<HomeView> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: playlists.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  separatorBuilder: (_, _) => SizedBox(width: 12),
                   itemBuilder: (context, i) {
                     final pl = playlists[i];
                     final firstTrack = pl.tracks.isNotEmpty ? pl.tracks.first : null;
@@ -390,7 +390,7 @@ class _HomeViewState extends State<HomeView> {
                               width: 128,
                               height: 128,
                               decoration: BoxDecoration(
-                                color: AppleMusicTheme.surfaceDark,
+                                color: AppleMusicTheme.surface(context),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: firstTrack != null
@@ -400,7 +400,7 @@ class _HomeViewState extends State<HomeView> {
                                       size: 128,
                                       borderRadius: 10,
                                     )
-                                  : const Center(
+                                  : Center(
                                       child: Icon(
                                         CupertinoIcons.music_note_list,
                                         color: AppleMusicTheme.accent,
@@ -408,21 +408,21 @@ class _HomeViewState extends State<HomeView> {
                                       ),
                                     ),
                             ),
-                            const SizedBox(height: 6),
+                            SizedBox(height: 6),
                             Text(
                               pl.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: CupertinoColors.white,
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelPrimary(context),
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
                               '${pl.tracks.length} canciones',
-                              style: const TextStyle(
-                                color: AppleMusicTheme.labelSecondaryDark,
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelSecondary(context),
                                 fontSize: 12,
                               ),
                             ),
@@ -443,12 +443,12 @@ class _HomeViewState extends State<HomeView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
                 child: Text(
                   'Álbumes descargados',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
@@ -461,7 +461,7 @@ class _HomeViewState extends State<HomeView> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: downloadedAlbums.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  separatorBuilder: (_, _) => SizedBox(width: 12),
                   itemBuilder: (context, i) {
                     final albName = downloadedAlbums[i].key;
                     final items = downloadedAlbums[i].value;
@@ -488,21 +488,21 @@ class _HomeViewState extends State<HomeView> {
                               size: 128,
                               borderRadius: 10,
                             ),
-                            const SizedBox(height: 6),
+                            SizedBox(height: 6),
                             Text(
                               albName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: CupertinoColors.white,
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelPrimary(context),
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
                               '${items.length} ${items.length == 1 ? 'canción' : 'canciones'}',
-                              style: const TextStyle(
-                                color: AppleMusicTheme.labelSecondaryDark,
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelSecondary(context),
                                 fontSize: 12,
                               ),
                             ),
@@ -526,8 +526,8 @@ class _HomeViewState extends State<HomeView> {
               children: [
                 Text(
                   'Canciones descargadas (${downloads.length})',
-                  style: const TextStyle(
-                    color: CupertinoColors.white,
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 21,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
@@ -537,11 +537,11 @@ class _HomeViewState extends State<HomeView> {
                 CupertinoButton(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   minimumSize: Size.zero,
-                  color: AppleMusicTheme.surfaceDark,
+                  color: AppleMusicTheme.surface(context),
                   borderRadius: BorderRadius.circular(14),
                   onPressed: () =>
                       widget.player.playQueue(offlineTracks, shuffled: true),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(CupertinoIcons.shuffle,
@@ -608,11 +608,11 @@ class _HomeViewState extends State<HomeView> {
                                     bottom: 8,
                                     child: Container(
                                       padding: const EdgeInsets.all(6),
-                                      decoration: const BoxDecoration(
+                                      decoration: BoxDecoration(
                                         color: AppleMusicTheme.accent,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(
+                                      child: Icon(
                                         CupertinoIcons.waveform,
                                         color: CupertinoColors.white,
                                         size: 14,
@@ -624,7 +624,7 @@ class _HomeViewState extends State<HomeView> {
                           },
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      SizedBox(height: 6),
                       Text(
                         d.track.title,
                         maxLines: 1,
@@ -632,7 +632,7 @@ class _HomeViewState extends State<HomeView> {
                         style: TextStyle(
                           color: isCurrent
                               ? AppleMusicTheme.accent
-                              : CupertinoColors.white,
+                              : AppleMusicTheme.labelPrimary(context),
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -643,8 +643,8 @@ class _HomeViewState extends State<HomeView> {
                             : 'Offline',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 12,
                         ),
                       ),
@@ -657,7 +657,7 @@ class _HomeViewState extends State<HomeView> {
           ),
         ),
       ],
-      const SliverToBoxAdapter(child: SizedBox(height: 140)),
+      SliverToBoxAdapter(child: SizedBox(height: 140)),
     ];
   }
 
@@ -692,7 +692,7 @@ class _HomeViewState extends State<HomeView> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: shelf.cards.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              separatorBuilder: (_, _) => SizedBox(width: 12),
               itemBuilder: (context, i) {
                 final card = shelf.cards[i];
                 return GestureDetector(
@@ -710,13 +710,13 @@ class _HomeViewState extends State<HomeView> {
                           borderRadius: 10,
                           round: card.round,
                         ),
-                        const SizedBox(height: 7),
+                        SizedBox(height: 7),
                         Text(
                           card.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: CupertinoColors.white,
+                          style: TextStyle(
+                            color: AppleMusicTheme.labelPrimary(context),
                             fontSize: 14.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -726,8 +726,8 @@ class _HomeViewState extends State<HomeView> {
                             card.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppleMusicTheme.labelSecondaryDark,
+                            style: TextStyle(
+                              color: AppleMusicTheme.labelSecondary(context),
                               fontSize: 13,
                             ),
                           ),
@@ -752,8 +752,8 @@ class _HomeViewState extends State<HomeView> {
           if (shelf.strapline != null && shelf.strapline!.isNotEmpty)
             Text(
               shelf.strapline!.toUpperCase(),
-              style: const TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+              style: TextStyle(
+                color: AppleMusicTheme.labelSecondary(context),
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.6,
@@ -761,8 +761,8 @@ class _HomeViewState extends State<HomeView> {
             ),
           Text(
             shelf.title,
-            style: const TextStyle(
-              color: CupertinoColors.white,
+            style: TextStyle(
+              color: AppleMusicTheme.labelPrimary(context),
               fontSize: 22,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.4,

@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  Desarrollado por <strong>Ing. Richard García Escobedo</strong> · <strong>Software Escobedo</strong>
+  Desarrollado por <strong>Ing. Richard García Escobedo</strong> · <strong><a href="https://softwarescobedo.com.mx">Software Escobedo</a></strong> (<code>softwarescobedo.com.mx</code>)
 </p>
 
 ---

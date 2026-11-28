@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app/apple_music_theme.dart';
 import '../dao/update_dao.dart';
@@ -8,8 +9,7 @@ import 'feedback_view.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
 /// iOS / Apple Music-style "Información" screen for Apolo by Software Escobedo,
-/// crediting Ing. Richard García Escobedo and ytm-rs (grapedjuice) as the base
-/// project adapted for Apolo.
+/// crediting Ing. Richard García Escobedo, softwarescobedo.com.mx, and ytm-rs.
 class AboutView extends StatefulWidget {
   const AboutView({super.key});
 
@@ -24,10 +24,20 @@ class AboutView extends StatefulWidget {
 }
 
 class _AboutViewState extends State<AboutView> {
+  static const String _websiteUrl = 'https://softwarescobedo.com.mx';
   static const String _ytmRsRepoUrl = 'https://github.com/grapedjuice/ytm-rs';
   bool _copied = false;
   bool _checkingUpdate = false;
   String? _updateStatus;
+
+  Future<void> _openWebsite() async {
+    try {
+      await launchUrl(
+        Uri.parse(_websiteUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+  }
 
   Future<void> _checkUpdates() async {
     if (_checkingUpdate) return;
@@ -55,8 +65,14 @@ class _AboutViewState extends State<AboutView> {
 
   @override
   Widget build(BuildContext context) {
+    final bg = AppleMusicTheme.bg(context);
+    final surface = AppleMusicTheme.surface(context);
+    final primary = AppleMusicTheme.labelPrimary(context);
+    final secondary = AppleMusicTheme.labelSecondary(context);
+    final tertiary = AppleMusicTheme.labelTertiary(context);
+
     return CupertinoPageScaffold(
-      backgroundColor: AppleMusicTheme.backgroundDark,
+      backgroundColor: bg,
       navigationBar: const CupertinoNavigationBar(
         middle: Text('Información'),
       ),
@@ -71,17 +87,14 @@ class _AboutViewState extends State<AboutView> {
               SvgPicture.asset(
                 'iconos-svg/app/icono-app-con-nombre.svg',
                 height: 44,
-                colorFilter: const ColorFilter.mode(
-                  CupertinoColors.white,
-                  BlendMode.srcIn,
-                ),
+                colorFilter: ColorFilter.mode(primary, BlendMode.srcIn),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Tu música favorita con una experiencia fluida y moderna.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: AppleMusicTheme.labelSecondaryDark,
+                  color: secondary,
                   fontSize: 13.5,
                 ),
               ),
@@ -110,27 +123,24 @@ class _AboutViewState extends State<AboutView> {
 
           const SizedBox(height: 28),
 
-          // WhatsApp Community Channel Section
+          // WhatsApp Community Channel, Feedback & Updates Section
           CupertinoListSection.insetGrouped(
-            backgroundColor: AppleMusicTheme.backgroundDark,
-            header: const Text(
+            backgroundColor: bg,
+            header: Text(
               'COMUNIDAD Y NOVEDADES',
               style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: secondary,
                 fontSize: 12,
                 letterSpacing: 0.6,
               ),
             ),
-            footer: const Text(
+            footer: Text(
               'Mantente al día con nuevas versiones, funciones y noticias de Apolo Music en nuestro canal oficial de WhatsApp.',
-              style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: secondary, fontSize: 12),
             ),
             children: [
               CupertinoListTile.notched(
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 leadingSize: 40,
                 onTap: () => WhatsAppCommunity.openChannel(),
@@ -147,20 +157,17 @@ class _AboutViewState extends State<AboutView> {
                     size: 21,
                   ),
                 ),
-                title: const Text(
+                title: Text(
                   'Canal Oficial de WhatsApp',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: primary,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Únete a la comunidad para novedades y avisos',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: secondary, fontSize: 13),
                 ),
                 trailing: const Icon(
                   CupertinoIcons.arrow_up_right_square,
@@ -169,7 +176,7 @@ class _AboutViewState extends State<AboutView> {
                 ),
               ),
               CupertinoListTile.notched(
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 leadingSize: 40,
                 onTap: () => FeedbackView.open(context),
@@ -186,29 +193,26 @@ class _AboutViewState extends State<AboutView> {
                     size: 20,
                   ),
                 ),
-                title: const Text(
+                title: Text(
                   'Recomendaciones y Errores',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: primary,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Envía sugerencias o reporta fallos al equipo',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: secondary, fontSize: 13),
                 ),
-                trailing: const Icon(
+                trailing: Icon(
                   CupertinoIcons.chevron_forward,
-                  color: AppleMusicTheme.labelSecondaryDark,
+                  color: secondary,
                   size: 18,
                 ),
               ),
               CupertinoListTile.notched(
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 leadingSize: 40,
                 onTap: _checkingUpdate ? null : _checkUpdates,
@@ -225,77 +229,92 @@ class _AboutViewState extends State<AboutView> {
                     size: 22,
                   ),
                 ),
-                title: const Text(
+                title: Text(
                   'Buscar actualizaciones',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: primary,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
                   _updateStatus ?? 'Verifica nuevas versiones en GitHub Releases',
-                  style: const TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: secondary, fontSize: 13),
                 ),
                 trailing: _checkingUpdate
                     ? const CupertinoActivityIndicator(radius: 9)
-                    : const Icon(
+                    : Icon(
                         CupertinoIcons.chevron_forward,
-                        color: AppleMusicTheme.labelSecondaryDark,
+                        color: secondary,
                         size: 18,
                       ),
               ),
             ],
           ),
 
-          // Software Escobedo Developer Card (with official SVG logos)
+          // Software Escobedo Developer Card (with official SVG logos & website)
           CupertinoListSection.insetGrouped(
-            backgroundColor: AppleMusicTheme.backgroundDark,
-            header: const Text(
+            backgroundColor: bg,
+            header: Text(
               'DESARROLLADO POR',
               style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: secondary,
                 fontSize: 12,
                 letterSpacing: 0.6,
               ),
             ),
             children: [
               Container(
-                color: AppleMusicTheme.surfaceDark,
+                color: surface,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                 child: Center(
                   child: SvgPicture.asset(
                     'iconos-svg/logo-softwarescobedo.svg',
                     height: 52,
-                    colorFilter: const ColorFilter.mode(
-                      CupertinoColors.white,
-                      BlendMode.srcIn,
-                    ),
+                    colorFilter: ColorFilter.mode(primary, BlendMode.srcIn),
                   ),
                 ),
               ),
               CupertinoListTile.notched(
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 leadingSize: 44,
                 leading: const _SoftwareEscobedoIsotipo(),
-                title: const Text(
+                title: Text(
                   'Ing. Richard García Escobedo',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: primary,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Software Escobedo',
+                  style: TextStyle(color: secondary, fontSize: 13.5),
+                ),
+              ),
+              CupertinoListTile.notched(
+                backgroundColor: surface,
+                onTap: _openWebsite,
+                leading: const Icon(
+                  CupertinoIcons.globe,
+                  color: AppleMusicTheme.accent,
+                ),
+                title: Text(
+                  'Página oficial',
+                  style: TextStyle(color: primary),
+                ),
+                subtitle: const Text(
+                  'softwarescobedo.com.mx',
                   style: TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
-                    fontSize: 13.5,
+                    color: CupertinoColors.systemBlue,
+                    fontSize: 13,
                   ),
+                ),
+                trailing: Icon(
+                  CupertinoIcons.arrow_up_right_square,
+                  size: 18,
+                  color: secondary,
                 ),
               ),
             ],
@@ -303,34 +322,31 @@ class _AboutViewState extends State<AboutView> {
 
           // Credits & Attribution to ytm-rs (fork / backend base)
           CupertinoListSection.insetGrouped(
-            backgroundColor: AppleMusicTheme.backgroundDark,
-            header: const Text(
+            backgroundColor: bg,
+            header: Text(
               'CRÉDITOS Y RECONOCIMIENTOS',
               style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: secondary,
                 fontSize: 12,
                 letterSpacing: 0.6,
               ),
             ),
-            footer: const Text(
+            footer: Text(
               'Apolo está desarrollado como una adaptación basada en ytm-rs (creado por grapedjuice y su comunidad bajo licencia GPL-3.0), utilizado como proyecto base y backend de referencia para ofrecer la mejor experiencia musical.',
-              style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: secondary, fontSize: 12),
             ),
             children: [
-              const CupertinoListTile(
-                backgroundColor: AppleMusicTheme.surfaceDark,
-                leading: Icon(
+              CupertinoListTile(
+                backgroundColor: surface,
+                leading: const Icon(
                   CupertinoIcons.sparkles,
                   color: CupertinoColors.systemOrange,
                 ),
                 title: Text(
                   'Proyecto Base / Fork',
-                  style: TextStyle(color: CupertinoColors.white),
+                  style: TextStyle(color: primary),
                 ),
-                additionalInfo: Text(
+                additionalInfo: const Text(
                   'ytm-rs',
                   style: TextStyle(
                     color: AppleMusicTheme.accent,
@@ -338,34 +354,31 @@ class _AboutViewState extends State<AboutView> {
                   ),
                 ),
               ),
-              const CupertinoListTile(
-                backgroundColor: AppleMusicTheme.surfaceDark,
-                leading: Icon(
+              CupertinoListTile(
+                backgroundColor: surface,
+                leading: const Icon(
                   CupertinoIcons.person_2_fill,
                   color: CupertinoColors.systemTeal,
                 ),
                 title: Text(
                   'Autores de ytm-rs',
-                  style: TextStyle(color: CupertinoColors.white),
+                  style: TextStyle(color: primary),
                 ),
                 additionalInfo: Text(
                   'grapedjuice & colaboradores',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: secondary, fontSize: 13),
                 ),
               ),
               CupertinoListTile.notched(
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 onTap: _copyRepoUrl,
                 leading: const Icon(
                   CupertinoIcons.link,
                   color: CupertinoColors.systemBlue,
                 ),
-                title: const Text(
+                title: Text(
                   'Repositorio oficial de ytm-rs',
-                  style: TextStyle(color: CupertinoColors.white),
+                  style: TextStyle(color: primary),
                 ),
                 subtitle: const Text(
                   _ytmRsRepoUrl,
@@ -379,9 +392,7 @@ class _AboutViewState extends State<AboutView> {
                       ? CupertinoIcons.checkmark_alt
                       : CupertinoIcons.doc_on_doc,
                   size: 18,
-                  color: _copied
-                      ? CupertinoColors.systemGreen
-                      : AppleMusicTheme.labelSecondaryDark,
+                  color: _copied ? CupertinoColors.systemGreen : secondary,
                 ),
               ),
             ],
@@ -390,26 +401,24 @@ class _AboutViewState extends State<AboutView> {
           const SizedBox(height: 28),
 
           // Footer copyright
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               children: [
                 Text(
-                  '© 2026 Software Escobedo',
+                  '© 2026 Software Escobedo · softwarescobedo.com.mx',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: AppleMusicTheme.labelSecondaryDark,
+                    color: secondary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
                   'Ing. Richard García Escobedo · Apolo Music\nAgradecimientos especiales a ytm-rs y su comunidad open-source.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelTertiaryDark,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: tertiary, fontSize: 12),
                 ),
               ],
             ),

@@ -64,7 +64,7 @@ class _CollectionViewState extends State<CollectionView> {
             return CupertinoButton(
               padding: EdgeInsets.zero,
               onPressed: () => widget.downloads.downloadMany(col.tracks),
-              child: const Icon(CupertinoIcons.arrow_down_circle, size: 22),
+              child: Icon(CupertinoIcons.arrow_down_circle, size: 22),
             );
           },
         ),
@@ -73,7 +73,7 @@ class _CollectionViewState extends State<CollectionView> {
         listenable: Listenable.merge([_controller, widget.player, widget.downloads]),
         builder: (context, _) {
           if (_controller.loading) {
-            return const Center(child: CupertinoActivityIndicator(radius: 14));
+            return Center(child: CupertinoActivityIndicator(radius: 14));
           }
           if (_controller.error != null) {
             return Center(
@@ -84,16 +84,16 @@ class _CollectionViewState extends State<CollectionView> {
                   children: [
                     Text(
                       _controller.error!,
-                      style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
+                      style: TextStyle(color: AppleMusicTheme.labelSecondary(context)),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: 12),
                     CupertinoButton.filled(
                       onPressed: () => _controller.loadCollection(
                         widget.browseId,
                         isAlbum: widget.isAlbum,
                       ),
-                      child: const Text('Reintentar'),
+                      child: Text('Reintentar'),
                     ),
                   ],
                 ),
@@ -129,23 +129,23 @@ class _CollectionViewState extends State<CollectionView> {
                           cdnPx: 800,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      SizedBox(height: 18),
                       Text(
                         col.title,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelPrimary(context),
                           fontSize: 22,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.4,
                         ),
                       ),
                       if (col.artists.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        SizedBox(height: 4),
                         Text(
                           col.artists.map((a) => a.name).join(', '),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppleMusicTheme.accent,
                             fontSize: 17,
                             fontWeight: FontWeight.w500,
@@ -153,23 +153,23 @@ class _CollectionViewState extends State<CollectionView> {
                         ),
                       ],
                       if (col.subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        SizedBox(height: 4),
                         Text(
                           col.subtitle,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppleMusicTheme.labelSecondaryDark,
+                          style: TextStyle(
+                            color: AppleMusicTheme.labelSecondary(context),
                             fontSize: 13,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 18),
+                      SizedBox(height: 18),
                       // Apple Music Play / Shuffle pill buttons
                       Row(
                         children: [
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: col.tracks.isEmpty
@@ -184,7 +184,7 @@ class _CollectionViewState extends State<CollectionView> {
                                               : widget.initialTitle,
                                         ),
                                       ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.play_fill,
@@ -202,10 +202,10 @@ class _CollectionViewState extends State<CollectionView> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          SizedBox(width: 12),
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: col.tracks.isEmpty
@@ -221,7 +221,7 @@ class _CollectionViewState extends State<CollectionView> {
                                               : widget.initialTitle,
                                         ),
                                       ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.shuffle,
@@ -270,7 +270,7 @@ class _CollectionViewState extends State<CollectionView> {
                   childCount: col.tracks.length,
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              SliverToBoxAdapter(child: SizedBox(height: 140)),
             ],
           );
         },

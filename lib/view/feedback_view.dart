@@ -100,8 +100,15 @@ class _FeedbackViewState extends State<FeedbackView> {
 
   @override
   Widget build(BuildContext context) {
+    final bg = AppleMusicTheme.bg(context);
+    final surface = AppleMusicTheme.surface(context);
+    final primary = AppleMusicTheme.labelPrimary(context);
+    final secondary = AppleMusicTheme.labelSecondary(context);
+    final tertiary = AppleMusicTheme.labelTertiary(context);
+    final sep = AppleMusicTheme.separator(context);
+
     return CupertinoPageScaffold(
-      backgroundColor: AppleMusicTheme.backgroundDark,
+      backgroundColor: bg,
       navigationBar: const CupertinoNavigationBar(
         middle: Text('Soporte y Sugerencias'),
       ),
@@ -110,20 +117,20 @@ class _FeedbackViewState extends State<FeedbackView> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 112, 20, 140),
           children: [
-            const Text(
+            Text(
               'Tu opinión mejora Apolo',
               style: TextStyle(
-                color: CupertinoColors.white,
+                color: primary,
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.5,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'Envíanos tus recomendaciones o repórtanos cualquier error que encuentres para darle seguimiento.',
               style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: secondary,
                 fontSize: 14,
                 height: 1.35,
               ),
@@ -135,7 +142,7 @@ class _FeedbackViewState extends State<FeedbackView> {
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<FeedbackType>(
                 groupValue: _tipo,
-                backgroundColor: AppleMusicTheme.surfaceDark,
+                backgroundColor: surface,
                 thumbColor: AppleMusicTheme.accent,
                 onValueChanged: (v) {
                   if (v != null) {
@@ -146,24 +153,28 @@ class _FeedbackViewState extends State<FeedbackView> {
                     });
                   }
                 },
-                children: const {
+                children: {
                   FeedbackType.recomendacion: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       'Recomendación',
                       style: TextStyle(
-                        color: CupertinoColors.white,
+                        color: _tipo == FeedbackType.recomendacion
+                            ? CupertinoColors.white
+                            : primary,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                   FeedbackType.error: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       'Reporte de error',
                       style: TextStyle(
-                        color: CupertinoColors.white,
+                        color: _tipo == FeedbackType.error
+                            ? CupertinoColors.white
+                            : primary,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -174,10 +185,10 @@ class _FeedbackViewState extends State<FeedbackView> {
             ),
 
             const SizedBox(height: 22),
-            const Text(
+            Text(
               'TU CORREO ELECTRÓNICO',
               style: TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+                color: secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.6,
@@ -189,15 +200,13 @@ class _FeedbackViewState extends State<FeedbackView> {
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
               placeholder: 'ejemplo@correo.com',
-              placeholderStyle: const TextStyle(
-                color: AppleMusicTheme.labelTertiaryDark,
-              ),
-              style: const TextStyle(color: CupertinoColors.white, fontSize: 15.5),
+              placeholderStyle: TextStyle(color: tertiary),
+              style: TextStyle(color: primary, fontSize: 15.5),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(
-                color: AppleMusicTheme.surfaceDark,
+                color: surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0x22FFFFFF), width: 0.8),
+                border: Border.all(color: sep, width: 0.8),
               ),
             ),
 
@@ -206,8 +215,8 @@ class _FeedbackViewState extends State<FeedbackView> {
               _tipo == FeedbackType.error
                   ? 'DESCRIBE EL ERROR Y CÓMO REPRODUCIRLO'
                   : 'TU RECOMENDACIÓN O IDEA',
-              style: const TextStyle(
-                color: AppleMusicTheme.labelSecondaryDark,
+              style: TextStyle(
+                color: secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.6,
@@ -222,15 +231,13 @@ class _FeedbackViewState extends State<FeedbackView> {
               placeholder: _tipo == FeedbackType.error
                   ? 'Ej. Al entrar a un artista y abrir su playlist…'
                   : 'Ej. Me gustaría poder ordenar mis playlists por fecha…',
-              placeholderStyle: const TextStyle(
-                color: AppleMusicTheme.labelTertiaryDark,
-              ),
-              style: const TextStyle(color: CupertinoColors.white, fontSize: 15.5),
+              placeholderStyle: TextStyle(color: tertiary),
+              style: TextStyle(color: primary, fontSize: 15.5),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppleMusicTheme.surfaceDark,
+                color: surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0x22FFFFFF), width: 0.8),
+                border: Border.all(color: sep, width: 0.8),
               ),
             ),
 

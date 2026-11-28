@@ -75,7 +75,7 @@ class _SearchViewState extends State<SearchView> {
                 ),
               ),
               if (widget.controller.searching)
-                const SliverFillRemaining(
+                SliverFillRemaining(
                   child: Center(child: CupertinoActivityIndicator(radius: 14)),
                 )
               else if (suggestions.isNotEmpty && results == null)
@@ -96,17 +96,17 @@ class _SearchViewState extends State<SearchView> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 CupertinoIcons.search,
                                 size: 18,
-                                color: AppleMusicTheme.labelSecondaryDark,
+                                color: AppleMusicTheme.labelSecondary(context),
                               ),
-                              const SizedBox(width: 12),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Text(
                                   s.text,
-                                  style: const TextStyle(
-                                    color: CupertinoColors.white,
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.labelPrimary(context),
                                     fontSize: 16,
                                   ),
                                 ),
@@ -127,8 +127,8 @@ class _SearchViewState extends State<SearchView> {
                       child: Text(
                         widget.controller.error!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                         ),
                       ),
                     ),
@@ -162,7 +162,7 @@ class _SearchViewState extends State<SearchView> {
                                 decoration: BoxDecoration(
                                   color: widget.controller.tab == entry.$1
                                       ? AppleMusicTheme.accent
-                                      : AppleMusicTheme.surfaceDark,
+                                      : AppleMusicTheme.surface(context),
                                   borderRadius: BorderRadius.circular(18),
                                 ),
                                 child: Center(
@@ -185,7 +185,7 @@ class _SearchViewState extends State<SearchView> {
                   ),
                 ),
                 ..._buildResultSlivers(context, results),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ] else if (widget.controller.history.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: Padding(
@@ -193,10 +193,10 @@ class _SearchViewState extends State<SearchView> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
+                        Text(
                           'Búsquedas recientes',
                           style: TextStyle(
-                            color: CupertinoColors.white,
+                            color: AppleMusicTheme.labelPrimary(context),
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
@@ -205,7 +205,7 @@ class _SearchViewState extends State<SearchView> {
                           padding: EdgeInsets.zero,
                           minimumSize: Size.zero,
                           onPressed: widget.controller.clearHistory,
-                          child: const Text(
+                          child: Text(
                             'Borrar',
                             style: TextStyle(
                               color: AppleMusicTheme.accent,
@@ -235,19 +235,19 @@ class _SearchViewState extends State<SearchView> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 CupertinoIcons.clock,
                                 size: 18,
-                                color: AppleMusicTheme.labelSecondaryDark,
+                                color: AppleMusicTheme.labelSecondary(context),
                               ),
-                              const SizedBox(width: 12),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Text(
                                   q,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: CupertinoColors.white,
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.labelPrimary(context),
                                     fontSize: 15.5,
                                   ),
                                 ),
@@ -257,10 +257,10 @@ class _SearchViewState extends State<SearchView> {
                                 minimumSize: const Size(28, 28),
                                 onPressed: () =>
                                     widget.controller.removeHistoryItem(q),
-                                child: const Icon(
+                                child: Icon(
                                   CupertinoIcons.xmark,
                                   size: 15,
-                                  color: AppleMusicTheme.labelTertiaryDark,
+                                  color: AppleMusicTheme.labelTertiary(context),
                                 ),
                               ),
                             ],
@@ -271,25 +271,25 @@ class _SearchViewState extends State<SearchView> {
                     childCount: widget.controller.history.length,
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ] else
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: const [
+                      children: [
                         Icon(
                           CupertinoIcons.music_note_2,
                           size: 46,
-                          color: AppleMusicTheme.labelTertiaryDark,
+                          color: AppleMusicTheme.labelTertiary(context),
                         ),
                         SizedBox(height: 12),
                         Text(
                           'Busca canciones, álbumes o artistas\nen YouTube Music',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: AppleMusicTheme.labelSecondaryDark,
+                            color: AppleMusicTheme.labelSecondary(context),
                             fontSize: 15,
                           ),
                         ),
@@ -319,13 +319,13 @@ class _SearchViewState extends State<SearchView> {
         }
         return [
           if (cards.isNotEmpty) ...[
-            const SliverToBoxAdapter(
+            SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: Text(
                   'Mejores resultados y perfiles',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
@@ -335,13 +335,13 @@ class _SearchViewState extends State<SearchView> {
             _buildCardsSliver(context, cards, ''),
           ],
           if (tracks.isNotEmpty) ...[
-            const SliverToBoxAdapter(
+            SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
                 child: Text(
                   'Canciones y videos',
                   style: TextStyle(
-                    color: CupertinoColors.white,
+                    color: AppleMusicTheme.labelPrimary(context),
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
@@ -427,7 +427,7 @@ class _SearchViewState extends State<SearchView> {
                     round: c.round,
                     cdnPx: 226,
                   ),
-                  const SizedBox(width: 12),
+                  SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -436,20 +436,20 @@ class _SearchViewState extends State<SearchView> {
                           c.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: CupertinoColors.white,
+                          style: TextStyle(
+                            color: AppleMusicTheme.labelPrimary(context),
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         if (c.subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 2),
+                          SizedBox(height: 2),
                           Text(
                             c.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppleMusicTheme.labelSecondaryDark,
+                            style: TextStyle(
+                              color: AppleMusicTheme.labelSecondary(context),
                               fontSize: 13.5,
                             ),
                           ),
@@ -457,10 +457,10 @@ class _SearchViewState extends State<SearchView> {
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     CupertinoIcons.chevron_forward,
                     size: 16,
-                    color: AppleMusicTheme.labelTertiaryDark,
+                    color: AppleMusicTheme.labelTertiary(context),
                   ),
                 ],
               ),
@@ -477,7 +477,7 @@ class _SearchViewState extends State<SearchView> {
         child: Center(
           child: Text(
             text,
-            style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
+            style: TextStyle(color: AppleMusicTheme.labelSecondary(context)),
           ),
         ),
       );

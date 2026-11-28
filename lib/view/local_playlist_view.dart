@@ -44,12 +44,12 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
       builder: (context, _) {
         final pl = playlists.byId(widget.playlistId);
         if (pl == null) {
-          return const CupertinoPageScaffold(
-            navigationBar: CupertinoNavigationBar(middle: Text('Playlist')),
+          return CupertinoPageScaffold(
+            navigationBar: const CupertinoNavigationBar(middle: Text('Playlist')),
             child: Center(
               child: Text(
                 'Esta playlist ya no existe.',
-                style: TextStyle(color: AppleMusicTheme.labelSecondaryDark),
+                style: TextStyle(color: AppleMusicTheme.labelSecondary(context)),
               ),
             ),
           );
@@ -64,7 +64,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
             trailing: CupertinoButton(
               padding: EdgeInsets.zero,
               onPressed: () => _showPlaylistOptions(context, pl.name),
-              child: const Icon(CupertinoIcons.ellipsis_circle, size: 22),
+              child: Icon(CupertinoIcons.ellipsis_circle, size: 22),
             ),
           ),
           child: CustomScrollView(
@@ -79,7 +79,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                         height: 200,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
-                          color: AppleMusicTheme.surfaceDark,
+                          color: AppleMusicTheme.surface(context),
                           boxShadow: const [
                             BoxShadow(
                               color: Color(0x66000000),
@@ -95,7 +95,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                 borderRadius: 14,
                                 cdnPx: 800,
                               )
-                            : const Center(
+                            : Center(
                                 child: Icon(
                                   CupertinoIcons.music_note_list,
                                   size: 64,
@@ -103,37 +103,37 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                 ),
                               ),
                       ),
-                      const SizedBox(height: 16),
+                      SizedBox(height: 16),
                       Text(
                         pl.name,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelPrimary(context),
                           fontSize: 23,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.4,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      SizedBox(height: 4),
                       Text(
                         '${pl.tracks.length} ${pl.tracks.length == 1 ? 'canción' : 'canciones'}',
-                        style: const TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                        style: TextStyle(
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 13.5,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      SizedBox(height: 18),
                       Row(
                         children: [
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: pl.tracks.isEmpty
                                   ? null
                                   : () => player.playQueue(pl.tracks),
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.play_fill,
@@ -151,10 +151,10 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          SizedBox(width: 12),
                           Expanded(
                             child: CupertinoButton(
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(12),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: pl.tracks.isEmpty
@@ -163,7 +163,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                         pl.tracks,
                                         shuffled: true,
                                       ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -185,21 +185,21 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                         ],
                       ),
                       if (pl.tracks.isNotEmpty) ...[
-                        const SizedBox(height: 12),
+                        SizedBox(height: 12),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
+                            Text(
                               'Desliza ← en una canción para moverla',
                               style: TextStyle(
-                                color: AppleMusicTheme.labelTertiaryDark,
+                                color: AppleMusicTheme.labelTertiary(context),
                                 fontSize: 12,
                               ),
                             ),
                             CupertinoButton(
                               padding: const EdgeInsets.all(6),
                               minimumSize: Size.zero,
-                              color: AppleMusicTheme.surfaceDark,
+                              color: AppleMusicTheme.surface(context),
                               borderRadius: BorderRadius.circular(10),
                               onPressed: () {
                                 HapticFeedback.selectionClick();
@@ -213,7 +213,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                     ? CupertinoIcons.list_bullet
                                     : CupertinoIcons.square_grid_2x2,
                                 size: 16,
-                                color: CupertinoColors.white,
+                                color: AppleMusicTheme.labelPrimary(context),
                               ),
                             ),
                           ],
@@ -224,7 +224,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                 ),
               ),
               if (pl.tracks.isEmpty)
-                const SliverFillRemaining(
+                SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: Padding(
@@ -233,7 +233,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                         'Mantén presionada cualquier canción o toca "•••" para agregarla a esta playlist.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: AppleMusicTheme.labelSecondaryDark,
+                          color: AppleMusicTheme.labelSecondary(context),
                           fontSize: 14,
                         ),
                       ),
@@ -284,11 +284,11 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                           bottom: 8,
                                           child: Container(
                                             padding: const EdgeInsets.all(6),
-                                            decoration: const BoxDecoration(
+                                            decoration: BoxDecoration(
                                               color: AppleMusicTheme.accent,
                                               shape: BoxShape.circle,
                                             ),
-                                            child: const Icon(
+                                            child: Icon(
                                               CupertinoIcons.waveform,
                                               color: CupertinoColors.white,
                                               size: 14,
@@ -299,7 +299,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 6),
+                              SizedBox(height: 6),
                               Text(
                                 t.title,
                                 maxLines: 1,
@@ -307,7 +307,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                 style: TextStyle(
                                   color: isCurrent
                                       ? AppleMusicTheme.accent
-                                      : CupertinoColors.white,
+                                      : AppleMusicTheme.labelPrimary(context),
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -316,8 +316,8 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                                 t.artistLine,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppleMusicTheme.labelSecondaryDark,
+                                style: TextStyle(
+                                  color: AppleMusicTheme.labelSecondary(context),
                                   fontSize: 12,
                                 ),
                               ),
@@ -329,7 +329,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                     ),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ] else ...[
                 SliverList(
                   delegate: SliverChildBuilderDelegate(
@@ -378,7 +378,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                     childCount: pl.tracks.length,
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                SliverToBoxAdapter(child: SizedBox(height: 140)),
               ],
             ],
           ),
@@ -398,7 +398,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
               Navigator.pop(ctx);
               _showRenameDialog(context, currentName);
             },
-            child: const Text('Renombrar playlist'),
+            child: Text('Renombrar playlist'),
           ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
@@ -407,12 +407,12 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
               await widget.playlists.deletePlaylist(widget.playlistId);
               if (context.mounted) Navigator.of(context).pop();
             },
-            child: const Text('Eliminar playlist'),
+            child: Text('Eliminar playlist'),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancelar'),
+          child: Text('Cancelar'),
         ),
       ),
     );
@@ -423,13 +423,13 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
     showCupertinoDialog<void>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('Renombrar playlist'),
+        title: Text('Renombrar playlist'),
         content: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: CupertinoTextField(
             controller: ctrl,
             autofocus: true,
-            style: const TextStyle(color: CupertinoColors.white),
+            style: TextStyle(color: AppleMusicTheme.labelPrimary(context)),
             decoration: BoxDecoration(
               color: const Color(0xFF2C2C2E),
               borderRadius: BorderRadius.circular(8),
@@ -440,7 +440,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
+            child: Text('Cancelar'),
           ),
           CupertinoDialogAction(
             isDefaultAction: true,
@@ -450,7 +450,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
               Navigator.pop(ctx);
               await widget.playlists.renamePlaylist(widget.playlistId, n);
             },
-            child: const Text('Guardar'),
+            child: Text('Guardar'),
           ),
         ],
       ),
@@ -566,7 +566,7 @@ class _SwipeablePlaylistRowState extends State<_SwipeablePlaylistRow> {
                 : const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             transform: Matrix4.translationValues(_effectiveOffset, 0, 0),
-            color: AppleMusicTheme.backgroundDark,
+            color: AppleMusicTheme.bg(context),
             child: widget.child,
           ),
         ),
@@ -605,16 +605,16 @@ class _SwipeActionBtn extends StatelessWidget {
               icon,
               size: 18,
               color: enabled
-                  ? CupertinoColors.white
-                  : AppleMusicTheme.labelTertiaryDark,
+                  ? AppleMusicTheme.labelPrimary(context)
+                  : AppleMusicTheme.labelTertiary(context),
             ),
-            const SizedBox(height: 2),
+            SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
                 color: enabled
-                    ? CupertinoColors.white
-                    : AppleMusicTheme.labelTertiaryDark,
+                    ? AppleMusicTheme.labelPrimary(context)
+                    : AppleMusicTheme.labelTertiary(context),
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
