@@ -110,7 +110,7 @@ class _AboutViewState extends State<AboutView> {
                   ),
                 ),
                 child: const Text(
-                  'Versión 0.0.1',
+                  'Versión 0.0.2',
                   style: TextStyle(
                     color: AppleMusicTheme.accent,
                     fontSize: 12.5,

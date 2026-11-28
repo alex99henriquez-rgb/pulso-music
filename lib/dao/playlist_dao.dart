@@ -49,6 +49,51 @@ class PlaylistDao {
     return pl;
   }
 
+  /// Fixed id of the per-profile "Favoritos" playlist (star button in Now Playing).
+  static const String favoritesId = 'pl_favorites';
+  static const String favoritesName = 'Favoritos';
+
+  bool isFavorite(String trackId) {
+    for (final p in _playlists) {
+      if (p.id == favoritesId) return p.tracks.any((t) => t.id == trackId);
+    }
+    return false;
+  }
+
+  /// Adds/removes [track] from Favoritos (creating the playlist on first use).
+  /// Returns `true` when the track is now a favorite.
+  Future<bool> toggleFavorite(TrackDto track) async {
+    await init();
+    var idx = _playlists.indexWhere((p) => p.id == favoritesId);
+    if (idx < 0) {
+      final now = DateTime.now();
+      _playlists.insert(
+        0,
+        LocalPlaylistDto(
+          id: favoritesId,
+          name: favoritesName,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      idx = 0;
+    }
+    final pl = _playlists[idx];
+    final bool nowFavorite;
+    if (pl.tracks.any((t) => t.id == track.id)) {
+      _playlists[idx] = pl.copyWith(
+        tracks: pl.tracks.where((t) => t.id != track.id).toList(),
+      );
+      nowFavorite = false;
+    } else {
+      // Newest favorites first, like Apple Music "Favorite Songs".
+      _playlists[idx] = pl.copyWith(tracks: [track, ...pl.tracks]);
+      nowFavorite = true;
+    }
+    await _save();
+    return nowFavorite;
+  }
+
   Future<void> renamePlaylist(String playlistId, String newName) async {
     await init();
     final idx = _playlists.indexWhere((p) => p.id == playlistId);

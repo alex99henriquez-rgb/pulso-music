@@ -6,6 +6,33 @@ enum LyricsSyncType {
   word,
 }
 
+/// Visual presentation of synced lyrics inside the Now Playing sheet.
+enum LyricsDisplayStyle {
+  appleMusic(
+    'Apple Music',
+    'Lista con desenfoque, brillo y palabras que se elevan',
+  ),
+  cinematic(
+    'Cinemático',
+    'Video lyric: una línea a pantalla completa con revelado y transiciones',
+  ),
+  kinetic(
+    'Neón Kinetic',
+    'Tipografía cinética: palabras que explotan con neón y pulso',
+  );
+
+  final String displayName;
+  final String description;
+  const LyricsDisplayStyle(this.displayName, this.description);
+
+  static LyricsDisplayStyle fromName(String? name) {
+    for (final s in values) {
+      if (s.name == name) return s;
+    }
+    return LyricsDisplayStyle.appleMusic;
+  }
+}
+
 enum LyricsProvider {
   unisonRich('unison-richsynced', 'Unison (Sílaba)'),
   unisonWord('unison-wordsynced', 'Unison (Palabra)'),

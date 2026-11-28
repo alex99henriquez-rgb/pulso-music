@@ -6,11 +6,14 @@ import 'package:flutter/services.dart';
 import '../controller/download_controller.dart';
 import '../controller/lyrics_controller.dart';
 import '../controller/player_controller.dart';
+import '../controller/playlist_controller.dart';
 import '../dto/download_dto.dart';
 import '../dto/track_dto.dart';
 import 'lyrics_view.dart';
 import 'queue_view.dart';
 import 'widgets/artwork_image.dart';
+import 'widgets/favorite_star_button.dart';
+import 'widgets/volume_slider.dart';
 
 enum _NowPlayingMode { artwork, lyrics, queue }
 
@@ -170,6 +173,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
         final palette = widget.player.palette;
         final downloaded = widget.downloads.isDownloaded(track.id);
         final dlTask = widget.downloads.taskFor(track.id);
+        final playlists = PlaylistScope.maybeOf(context);
 
         final cornerRadius = (_dismissOffset > 0 ? 28.0 : 0.0);
 
@@ -228,27 +232,48 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                     child: Column(
                       children: [
                         // Drag grabber (always supports swipe down in any mode)
-                        GestureDetector(
-                          onTap: () => Navigator.of(context).pop(),
-                          onVerticalDragStart: _handleSheetDragStart,
-                          onVerticalDragUpdate: _handleSheetDragUpdate,
-                          onVerticalDragEnd: _handleSheetDragEnd,
-                          behavior: HitTestBehavior.opaque,
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Center(
-                                child: Container(
-                                  width: 42,
-                                  height: 5,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0x66FFFFFF),
-                                    borderRadius: BorderRadius.circular(3),
+                        // + favorite star (artwork & lyrics) on the top-right.
+                        SizedBox(
+                          height: 42,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  onTap: () => Navigator.of(context).pop(),
+                                  onVerticalDragStart: _handleSheetDragStart,
+                                  onVerticalDragUpdate: _handleSheetDragUpdate,
+                                  onVerticalDragEnd: _handleSheetDragEnd,
+                                  behavior: HitTestBehavior.opaque,
+                                  child: Center(
+                                    child: Container(
+                                      width: 42,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0x66FFFFFF),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                              if (playlists != null &&
+                                  _mode != _NowPlayingMode.queue)
+                                Positioned(
+                                  right: 14,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: Center(
+                                    child: FavoriteStarButton(
+                                      isFavorite: playlists.isFavorite(track.id),
+                                      downloading: dlTask?.status ==
+                                          DownloadStatus.downloading,
+                                      downloadProgress: dlTask?.progress ?? 0.0,
+                                      onTap: () =>
+                                          _toggleFavorite(track, playlists),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
 
@@ -406,14 +431,23 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                         // Scrubber + transport controls (always accessible in artwork mode, compact in others)
                         if (_mode == _NowPlayingMode.artwork) ...[
                           _buildScrubber(),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
                           _buildTransportControls(),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 10),
+                          const VolumeSlider(),
+                          const SizedBox(height: 14),
                         ] else ...[
                           Padding(
-                            padding: const EdgeInsets.only(top: 6, bottom: 8),
+                            padding: const EdgeInsets.only(top: 6, bottom: 4),
                             child: _buildTransportControls(compact: true),
                           ),
+                          if (_mode == _NowPlayingMode.lyrics)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 6),
+                              child: VolumeSlider(compact: true),
+                            )
+                          else
+                            const SizedBox(height: 4),
                         ],
 
                         // Bottom Apple Music mode bar (Lyrics, Download, Queue)
@@ -437,8 +471,30 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     DownloadTaskDto? dlTask,
   ) {
     final screenW = MediaQuery.of(context).size.width;
-    final artSize = (screenW - 56).clamp(220.0, 360.0);
+    final widthArt = (screenW - 56).clamp(220.0, 360.0);
 
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep the cover from overflowing now that the volume slider takes
+        // extra vertical room on shorter screens.
+        final artSize = math.min(
+          widthArt,
+          math.max(160.0, constraints.maxHeight - 130.0),
+        );
+        return _buildArtworkStageContent(
+          context,
+          track,
+          artSize,
+        );
+      },
+    );
+  }
+
+  Widget _buildArtworkStageContent(
+    BuildContext context,
+    dynamic track,
+    double artSize,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 28),
       child: Column(
@@ -842,6 +898,17 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
         ],
       ),
     );
+  }
+
+  /// Star: adds/removes from "Favoritos"; when marked, the song also
+  /// downloads in the background for offline listening.
+  Future<void> _toggleFavorite(TrackDto track, PlaylistController playlists) async {
+    HapticFeedback.mediumImpact();
+    final nowFavorite = await playlists.toggleFavorite(track);
+    if (nowFavorite && !widget.downloads.isDownloaded(track.id)) {
+      // Fire-and-forget: progress is shown as a ring around the star.
+      widget.downloads.downloadTrack(track);
+    }
   }
 
   void _handleArtistTap(BuildContext context, TrackDto track) {

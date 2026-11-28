@@ -18,7 +18,7 @@ class TelemetryDao {
   static const String endpointUrl =
       'https://softwarescobedo.com.mx/api_validacion/telemetria_apolo.php';
   static const String _apiKey = 'APOLO_MUSIC_2026_TEL_#5E2B9D4A7C1F';
-  static const String _appVersion = '0.0.1';
+  static const String _appVersion = '0.0.2';
 
   final http.Client _http;
   final PlayerController _player;

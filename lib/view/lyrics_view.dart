@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import '../../controller/lyrics_controller.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/lyrics_dto.dart';
+import 'widgets/lyric_video_stage.dart';
 
 /// Apple Music-style synced Karaoke Lyrics view.
 /// Features 60fps interpolated timing, depth-of-field blur on inactive lines,
@@ -146,6 +147,38 @@ class _LyricsViewState extends State<LyricsView>
         final activeIdx = widget.lyrics.activeLineIndex(pos);
         final effMs = widget.lyrics.effectiveTimeMs(pos);
         final userScrolling = _isUserScrolling;
+        final style = widget.lyrics.displayStyle;
+        final useVideoStage =
+            style != LyricsDisplayStyle.appleMusic && l.sync != LyricsSyncType.none;
+
+        if (useVideoStage) {
+          // Force the list to re-center on the active line when returning.
+          _lastActiveIndex = -1;
+          return Column(
+            children: [
+              _buildToolbar(context, l),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 420),
+                  child: LyricVideoStage(
+                    key: ValueKey(style),
+                    lyrics: l,
+                    style: style,
+                    activeIndex: activeIdx,
+                    effectiveMs: effMs,
+                    accent: widget.player.palette.accent,
+                    translations: widget.lyrics.showTranslation
+                        ? widget.lyrics.extras?.translated
+                        : null,
+                    onSeek: (ms) =>
+                        widget.player.seek(Duration(milliseconds: ms)),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+
         _maybeAutoScroll(activeIdx);
 
         return Column(
@@ -307,6 +340,18 @@ class _LyricsViewState extends State<LyricsView>
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             minimumSize: Size.zero,
+            onPressed: () => _showStylePicker(context),
+            child: Icon(
+              CupertinoIcons.sparkles,
+              size: 18,
+              color: widget.lyrics.displayStyle != LyricsDisplayStyle.appleMusic
+                  ? CupertinoColors.white
+                  : const Color(0x88FFFFFF),
+            ),
+          ),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
             onPressed: widget.lyrics.translating
                 ? null
                 : () => widget.lyrics.toggleTranslation(targetLang: 'es'),
@@ -321,6 +366,65 @@ class _LyricsViewState extends State<LyricsView>
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showStylePicker(BuildContext context) {
+    final current = widget.lyrics.displayStyle;
+    final synced = widget.lyrics.activeLyrics?.sync != LyricsSyncType.none;
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('Estilo de letra'),
+        message: synced
+            ? null
+            : const Text(
+                'Esta letra no está sincronizada: se mostrará como texto. '
+                'Los estilos animados aplican en letras sincronizadas.',
+              ),
+        actions: [
+          for (final s in LyricsDisplayStyle.values)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.lyrics.setDisplayStyle(s);
+              },
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (s == current) ...[
+                        const Icon(CupertinoIcons.checkmark_alt, size: 18),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        s.displayName,
+                        style: TextStyle(
+                          fontWeight:
+                              s == current ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    s.description,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: CupertinoColors.systemGrey,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
       ),
     );
   }

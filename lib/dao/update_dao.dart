@@ -23,7 +23,7 @@ class AppUpdateInfo {
 /// Checks GitHub Releases (`RicardoSync/Apolo-Music`) for newer APK versions
 /// and presents an Apple Music-style update sheet with 1-tap APK download.
 class UpdateDao {
-  static const String currentVersion = '0.0.1';
+  static const String currentVersion = '0.0.2';
   static const String latestReleaseApi =
       'https://api.github.com/repos/RicardoSync/Apolo-Music/releases/latest';
   static const String releasesPageUrl =

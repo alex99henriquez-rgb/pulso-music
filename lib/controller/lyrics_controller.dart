@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../dao/download_dao.dart';
 import '../dao/lyrics_dao.dart';
@@ -27,7 +30,44 @@ class LyricsController extends ChangeNotifier {
   /// Per-song|provider manual timing offset in milliseconds.
   final Map<String, int> _offsetsMs = {};
 
-  LyricsController(this._lyricsDao, this._downloadDao);
+  LyricsDisplayStyle _displayStyle = LyricsDisplayStyle.appleMusic;
+
+  LyricsController(this._lyricsDao, this._downloadDao) {
+    _loadDisplayStyle();
+  }
+
+  LyricsDisplayStyle get displayStyle => _displayStyle;
+
+  void setDisplayStyle(LyricsDisplayStyle style) {
+    if (_displayStyle == style) return;
+    _displayStyle = style;
+    notifyListeners();
+    _saveDisplayStyle();
+  }
+
+  Future<File> _styleFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/apolo_lyrics_style.txt');
+  }
+
+  Future<void> _loadDisplayStyle() async {
+    try {
+      final f = await _styleFile();
+      if (!await f.exists()) return;
+      final s = LyricsDisplayStyle.fromName((await f.readAsString()).trim());
+      if (s != _displayStyle) {
+        _displayStyle = s;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveDisplayStyle() async {
+    try {
+      final f = await _styleFile();
+      await f.writeAsString(_displayStyle.name, flush: true);
+    } catch (_) {}
+  }
 
   LyricsSetDto get lyricsSet => _lyricsSet;
   bool get loading => _loading;

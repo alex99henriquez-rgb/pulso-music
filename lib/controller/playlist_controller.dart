@@ -35,6 +35,15 @@ class PlaylistController extends ChangeNotifier {
     return pl;
   }
 
+  bool isFavorite(String trackId) => _dao.isFavorite(trackId);
+
+  /// Toggles [track] in the "Favoritos" playlist. Returns the new favorite state.
+  Future<bool> toggleFavorite(TrackDto track) async {
+    final fav = await _dao.toggleFavorite(track);
+    notifyListeners();
+    return fav;
+  }
+
   Future<void> renamePlaylist(String id, String name) async {
     await _dao.renamePlaylist(id, name);
     notifyListeners();
