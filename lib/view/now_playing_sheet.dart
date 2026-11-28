@@ -534,8 +534,12 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                     widget.player.currentStream!.isLocal
                         ? 'OFFLINE'
                         : (widget.player.currentStream!.isHls
-                            ? 'HLS AAC'
-                            : (widget.player.currentStream!.isOpus ? 'OPUS' : 'AAC')),
+                            ? 'HLS HQ'
+                            : (widget.player.currentStream!.itag == 141
+                                ? 'AAC 256k'
+                                : (widget.player.currentStream!.isOpus
+                                    ? 'OPUS HQ'
+                                    : 'AAC 128k'))),
                     style: const TextStyle(
                       color: Color(0xDDFFFFFF),
                       fontSize: 10,
@@ -546,6 +550,32 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                 ),
             ],
           ),
+          if (widget.player.statusHint != null && widget.player.error == null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0x26FFFFFF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CupertinoActivityIndicator(
+                    radius: 8,
+                    color: CupertinoColors.white,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    widget.player.statusHint!,
+                    style: const TextStyle(
+                      color: Color(0xEEFFFFFF),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (widget.player.error != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -734,7 +764,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
           ),
         ),
         SizedBox(width: compact ? 24 : 36),
-        if (widget.player.loadingTrack)
+        if (widget.player.loadingTrack || widget.player.isBuffering)
           SizedBox(
             width: playSize,
             height: playSize,

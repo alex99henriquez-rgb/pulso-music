@@ -45,15 +45,20 @@ class PlayerController extends ChangeNotifier {
   List<TrackDto> _queue = [];
   int _currentIndex = -1;
   bool _loadingTrack = false;
+  bool _isBuffering = false;
   bool _shuffle = false;
   PlaybackRepeatMode _repeat = PlaybackRepeatMode.off;
   bool _autoplayRadio = true;
   String? _error;
+  String? _statusHint;
   ArtPaletteDto _palette = ArtPaletteDto.fallback;
   ResolvedAudioDto? _currentStream;
   ActiveCollectionContext? _activeCollection;
   int _playGeneration = 0;
   int _completedGeneration = -1;
+  int _autoRecoveryAttempts = 0;
+  Duration _lastKnownPosition = Duration.zero;
+  Timer? _stallWatchdog;
 
   Duration _position = Duration.zero;
   Duration _buffered = Duration.zero;
@@ -75,6 +80,9 @@ class PlayerController extends ChangeNotifier {
     _initAudioSession();
     _subs.add(_player.positionStream.listen((pos) {
       _position = pos;
+      if (pos > Duration.zero) {
+        _lastKnownPosition = pos;
+      }
       notifyListeners();
     }));
     _subs.add(_player.bufferedPositionStream.listen((buf) {
@@ -87,8 +95,29 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     }));
+    _subs.add(_player.playbackEventStream.listen(
+      (_) {},
+      onError: (Object err, StackTrace _) {
+        _handlePlaybackStreamError(err);
+      },
+    ));
     _subs.add(_player.playerStateStream.listen((state) {
       _isPlaying = state.playing;
+      final bufferingNow = state.processingState == ProcessingState.buffering ||
+          state.processingState == ProcessingState.loading;
+      _isBuffering = bufferingNow;
+
+      if (bufferingNow && state.playing && !_loadingTrack) {
+        _statusHint = 'Cargando audio...';
+        _armStallWatchdog();
+      } else {
+        _cancelStallWatchdog();
+        if (state.processingState == ProcessingState.ready) {
+          _statusHint = null;
+          _autoRecoveryAttempts = 0;
+        }
+      }
+
       if (_loadingTrack &&
           (state.playing || state.processingState == ProcessingState.ready)) {
         _loadingTrack = false;
@@ -118,11 +147,14 @@ class PlayerController extends ChangeNotifier {
   List<TrackDto> get queue => List.unmodifiable(_queue);
   int get currentIndex => _currentIndex;
   bool get loadingTrack => _loadingTrack;
+  bool get isBuffering => _isBuffering;
   bool get isPlaying => _isPlaying;
   bool get shuffle => _shuffle;
   PlaybackRepeatMode get repeat => _repeat;
   bool get autoplayRadio => _autoplayRadio;
   String? get error => _error;
+  String? get statusHint => _statusHint;
+  Duration get lastKnownPosition => _lastKnownPosition;
   ArtPaletteDto get palette => _palette;
   ResolvedAudioDto? get currentStream => _currentStream;
   ActiveCollectionContext? get activeCollection => _activeCollection;
@@ -278,14 +310,77 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadAndPlayCurrent() async {
+  void _armStallWatchdog() {
+    _stallWatchdog?.cancel();
+    final gen = _playGeneration;
+    _stallWatchdog = Timer(const Duration(seconds: 9), () {
+      if (gen != _playGeneration) return;
+      if (!_isBuffering || !_isPlaying || _loadingTrack) return;
+      _handlePlaybackStreamError(TimeoutException('Reproducción detenida por conexión lenta'));
+    });
+  }
+
+  void _cancelStallWatchdog() {
+    _stallWatchdog?.cancel();
+    _stallWatchdog = null;
+  }
+
+  void _handlePlaybackStreamError(Object err) {
+    final track = currentTrack;
+    if (track == null || _loadingTrack) return;
+    if (_currentStream?.isLocal == true) return;
+
+    final resumePos = _position > Duration.zero ? _position : _lastKnownPosition;
+
+    // Auto-recover up to 2 times from the exact timestamp where playback stalled,
+    // switching to HLS if progressive streaming throttled/stalled.
+    if (_autoRecoveryAttempts < 2) {
+      _autoRecoveryAttempts++;
+      final preferHls = _currentStream?.isHls == false;
+      _statusHint = 'Reconectando desde ${_fmtShort(resumePos)}...';
+      _error = null;
+      notifyListeners();
+      unawaited(
+        _loadAndPlayCurrent(
+          resumeAt: resumePos,
+          forceHls: preferHls,
+        ),
+      );
+      return;
+    }
+
+    _cancelStallWatchdog();
+    _isBuffering = false;
+    _statusHint = null;
+    _error = 'La reproducción se detuvo en ${_fmtShort(resumePos)}. Toca Reintentar para continuar.';
+    notifyListeners();
+  }
+
+  static String _fmtShort(Duration d) {
+    final secs = d.inSeconds.clamp(0, 86400);
+    return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _loadAndPlayCurrent({
+    Duration? resumeAt,
+    bool forceHls = false,
+  }) async {
     final track = currentTrack;
     if (track == null) return;
     final gen = ++_playGeneration;
+    _cancelStallWatchdog();
 
     _loadingTrack = true;
+    _isBuffering = false;
     _error = null;
-    _position = Duration.zero;
+    if (resumeAt == null) {
+      _autoRecoveryAttempts = 0;
+      _position = Duration.zero;
+      _lastKnownPosition = Duration.zero;
+      _statusHint = 'Cargando canción...';
+    } else {
+      _statusHint = 'Reconectando desde ${_fmtShort(resumeAt)}...';
+    }
     _buffered = Duration.zero;
     _duration = Duration(seconds: track.durationSeconds ?? 0);
     notifyListeners();
@@ -318,14 +413,23 @@ class PlayerController extends ChangeNotifier {
         );
         await _player.setFilePath(offline.audioPath);
         if (gen != _playGeneration) return;
+        if (resumeAt != null && resumeAt > Duration.zero) {
+          await _player.seek(resumeAt);
+        }
         _loadingTrack = false;
+        _statusHint = null;
         notifyListeners();
         unawaited(_audioHandler.play());
         return;
       }
 
-      // 2. Online resolution (VISIONOS progressive AAC-LC via local 127.0.0.1 range proxy -> fallback HLS)
-      final resolved = await _streamDao.resolveAudio(track.id, preferOpus: false);
+      // 2. Online resolution: highest quality (256k AAC / 160k Opus / 128k AAC)
+      // via local 127.0.0.1 range proxy -> fallback HLS
+      final resolved = await _streamDao.resolveAudio(
+        track.id,
+        preferOpus: true,
+        preferHls: forceHls,
+      );
       if (gen != _playGeneration) return;
       _currentStream = resolved;
 
@@ -357,15 +461,20 @@ class PlayerController extends ChangeNotifier {
       }
 
       if (gen != _playGeneration) return;
+      if (resumeAt != null && resumeAt > Duration.zero) {
+        await _player.seek(resumeAt);
+      }
       // Clear loading BEFORE triggering play(): just_audio's play() Future
       // does not resolve until playback finishes or pauses.
       _loadingTrack = false;
+      _statusHint = null;
       notifyListeners();
       unawaited(_audioHandler.play());
     } on PlayerInterruptedException {
       // Normal when user or playlist rapidly switches tracks; ignore cleanly.
     } catch (e) {
       if (gen == _playGeneration) {
+        _statusHint = null;
         _error = _friendlyError(e);
       }
     } finally {
@@ -376,8 +485,15 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// Retries loading and playing the current track (e.g. after network recovery).
-  Future<void> retryCurrent() => _loadAndPlayCurrent();
+  /// Retries loading and playing the current track from where it left off.
+  Future<void> retryCurrent() {
+    final resumePos = _position > Duration.zero ? _position : _lastKnownPosition;
+    _autoRecoveryAttempts = 0;
+    return _loadAndPlayCurrent(
+      resumeAt: resumePos > Duration.zero ? resumePos : null,
+      forceHls: _currentStream?.isHls == false && resumePos > Duration.zero,
+    );
+  }
 
   static String _friendlyError(Object e) {
     final msg = e.toString();
@@ -467,6 +583,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _cancelStallWatchdog();
     for (final s in _subs) {
       s.cancel();
     }

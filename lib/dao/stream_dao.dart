@@ -19,9 +19,10 @@ class StreamDao {
   StreamDao(this._api, {http.Client? client})
       : _http = client ?? _api.httpClient;
 
-  /// Resolves an audio stream for [videoId].
-  /// On Android, prefers AAC-LC (itag 140) first for universal hardware decoding
-  /// and `.m4a` compatibility, falling back to Opus (251) and HE-AAC (139).
+  /// Resolves the highest-quality audio stream for [videoId].
+  /// Prefers 256k AAC (141) -> 160k Opus (251) -> 128k AAC (140) when streaming,
+  /// and 256k AAC (141) -> 128k AAC (140) -> 160k Opus (251) for `.m4a` downloads.
+  /// Avoids low-bitrate 48k HE-AAC (139) unless no higher-quality stream exists.
   Future<ResolvedAudioDto> resolveAudio(
     String videoId, {
     bool preferOpus = false,
@@ -190,30 +191,81 @@ class StreamDao {
     final streaming = resp['streamingData'] as Map<String, dynamic>?;
     final formats = (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
+        .where((f) {
+          final url = f['url'] as String?;
+          final mime = (f['mimeType'] as String? ?? '').toLowerCase();
+          return url != null && url.isNotEmpty && mime.startsWith('audio/');
+        })
         .toList();
-    // Prefer AAC-LC 140 on Android for rock-solid hardware decoding & .m4a downloads.
-    final itags = preferOpus ? const [251, 140, 139] : const [140, 251, 139];
+
+    if (formats.isEmpty) return null;
+
+    // Prefer highest-quality bitrates first:
+    // 141 = 256kbps AAC-LC, 251 = 160kbps Opus, 140 = 128kbps AAC-LC,
+    // 250 = 70kbps Opus, 139 = 48kbps HE-AAC (last resort only).
+    final itags = preferOpus
+        ? const [141, 251, 140, 250, 139]
+        : const [141, 140, 251, 250, 139];
 
     for (final wanted in itags) {
-      for (final f in formats) {
-        if ((f['itag'] as num?)?.toInt() != wanted) continue;
-        final url = f['url'] as String?;
-        if (url == null || url.isEmpty) continue;
-        final size = int.tryParse('${f['contentLength'] ?? ''}') ?? 0;
-        final durMs = int.tryParse('${f['approxDurationMs'] ?? ''}') ?? 0;
-        return ResolvedAudioDto(
-          sourceType: AudioSourceType.visionOsProgressive,
-          urlOrPath: url,
-          headers: const {'User-Agent': visionOsUa},
-          sizeBytes: size,
-          durationMs: durMs,
-          loudnessDb: _extractLoudness(resp, f),
-          isOpus: wanted == 251,
-          itag: wanted,
-        );
-      }
+      final matches = formats
+          .where((f) => (f['itag'] as num?)?.toInt() == wanted)
+          .toList();
+      if (matches.isEmpty) continue;
+
+      // Prefer original/default audio track and highest bitrate among matching itags
+      matches.sort((a, b) {
+        final aDef = (a['audioTrack']?['audioIsDefault'] == true) ? 1 : 0;
+        final bDef = (b['audioTrack']?['audioIsDefault'] == true) ? 1 : 0;
+        if (aDef != bDef) return bDef.compareTo(aDef);
+        final aRate = (a['averageBitrate'] as num?)?.toInt() ??
+            (a['bitrate'] as num?)?.toInt() ??
+            0;
+        final bRate = (b['averageBitrate'] as num?)?.toInt() ??
+            (b['bitrate'] as num?)?.toInt() ??
+            0;
+        return bRate.compareTo(aRate);
+      });
+
+      final f = matches.first;
+      final url = f['url'] as String;
+      final size = int.tryParse('${f['contentLength'] ?? ''}') ?? 0;
+      final durMs = int.tryParse('${f['approxDurationMs'] ?? ''}') ?? 0;
+      return ResolvedAudioDto(
+        sourceType: AudioSourceType.visionOsProgressive,
+        urlOrPath: url,
+        headers: const {'User-Agent': visionOsUa},
+        sizeBytes: size,
+        durationMs: durMs,
+        loudnessDb: _extractLoudness(resp, f),
+        isOpus: wanted == 251 || wanted == 250,
+        itag: wanted,
+      );
     }
-    return null;
+
+    // Generic fallback: pick highest-bitrate audio format available
+    formats.sort((a, b) {
+      final aRate = (a['averageBitrate'] as num?)?.toInt() ??
+          (a['bitrate'] as num?)?.toInt() ??
+          0;
+      final bRate = (b['averageBitrate'] as num?)?.toInt() ??
+          (b['bitrate'] as num?)?.toInt() ??
+          0;
+      return bRate.compareTo(aRate);
+    });
+    final best = formats.first;
+    final bestItag = (best['itag'] as num?)?.toInt() ?? 140;
+    final mime = (best['mimeType'] as String? ?? '').toLowerCase();
+    return ResolvedAudioDto(
+      sourceType: AudioSourceType.visionOsProgressive,
+      urlOrPath: best['url'] as String,
+      headers: const {'User-Agent': visionOsUa},
+      sizeBytes: int.tryParse('${best['contentLength'] ?? ''}') ?? 0,
+      durationMs: int.tryParse('${best['approxDurationMs'] ?? ''}') ?? 0,
+      loudnessDb: _extractLoudness(resp, best),
+      isOpus: mime.contains('opus') || mime.contains('webm'),
+      itag: bestItag,
+    );
   }
 
   Future<ResolvedAudioDto?> _extractHlsAudio(Map<String, dynamic> resp) async {

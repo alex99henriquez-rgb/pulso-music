@@ -143,29 +143,33 @@ class _RootShellState extends State<RootShell> {
             listenable: widget.playerController,
             builder: (context, _) => MiniPlayer(
               player: widget.playerController,
-              onOpenNowPlaying: () => NowPlayingSheet.show(
-                context,
-                player: widget.playerController,
-                lyrics: widget.lyricsController,
-                downloads: widget.downloadController,
-                onOpenActiveCollection: () {
-                  final activeCol = widget.playerController.activeCollection;
-                  if (activeCol == null || !mounted) return;
-                  (_activeTabNavigator ?? Navigator.of(context)).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => CollectionView(
-                        browseId: activeCol.browseId,
-                        isAlbum: activeCol.isAlbum,
-                        initialTitle: activeCol.title,
-                        ytmDao: widget.ytmDao,
-                        player: widget.playerController,
-                        downloads: widget.downloadController,
+              onOpenNowPlaying: () {
+                FocusManager.instance.primaryFocus?.unfocus();
+                NowPlayingSheet.show(
+                  context,
+                  player: widget.playerController,
+                  lyrics: widget.lyricsController,
+                  downloads: widget.downloadController,
+                  onOpenActiveCollection: () {
+                    final activeCol = widget.playerController.activeCollection;
+                    if (activeCol == null || !mounted) return;
+                    (_activeTabNavigator ?? Navigator.of(context)).push(
+                      CupertinoPageRoute<void>(
+                        builder: (_) => CollectionView(
+                          browseId: activeCol.browseId,
+                          isAlbum: activeCol.isAlbum,
+                          initialTitle: activeCol.title,
+                          ytmDao: widget.ytmDao,
+                          player: widget.playerController,
+                          downloads: widget.downloadController,
+                        ),
                       ),
-                    ),
-                  );
-                },
-                onOpenArtist: (artist) => _openArtistFromPlayer(context, artist),
-              ),
+                    );
+                  },
+                  onOpenArtist: (artist) =>
+                      _openArtistFromPlayer(context, artist),
+                );
+              },
             ),
           ),
         ),

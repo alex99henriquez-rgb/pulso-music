@@ -33,10 +33,21 @@ class SearchView extends StatefulWidget {
 
 class _SearchViewState extends State<SearchView> {
   final TextEditingController _textController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+
+  void _dismissKeyboard() {
+    if (_searchFocusNode.hasFocus) {
+      _searchFocusNode.unfocus();
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
 
   @override
   void dispose() {
     _textController.dispose();
+    _searchFocusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -54,6 +65,9 @@ class _SearchViewState extends State<SearchView> {
           final suggestions = widget.controller.suggestions;
 
           return CustomScrollView(
+            key: const PageStorageKey<String>('search_results_scroll'),
+            controller: _scrollController,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               const CupertinoSliverNavigationBar(
                 largeTitle: Text('Buscar'),
@@ -64,9 +78,13 @@ class _SearchViewState extends State<SearchView> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: CupertinoSearchTextField(
                     controller: _textController,
+                    focusNode: _searchFocusNode,
                     placeholder: 'Artistas, canciones, letras y más',
                     onChanged: widget.controller.onQueryChanged,
-                    onSubmitted: widget.controller.submitSearch,
+                    onSubmitted: (q) {
+                      _dismissKeyboard();
+                      widget.controller.submitSearch(q);
+                    },
                     onSuffixTap: () {
                       _textController.clear();
                       widget.controller.clear();
@@ -86,6 +104,7 @@ class _SearchViewState extends State<SearchView> {
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
+                          _dismissKeyboard();
                           _textController.text = s.text;
                           widget.controller.submitSearch(s.text);
                         },
@@ -252,6 +271,7 @@ class _SearchViewState extends State<SearchView> {
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
+                          _dismissKeyboard();
                           _textController.text = q;
                           widget.controller.submitSearch(q);
                         },
@@ -381,8 +401,10 @@ class _SearchViewState extends State<SearchView> {
                   track: tracks[i],
                   playerController: widget.player,
                   downloadController: widget.downloads,
-                  onTap: () =>
-                      widget.player.playTrack(tracks[i], contextQueue: tracks),
+                  onTap: () {
+                    _dismissKeyboard();
+                    widget.player.playTrack(tracks[i], contextQueue: tracks);
+                  },
                 ),
                 childCount: tracks.length,
               ),
@@ -399,7 +421,10 @@ class _SearchViewState extends State<SearchView> {
                 track: list[i],
                 playerController: widget.player,
                 downloadController: widget.downloads,
-                onTap: () => widget.player.playTrack(list[i], contextQueue: list),
+                onTap: () {
+                  _dismissKeyboard();
+                  widget.player.playTrack(list[i], contextQueue: list);
+                },
               ),
               childCount: list.length,
             ),
@@ -415,7 +440,10 @@ class _SearchViewState extends State<SearchView> {
                 track: list[i],
                 playerController: widget.player,
                 downloadController: widget.downloads,
-                onTap: () => widget.player.playTrack(list[i], contextQueue: list),
+                onTap: () {
+                  _dismissKeyboard();
+                  widget.player.playTrack(list[i], contextQueue: list);
+                },
               ),
               childCount: list.length,
             ),
@@ -510,6 +538,7 @@ class _SearchViewState extends State<SearchView> {
       );
 
   void _openCard(BuildContext context, CardDto card) {
+    _dismissKeyboard();
     final t = card.target;
     if (t.kind == TargetKind.album || t.kind == TargetKind.playlist) {
       Navigator.of(context).push(

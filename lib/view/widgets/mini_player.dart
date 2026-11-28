@@ -97,7 +97,7 @@ class MiniPlayer extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (player.loadingTrack)
+                          if (player.loadingTrack || player.isBuffering)
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 12),
                               child: CupertinoActivityIndicator(radius: 9),
