@@ -68,20 +68,24 @@ class YtmDao {
   Future<SearchResultsDto> searchAll(String query) async {
     final results = await Future.wait([
       searchUnfiltered(query),
-      searchTracks(query, filter: SearchFilter.songs),
-      searchTracks(query, filter: SearchFilter.videos),
-      searchCards(query, filter: SearchFilter.albums),
-      searchCards(query, filter: SearchFilter.artists),
-      searchCards(query, filter: SearchFilter.playlists),
+      searchTracksPaged(query, filter: SearchFilter.songs, maxPages: 2),
+      searchTracksPaged(query, filter: SearchFilter.videos, maxPages: 2),
+      searchCardsPaged(query, filter: SearchFilter.albums),
+      searchCardsPaged(query, filter: SearchFilter.artists),
+      searchCardsPaged(query, filter: SearchFilter.playlists),
     ]);
 
     final unfiltered = results[0] as ({List<CardDto> cards, List<TrackDto> tracks});
-    final filteredArtists = results[4] as List<CardDto>;
+    final songsPage = results[1] as ({List<TrackDto> items, String? continuation});
+    final videosPage = results[2] as ({List<TrackDto> items, String? continuation});
+    final albumsPage = results[3] as ({List<CardDto> items, String? continuation});
+    final artistsPage = results[4] as ({List<CardDto> items, String? continuation});
+    final playlistsPage = results[5] as ({List<CardDto> items, String? continuation});
 
     // Merge any artist discovered in unfiltered Top Result / shelves into Artists tab too
-    final seenArtistIds = filteredArtists.map((a) => a.target.id).toSet();
+    final seenArtistIds = artistsPage.items.map((a) => a.target.id).toSet();
     final mergedArtists = [
-      ...filteredArtists,
+      ...artistsPage.items,
       for (final c in unfiltered.cards)
         if (c.target.kind == TargetKind.artist &&
             c.target.id != null &&
@@ -89,16 +93,101 @@ class YtmDao {
           c,
     ];
 
+    // Also enrich unfiltered tracks with songs + videos so "Sin filtros" is never capped at ~10
+    final seenUnfTracks = <String>{};
+    final mergedUnfilteredTracks = <TrackDto>[];
+    for (final t in [...unfiltered.tracks, ...songsPage.items, ...videosPage.items]) {
+      if (seenUnfTracks.add(t.id)) mergedUnfilteredTracks.add(t);
+    }
+
     return SearchResultsDto(
       query: query,
-      tracks: results[1] as List<TrackDto>,
-      videos: results[2] as List<TrackDto>,
-      albums: results[3] as List<CardDto>,
+      tracks: songsPage.items,
+      videos: videosPage.items,
+      albums: albumsPage.items,
       artists: mergedArtists,
-      playlists: results[5] as List<CardDto>,
+      playlists: playlistsPage.items,
       unfilteredCards: unfiltered.cards,
-      unfilteredTracks: unfiltered.tracks,
+      unfilteredTracks: mergedUnfilteredTracks,
+      tracksContinuation: songsPage.continuation,
+      videosContinuation: videosPage.continuation,
+      albumsContinuation: albumsPage.continuation,
+      artistsContinuation: artistsPage.continuation,
+      playlistsContinuation: playlistsPage.continuation,
     );
+  }
+
+  /// Fetches up to [maxPages] pages of filtered track search results + continuation token.
+  Future<({List<TrackDto> items, String? continuation})> searchTracksPaged(
+    String query, {
+    SearchFilter filter = SearchFilter.songs,
+    int maxPages = 1,
+  }) async {
+    final resp = await _api.call('search', {
+      'query': query,
+      'params': filter.params,
+    });
+    final all = <TrackDto>[];
+    final seen = <String>{};
+    void addFromRows(List<Map<String, dynamic>> rows) {
+      for (final r in rows) {
+        final t = _parseListItem(_map(r['musicResponsiveListItemRenderer']));
+        if (t != null && seen.add(t.id)) all.add(t);
+      }
+    }
+
+    addFromRows(_searchRows(resp));
+    var cont = _searchContinuation(resp);
+
+    var page = 1;
+    while (page < maxPages && cont != null && cont.isNotEmpty) {
+      try {
+        final nextResp = await _api.call('search', {'continuation': cont});
+        addFromRows(_searchContinuationRows(nextResp));
+        cont = _searchContinuationFromCont(nextResp);
+        page++;
+      } catch (_) {
+        break;
+      }
+    }
+    return (items: all, continuation: cont);
+  }
+
+  Future<({List<TrackDto> items, String? continuation})> searchTracksMore(
+    String continuation,
+  ) async {
+    final resp = await _api.call('search', {'continuation': continuation});
+    final items = _searchContinuationRows(resp)
+        .map((r) => _parseListItem(_map(r['musicResponsiveListItemRenderer'])))
+        .whereType<TrackDto>()
+        .toList();
+    return (items: items, continuation: _searchContinuationFromCont(resp));
+  }
+
+  Future<({List<CardDto> items, String? continuation})> searchCardsPaged(
+    String query, {
+    required SearchFilter filter,
+  }) async {
+    final resp = await _api.call('search', {
+      'query': query,
+      'params': filter.params,
+    });
+    final items = _searchRows(resp)
+        .map((r) => _parseListCard(_map(r['musicResponsiveListItemRenderer'])))
+        .whereType<CardDto>()
+        .toList();
+    return (items: items, continuation: _searchContinuation(resp));
+  }
+
+  Future<({List<CardDto> items, String? continuation})> searchCardsMore(
+    String continuation,
+  ) async {
+    final resp = await _api.call('search', {'continuation': continuation});
+    final items = _searchContinuationRows(resp)
+        .map((r) => _parseListCard(_map(r['musicResponsiveListItemRenderer'])))
+        .whereType<CardDto>()
+        .toList();
+    return (items: items, continuation: _searchContinuationFromCont(resp));
   }
 
   /// Unfiltered YouTube Music search (no `params`) that captures Top Result
@@ -271,6 +360,32 @@ class YtmDao {
       }
     }
     return rows;
+  }
+
+  String? _searchContinuation(Map<String, dynamic> v) {
+    final tabs = _list(v['contents']?['tabbedSearchResultsRenderer']?['tabs']);
+    if (tabs.isEmpty) return null;
+    final sections = _list(
+      tabs[0]['tabRenderer']?['content']?['sectionListRenderer']?['contents'],
+    );
+    for (final s in sections) {
+      final shelf = _map(s['musicShelfRenderer']);
+      if (shelf.isNotEmpty) {
+        final c = _continuation(shelf);
+        if (c != null && c.isNotEmpty) return c;
+      }
+    }
+    return null;
+  }
+
+  List<Map<String, dynamic>> _searchContinuationRows(Map<String, dynamic> v) {
+    final shelf = _map(v['continuationContents']?['musicShelfContinuation']);
+    return _list(shelf['contents']).map(_map).toList();
+  }
+
+  String? _searchContinuationFromCont(Map<String, dynamic> v) {
+    final shelf = _map(v['continuationContents']?['musicShelfContinuation']);
+    return _continuation(shelf);
   }
 
   // ------------------------------------------------------------------ Album / Playlist

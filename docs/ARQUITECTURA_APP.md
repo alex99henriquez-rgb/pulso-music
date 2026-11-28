@@ -2,7 +2,7 @@
 
 > **Autor:** Ing. Richard García Escobedo — **Software Escobedo**  
 > **Proyecto Base / Backend de referencia:** [ytm-rs](https://github.com/grapedjuice/ytm-rs) (`grapedjuice` & colaboradores, licencia GPL-3.0)  
-> **Versión documentada:** `0.0.2`
+> **Versión documentada:** `0.0.1`
 
 ---
 

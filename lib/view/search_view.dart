@@ -185,6 +185,33 @@ class _SearchViewState extends State<SearchView> {
                   ),
                 ),
                 ..._buildResultSlivers(context, results),
+                if (widget.controller.canLoadMoreForCurrentTab)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: widget.controller.loadingMore
+                            ? const CupertinoActivityIndicator(radius: 12)
+                            : CupertinoButton(
+                                color: AppleMusicTheme.surface(context),
+                                borderRadius: BorderRadius.circular(14),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 10,
+                                ),
+                                onPressed: widget.controller.loadMoreForCurrentTab,
+                                child: const Text(
+                                  'Cargar más resultados',
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.accent,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
                 SliverToBoxAdapter(child: SizedBox(height: 140)),
               ] else if (widget.controller.history.isNotEmpty) ...[
                 SliverToBoxAdapter(

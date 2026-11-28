@@ -21,6 +21,7 @@ class MusicSearchController extends ChangeNotifier {
   List<String> _history = [];
   SearchResultsDto? _results;
   bool _searching = false;
+  bool _loadingMore = false;
   String? _error;
   Timer? _debounce;
   int _suggestRound = 0;
@@ -35,7 +36,109 @@ class MusicSearchController extends ChangeNotifier {
   List<String> get history => List.unmodifiable(_history);
   SearchResultsDto? get results => _results;
   bool get searching => _searching;
+  bool get loadingMore => _loadingMore;
   String? get error => _error;
+
+  bool get canLoadMoreForCurrentTab {
+    final r = _results;
+    if (r == null) return false;
+    return switch (_tab) {
+      SearchTab.all || SearchTab.songs => r.tracksContinuation != null,
+      SearchTab.videos => r.videosContinuation != null,
+      SearchTab.albums => r.albumsContinuation != null,
+      SearchTab.artists => r.artistsContinuation != null,
+      SearchTab.playlists => r.playlistsContinuation != null,
+    };
+  }
+
+  Future<void> loadMoreForCurrentTab() async {
+    final r = _results;
+    if (r == null || _loadingMore) return;
+
+    _loadingMore = true;
+    notifyListeners();
+    try {
+      switch (_tab) {
+        case SearchTab.all:
+        case SearchTab.songs:
+          final token = r.tracksContinuation;
+          if (token == null) return;
+          final more = await _ytmDao.searchTracksMore(token);
+          final seen = r.tracks.map((t) => t.id).toSet();
+          final merged = [
+            ...r.tracks,
+            for (final t in more.items)
+              if (seen.add(t.id)) t,
+          ];
+          final seenUnf = r.unfilteredTracks.map((t) => t.id).toSet();
+          final mergedUnf = [
+            ...r.unfilteredTracks,
+            for (final t in more.items)
+              if (seenUnf.add(t.id)) t,
+          ];
+          _results = SearchResultsDto(
+            query: r.query,
+            tracks: merged,
+            videos: r.videos,
+            albums: r.albums,
+            artists: r.artists,
+            playlists: r.playlists,
+            unfilteredCards: r.unfilteredCards,
+            unfilteredTracks: mergedUnf,
+            tracksContinuation: more.continuation,
+            videosContinuation: r.videosContinuation,
+            albumsContinuation: r.albumsContinuation,
+            artistsContinuation: r.artistsContinuation,
+            playlistsContinuation: r.playlistsContinuation,
+          );
+        case SearchTab.videos:
+          final token = r.videosContinuation;
+          if (token == null) return;
+          final more = await _ytmDao.searchTracksMore(token);
+          final seen = r.videos.map((t) => t.id).toSet();
+          _results = r.copyWith(
+            videos: [
+              ...r.videos,
+              for (final t in more.items)
+                if (seen.add(t.id)) t,
+            ],
+            videosContinuation: more.continuation,
+            clearVideosCont: more.continuation == null,
+          );
+        case SearchTab.albums:
+          final token = r.albumsContinuation;
+          if (token == null) return;
+          final more = await _ytmDao.searchCardsMore(token);
+          _results = r.copyWith(
+            albums: [...r.albums, ...more.items],
+            albumsContinuation: more.continuation,
+            clearAlbumsCont: more.continuation == null,
+          );
+        case SearchTab.artists:
+          final token = r.artistsContinuation;
+          if (token == null) return;
+          final more = await _ytmDao.searchCardsMore(token);
+          _results = r.copyWith(
+            artists: [...r.artists, ...more.items],
+            artistsContinuation: more.continuation,
+            clearArtistsCont: more.continuation == null,
+          );
+        case SearchTab.playlists:
+          final token = r.playlistsContinuation;
+          if (token == null) return;
+          final more = await _ytmDao.searchCardsMore(token);
+          _results = r.copyWith(
+            playlists: [...r.playlists, ...more.items],
+            playlistsContinuation: more.continuation,
+            clearPlaylistsCont: more.continuation == null,
+          );
+      }
+    } catch (_) {
+    } finally {
+      _loadingMore = false;
+      notifyListeners();
+    }
+  }
 
   Future<File?> _historyFile() async {
     try {

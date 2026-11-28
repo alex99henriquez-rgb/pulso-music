@@ -262,9 +262,37 @@ class DownloadDao {
     if (!await file.exists()) return;
     try {
       final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      _index = raw.map(
-        (k, v) => MapEntry(k, DownloadEntryDto.fromJson(v as Map<String, dynamic>)),
-      );
+      _index = {};
+      for (final entry in raw.entries) {
+        final dto = DownloadEntryDto.fromJson(entry.value as Map<String, dynamic>);
+        // Re-resolve audio/cover paths relative to current _rootDir so backups/restores
+        // or container path changes after app updates never lose downloaded songs.
+        var audioPath = dto.audioPath;
+        if (!File(audioPath).existsSync()) {
+          final fileName = audioPath.split(Platform.pathSeparator).last;
+          final relocated = '${_rootDir!.path}/audio/$fileName';
+          if (File(relocated).existsSync()) {
+            audioPath = relocated;
+          }
+        }
+        var coverPath = dto.coverPath;
+        if (coverPath != null && !File(coverPath).existsSync()) {
+          final fileName = coverPath.split(Platform.pathSeparator).last;
+          final relocated = '${_rootDir!.path}/covers/$fileName';
+          if (File(relocated).existsSync()) {
+            coverPath = relocated;
+          }
+        }
+        _index[entry.key] = DownloadEntryDto(
+          videoId: dto.videoId,
+          audioPath: audioPath,
+          coverPath: coverPath,
+          durationMs: dto.durationMs,
+          loudnessDb: dto.loudnessDb,
+          track: dto.track,
+          downloadedAt: dto.downloadedAt,
+        );
+      }
     } catch (_) {
       _index = {};
     }

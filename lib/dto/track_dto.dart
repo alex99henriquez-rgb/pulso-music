@@ -264,6 +264,11 @@ class SearchResultsDto {
   final List<CardDto> playlists;
   final List<CardDto> unfilteredCards;
   final List<TrackDto> unfilteredTracks;
+  final String? tracksContinuation;
+  final String? videosContinuation;
+  final String? albumsContinuation;
+  final String? artistsContinuation;
+  final String? playlistsContinuation;
 
   const SearchResultsDto({
     required this.query,
@@ -274,7 +279,55 @@ class SearchResultsDto {
     this.playlists = const [],
     this.unfilteredCards = const [],
     this.unfilteredTracks = const [],
+    this.tracksContinuation,
+    this.videosContinuation,
+    this.albumsContinuation,
+    this.artistsContinuation,
+    this.playlistsContinuation,
   });
+
+  SearchResultsDto copyWith({
+    List<TrackDto>? tracks,
+    List<TrackDto>? videos,
+    List<CardDto>? albums,
+    List<CardDto>? artists,
+    List<CardDto>? playlists,
+    String? tracksContinuation,
+    bool clearTracksCont = false,
+    String? videosContinuation,
+    bool clearVideosCont = false,
+    String? albumsContinuation,
+    bool clearAlbumsCont = false,
+    String? artistsContinuation,
+    bool clearArtistsCont = false,
+    String? playlistsContinuation,
+    bool clearPlaylistsCont = false,
+  }) =>
+      SearchResultsDto(
+        query: query,
+        tracks: tracks ?? this.tracks,
+        videos: videos ?? this.videos,
+        albums: albums ?? this.albums,
+        artists: artists ?? this.artists,
+        playlists: playlists ?? this.playlists,
+        unfilteredCards: unfilteredCards,
+        unfilteredTracks: unfilteredTracks,
+        tracksContinuation: clearTracksCont
+            ? null
+            : (tracksContinuation ?? this.tracksContinuation),
+        videosContinuation: clearVideosCont
+            ? null
+            : (videosContinuation ?? this.videosContinuation),
+        albumsContinuation: clearAlbumsCont
+            ? null
+            : (albumsContinuation ?? this.albumsContinuation),
+        artistsContinuation: clearArtistsCont
+            ? null
+            : (artistsContinuation ?? this.artistsContinuation),
+        playlistsContinuation: clearPlaylistsCont
+            ? null
+            : (playlistsContinuation ?? this.playlistsContinuation),
+      );
 }
 
 class CollectionDto {
