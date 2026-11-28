@@ -1,8 +1,21 @@
 <p align="center">
-  <img src="iconos-svg/app/icono-app-con-nombre.svg" alt="Apolo Music" height="84" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="iconos-svg/app/icono-app-con-nombre-light.svg">
+    <source media="(prefers-color-scheme: light)" srcset="iconos-svg/app/icono-app-con-nombre.svg">
+    <img src="iconos-svg/app/icono-app-con-nombre-light.svg" alt="Apolo Music" height="84" />
+  </picture>
 </p>
 
 <h1 align="center">Apolo Music</h1>
+
+<p align="center">
+  <a href="https://github.com/RicardoSync/Apolo-Music/releases/latest">
+    <img src="https://img.shields.io/github/v/release/RicardoSync/Apolo-Music?label=Descargar%20APK&color=FA243C&style=for-the-badge" alt="Descargar última versión APK" />
+  </a>
+  <a href="https://whatsapp.com/channel/0029Vb9djFBHVvTZLep5at0k">
+    <img src="https://img.shields.io/badge/Canal%20de%20WhatsApp-Unirme-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="Canal Oficial de WhatsApp" />
+  </a>
+</p>
 
 <p align="center">
   Reproductor de música para Android con estética inspirada en Apple Music, reproducción continua en segundo plano, controles en pantalla de bloqueo y letras sincronizadas animadas.
@@ -96,7 +109,11 @@ Todo el reconocimiento y agradecimiento a **grapedjuice** y a los contribuidores
 - **Ing. Richard García Escobedo** — **Software Escobedo**
 
 <p align="left">
-  <img src="iconos-svg/logo-softwarescobedo.svg" alt="Software Escobedo" height="48" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="iconos-svg/logo-softwarescobedo-light.svg">
+    <source media="(prefers-color-scheme: light)" srcset="iconos-svg/logo-softwarescobedo.svg">
+    <img src="iconos-svg/logo-softwarescobedo-light.svg" alt="Software Escobedo" height="48" />
+  </picture>
 </p>
 
 ---

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../app/apple_music_theme.dart';
+import '../dao/update_dao.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
 /// iOS / Apple Music-style "Información" screen for Apolo by Software Escobedo,
@@ -24,6 +25,24 @@ class AboutView extends StatefulWidget {
 class _AboutViewState extends State<AboutView> {
   static const String _ytmRsRepoUrl = 'https://github.com/grapedjuice/ytm-rs';
   bool _copied = false;
+  bool _checkingUpdate = false;
+  String? _updateStatus;
+
+  Future<void> _checkUpdates() async {
+    if (_checkingUpdate) return;
+    setState(() {
+      _checkingUpdate = true;
+      _updateStatus = null;
+    });
+    final info = await UpdateDao.checkForUpdate();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    if (info != null) {
+      await UpdateDao.showUpdateDialog(context, info);
+    } else {
+      setState(() => _updateStatus = 'Tienes la última versión (${UpdateDao.currentVersion})');
+    }
+  }
 
   Future<void> _copyRepoUrl() async {
     await Clipboard.setData(const ClipboardData(text: _ytmRsRepoUrl));
@@ -147,6 +166,47 @@ class _AboutViewState extends State<AboutView> {
                   color: WhatsAppCommunity.whatsappGreen,
                   size: 20,
                 ),
+              ),
+              CupertinoListTile.notched(
+                backgroundColor: AppleMusicTheme.surfaceDark,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                leadingSize: 40,
+                onTap: _checkingUpdate ? null : _checkUpdates,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppleMusicTheme.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.arrow_down_circle_fill,
+                    color: AppleMusicTheme.accent,
+                    size: 22,
+                  ),
+                ),
+                title: const Text(
+                  'Buscar actualizaciones',
+                  style: TextStyle(
+                    color: CupertinoColors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  _updateStatus ?? 'Verifica nuevas versiones en GitHub Releases',
+                  style: const TextStyle(
+                    color: AppleMusicTheme.labelSecondaryDark,
+                    fontSize: 13,
+                  ),
+                ),
+                trailing: _checkingUpdate
+                    ? const CupertinoActivityIndicator(radius: 9)
+                    : const Icon(
+                        CupertinoIcons.chevron_forward,
+                        color: AppleMusicTheme.labelSecondaryDark,
+                        size: 18,
+                      ),
               ),
             ],
           ),

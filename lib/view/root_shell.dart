@@ -7,6 +7,7 @@ import '../controller/lyrics_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
+import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
 import 'home_view.dart';
 import 'library_view.dart';
@@ -45,9 +46,12 @@ class _RootShellState extends State<RootShell> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
+      final update = await UpdateDao.checkForUpdate();
+      if (update != null && mounted) {
+        await UpdateDao.showUpdateDialog(context, update);
       }
     });
   }
