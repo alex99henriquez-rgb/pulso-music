@@ -7,6 +7,7 @@ import 'controller/download_controller.dart';
 import 'controller/home_controller.dart';
 import 'controller/lyrics_controller.dart';
 import 'controller/player_controller.dart';
+import 'controller/playlist_controller.dart';
 import 'controller/profile_controller.dart';
 import 'controller/search_controller.dart';
 import 'dao/apolo_audio_handler.dart';
@@ -15,6 +16,7 @@ import 'dao/audio_proxy_dao.dart';
 import 'dao/download_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
+import 'dao/playlist_dao.dart';
 import 'dao/profile_dao.dart';
 import 'dao/stream_dao.dart';
 import 'dao/telemetry_dao.dart';
@@ -62,6 +64,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final LyricsDao _lyricsDao;
   late final ArtDao _artDao;
   late final DownloadDao _downloadDao;
+  late final PlaylistDao _playlistDao;
   late final ProfileDao _profileDao;
   late final TelemetryDao _telemetryDao;
 
@@ -71,6 +74,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final PlayerController _playerController;
   late final LyricsController _lyricsController;
   late final DownloadController _downloadController;
+  late final PlaylistController _playlistController;
   late final ProfileController _profileController;
 
   @override
@@ -85,6 +89,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _lyricsDao = LyricsDao(_ytmDao);
     _artDao = ArtDao();
     _downloadDao = DownloadDao(_streamDao, _lyricsDao);
+    _playlistDao = PlaylistDao();
     _profileDao = ProfileDao();
 
     _homeController = HomeController(_ytmDao);
@@ -99,10 +104,12 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     );
     _lyricsController = LyricsController(_lyricsDao, _downloadDao);
     _downloadController = DownloadController(_downloadDao);
+    _playlistController = PlaylistController(_playlistDao);
     _profileController = ProfileController(
       _profileDao,
       _downloadController,
       _playerController,
+      _playlistController,
     );
     _telemetryDao = TelemetryDao(
       _playerController,
@@ -129,6 +136,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _playerController.dispose();
     _lyricsController.dispose();
     _downloadController.dispose();
+    _playlistController.dispose();
     _profileController.dispose();
     // Do not dispose _audioProxyDao while background playback may still be streaming.
     if (!_audioHandler.player.playing) {
@@ -139,18 +147,21 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoApp(
-      title: 'Apolo',
-      debugShowCheckedModeBanner: false,
-      theme: AppleMusicTheme.darkTheme,
-      home: RootShell(
-        ytmDao: _ytmDao,
-        homeController: _homeController,
-        searchController: _searchController,
-        playerController: _playerController,
-        lyricsController: _lyricsController,
-        downloadController: _downloadController,
-        profileController: _profileController,
+    return PlaylistScope(
+      controller: _playlistController,
+      child: CupertinoApp(
+        title: 'Apolo',
+        debugShowCheckedModeBanner: false,
+        theme: AppleMusicTheme.darkTheme,
+        home: RootShell(
+          ytmDao: _ytmDao,
+          homeController: _homeController,
+          searchController: _searchController,
+          playerController: _playerController,
+          lyricsController: _lyricsController,
+          downloadController: _downloadController,
+          profileController: _profileController,
+        ),
       ),
     );
   }

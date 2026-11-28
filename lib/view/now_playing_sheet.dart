@@ -1,27 +1,35 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../controller/download_controller.dart';
 import '../controller/lyrics_controller.dart';
 import '../controller/player_controller.dart';
 import '../dto/download_dto.dart';
+import '../dto/track_dto.dart';
 import 'lyrics_view.dart';
 import 'queue_view.dart';
 import 'widgets/artwork_image.dart';
 
 enum _NowPlayingMode { artwork, lyrics, queue }
 
-/// Full-screen Apple Music Now Playing sheet with dynamic blurred backdrop,
-/// animated cover art, synced karaoke lyrics, and Up Next queue.
+/// Full-screen Apple Music Now Playing sheet with animated looping gradient backdrop,
+/// animated cover art, synced karaoke lyrics, active playlist jump-back, and Up Next queue.
 class NowPlayingSheet extends StatefulWidget {
   final PlayerController player;
   final LyricsController lyrics;
   final DownloadController downloads;
+  final VoidCallback? onOpenActiveCollection;
+  final void Function(MediaLinkDto artist)? onOpenArtist;
 
   const NowPlayingSheet({
     super.key,
     required this.player,
     required this.lyrics,
     required this.downloads,
+    this.onOpenActiveCollection,
+    this.onOpenArtist,
   });
 
   static Future<void> show(
@@ -29,13 +37,36 @@ class NowPlayingSheet extends StatefulWidget {
     required PlayerController player,
     required LyricsController lyrics,
     required DownloadController downloads,
+    VoidCallback? onOpenActiveCollection,
+    void Function(MediaLinkDto artist)? onOpenArtist,
   }) {
-    return showCupertinoModalPopup<void>(
-      context: context,
-      builder: (_) => NowPlayingSheet(
-        player: player,
-        lyrics: lyrics,
-        downloads: downloads,
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: const Color(0x99000000),
+        transitionDuration: const Duration(milliseconds: 380),
+        reverseTransitionDuration: const Duration(milliseconds: 300),
+        pageBuilder: (_, _, _) => NowPlayingSheet(
+          player: player,
+          lyrics: lyrics,
+          downloads: downloads,
+          onOpenActiveCollection: onOpenActiveCollection,
+          onOpenArtist: onOpenArtist,
+        ),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.22),
+              end: Offset.zero,
+            ).animate(curved),
+            child: FadeTransition(opacity: curved, child: child),
+          );
+        },
       ),
     );
   }
@@ -45,7 +76,7 @@ class NowPlayingSheet extends StatefulWidget {
 }
 
 class _NowPlayingSheetState extends State<NowPlayingSheet>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   _NowPlayingMode _mode = _NowPlayingMode.artwork;
   double? _dragValue;
   String? _lastLyricsTrackId;
@@ -55,6 +86,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   bool _isDraggingSheet = false;
   late final AnimationController _snapBackController;
   Animation<double>? _snapBackAnim;
+
+  // Continuous ambient gradient loop (Apple Music / Canvas-style flowing colors)
+  late final AnimationController _ambientController;
 
   @override
   void initState() {
@@ -67,6 +101,11 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
           setState(() => _dismissOffset = _snapBackAnim!.value);
         }
       });
+
+    _ambientController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 9),
+    )..repeat();
 
     final t = widget.player.currentTrack;
     if (t != null) {
@@ -113,6 +152,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   void dispose() {
     widget.player.removeListener(_onPlayerChanged);
     _snapBackController.dispose();
+    _ambientController.dispose();
     super.dispose();
   }
 
@@ -147,18 +187,40 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                   _mode == _NowPlayingMode.artwork ? _handleSheetDragUpdate : null,
               onVerticalDragEnd:
                   _mode == _NowPlayingMode.artwork ? _handleSheetDragEnd : null,
-              child: AnimatedContainer(
-                duration: _isDraggingSheet
-                    ? Duration.zero
-                    : const Duration(milliseconds: 550),
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [palette.backdropTop, palette.backdropBottom],
-                  ),
-                ),
+              child: AnimatedBuilder(
+                animation: _ambientController,
+                builder: (context, child) {
+                  final phase = _ambientController.value * 2 * math.pi;
+                  final waveA = 0.5 + 0.5 * math.sin(phase);
+                  final waveB = 0.5 + 0.5 * math.cos(phase * 0.8 + 1.1);
+                  final deepAccent = Color.lerp(
+                    palette.backdropTop,
+                    palette.accent,
+                    0.22 + 0.16 * waveA,
+                  )!;
+                  final midGlow = Color.lerp(
+                    palette.backdropBottom,
+                    palette.accent,
+                    0.12 + 0.14 * waveB,
+                  )!;
+                  final bottomTone = Color.lerp(
+                    palette.backdropBottom,
+                    const Color(0xFF060608),
+                    0.35 + 0.25 * (1.0 - waveA),
+                  )!;
+
+                  return Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment(-0.7 + 1.4 * waveA, -1.0),
+                        end: Alignment(0.7 - 1.4 * waveB, 1.0),
+                        colors: [deepAccent, midGlow, bottomTone],
+                        stops: const [0.0, 0.48, 1.0],
+                      ),
+                    ),
+                    child: child,
+                  );
+                },
                 child: CupertinoPageScaffold(
                   backgroundColor: CupertinoColors.transparent,
                   child: Padding(
@@ -190,10 +252,68 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                           ),
                         ),
 
-                        // Compact header when in Lyrics or Queue mode (also supports swipe down)
+                        // Active Playlist / Album jump-back pill
+                        if (widget.player.activeCollection != null &&
+                            widget.onOpenActiveCollection != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: GestureDetector(
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                widget.onOpenActiveCollection!();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x28FFFFFF),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      widget.player.activeCollection!.isAlbum
+                                          ? CupertinoIcons.music_albums_fill
+                                          : CupertinoIcons.music_note_list,
+                                      size: 13,
+                                      color: const Color(0xDDFFFFFF),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 220),
+                                      child: Text(
+                                        widget.player.activeCollection!.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: CupertinoColors.white,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      CupertinoIcons.chevron_forward,
+                                      size: 12,
+                                      color: Color(0xAAFFFFFF),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                        // Compact header when in Lyrics or Queue mode
+                        // Tapping artwork/title OR "Carátula" pill returns to artwork view.
                         if (_mode != _NowPlayingMode.artwork)
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
+                            onTap: () =>
+                                setState(() => _mode = _NowPlayingMode.artwork),
                             onVerticalDragStart: _handleSheetDragStart,
                             onVerticalDragUpdate: _handleSheetDragUpdate,
                             onVerticalDragEnd: _handleSheetDragEnd,
@@ -235,13 +355,34 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                     ),
                                   ),
                                   CupertinoButton(
-                                    padding: EdgeInsets.zero,
-                                    onPressed: () =>
-                                        setState(() => _mode = _NowPlayingMode.artwork),
-                                    child: const Icon(
-                                      CupertinoIcons.xmark_circle_fill,
-                                      color: Color(0x88FFFFFF),
-                                      size: 26,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    color: const Color(0x2EFFFFFF),
+                                    borderRadius: BorderRadius.circular(14),
+                                    onPressed: () => setState(
+                                      () => _mode = _NowPlayingMode.artwork,
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          CupertinoIcons.photo_fill,
+                                          color: CupertinoColors.white,
+                                          size: 13,
+                                        ),
+                                        SizedBox(width: 5),
+                                        Text(
+                                          'Carátula',
+                                          style: TextStyle(
+                                            color: CupertinoColors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -318,11 +459,14 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                   ),
                 ],
               ),
-              child: ArtworkImage(
-                thumbs: track.thumbs,
-                size: artSize,
-                borderRadius: 14,
-                cdnPx: 1200,
+              child: Hero(
+                tag: 'now_playing_artwork_${track.id}',
+                child: ArtworkImage(
+                  thumbs: track.thumbs,
+                  size: artSize,
+                  borderRadius: 14,
+                  cdnPx: 1200,
+                ),
               ),
             ),
           ),
@@ -344,14 +488,36 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      track.artistLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xBBFFFFFF),
-                        fontSize: 17,
-                        fontWeight: FontWeight.w400,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onOpenArtist != null && track.artistLine.isNotEmpty
+                          ? () => _handleArtistTap(context, track)
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              track.artistLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xCCFFFFFF),
+                                fontSize: 17,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (widget.onOpenArtist != null &&
+                              track.artistLine.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              CupertinoIcons.chevron_forward,
+                              color: Color(0x99FFFFFF),
+                              size: 14,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -436,49 +602,113 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     final sliderVal =
         totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
     final remainingMs = (totalMs - posMs).clamp(0, totalMs);
+    final isScrubbing = _dragValue != null;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 28),
       child: Column(
         children: [
-          SizedBox(
-            width: double.infinity,
-            child: CupertinoSlider(
-              value: sliderVal,
-              activeColor: CupertinoColors.white,
-              thumbColor: CupertinoColors.white,
-              onChanged: (v) => setState(() => _dragValue = v),
-              onChangeEnd: (v) {
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth.clamp(1.0, double.infinity);
+
+              void updateDrag(double localDx) {
+                final v = (localDx / width).clamp(0.0, 1.0);
+                setState(() => _dragValue = v);
+              }
+
+              void finishDrag() {
+                final v = _dragValue;
                 setState(() => _dragValue = null);
-                if (totalMs > 0) {
+                HapticFeedback.selectionClick();
+                if (v != null && totalMs > 0) {
                   widget.player.seek(Duration(milliseconds: (v * totalMs).round()));
                 }
-              },
-            ),
+              }
+
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) {
+                  HapticFeedback.selectionClick();
+                  final v = (d.localPosition.dx / width).clamp(0.0, 1.0);
+                  if (totalMs > 0) {
+                    widget.player.seek(Duration(milliseconds: (v * totalMs).round()));
+                  }
+                },
+                onHorizontalDragStart: (d) {
+                  HapticFeedback.selectionClick();
+                  updateDrag(d.localPosition.dx);
+                },
+                onHorizontalDragUpdate: (d) => updateDrag(d.localPosition.dx),
+                onHorizontalDragEnd: (_) => finishDrag(),
+                onHorizontalDragCancel: () => setState(() => _dragValue = null),
+                child: SizedBox(
+                  height: 28,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOutCubic,
+                      height: isScrubbing ? 9.5 : 5.5,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: const Color(0x38FFFFFF),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: sliderVal,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: isScrubbing
+                                  ? CupertinoColors.white
+                                  : const Color(0xD9FFFFFF),
+                              borderRadius: BorderRadius.circular(6),
+                              boxShadow: isScrubbing
+                                  ? const [
+                                      BoxShadow(
+                                        color: Color(0x66FFFFFF),
+                                        blurRadius: 10,
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _fmtMs(posMs),
-                  style: const TextStyle(
-                    color: Color(0x99FFFFFF),
-                    fontSize: 12,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _fmtMs(posMs),
+                style: TextStyle(
+                  color: isScrubbing
+                      ? CupertinoColors.white
+                      : const Color(0x99FFFFFF),
+                  fontSize: 12,
+                  fontWeight: isScrubbing ? FontWeight.w600 : FontWeight.w400,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                Text(
-                  '-${_fmtMs(remainingMs)}',
-                  style: const TextStyle(
-                    color: Color(0x99FFFFFF),
-                    fontSize: 12,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
+              ),
+              Text(
+                '-${_fmtMs(remainingMs)}',
+                style: TextStyle(
+                  color: isScrubbing
+                      ? CupertinoColors.white
+                      : const Color(0x99FFFFFF),
+                  fontSize: 12,
+                  fontWeight: isScrubbing ? FontWeight.w600 : FontWeight.w400,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),
@@ -493,7 +723,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         CupertinoButton(
-          onPressed: widget.player.skipPrevious,
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            widget.player.skipPrevious();
+          },
           child: Icon(
             CupertinoIcons.backward_fill,
             color: CupertinoColors.white,
@@ -509,7 +742,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
           )
         else
           CupertinoButton(
-            onPressed: widget.player.togglePlayPause,
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              widget.player.togglePlayPause();
+            },
             child: Icon(
               widget.player.isPlaying
                   ? CupertinoIcons.pause_fill
@@ -520,7 +756,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
           ),
         SizedBox(width: compact ? 24 : 36),
         CupertinoButton(
-          onPressed: widget.player.skipNext,
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            widget.player.skipNext();
+          },
           child: Icon(
             CupertinoIcons.forward_fill,
             color: CupertinoColors.white,
@@ -571,6 +810,41 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
             }),
           ),
         ],
+      ),
+    );
+  }
+
+  void _handleArtistTap(BuildContext context, TrackDto track) {
+    final cb = widget.onOpenArtist;
+    if (cb == null) return;
+    final artists = track.artists.where((a) => a.name.trim().isNotEmpty).toList();
+    if (artists.isEmpty) return;
+
+    if (artists.length == 1) {
+      Navigator.of(context).pop();
+      cb(artists.first);
+      return;
+    }
+
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('Ver artista'),
+        actions: [
+          for (final a in artists)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).pop();
+                cb(a);
+              },
+              child: Text(a.name),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancelar'),
+        ),
       ),
     );
   }

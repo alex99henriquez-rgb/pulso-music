@@ -6,6 +6,7 @@ import '../../controller/player_controller.dart';
 import '../../dto/download_dto.dart';
 import '../../dto/track_dto.dart';
 import 'artwork_image.dart';
+import 'track_context_menu.dart';
 
 /// Apple Music-style song row with artwork, explicit badge, download state, and Cupertino action sheet.
 class TrackTile extends StatelessWidget {
@@ -181,49 +182,12 @@ class TrackTile extends StatelessWidget {
   }
 
   void _showActions(BuildContext context, bool downloaded) {
-    showCupertinoModalPopup<void>(
-      context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: Text(track.title),
-        message: track.artistLine.isNotEmpty ? Text(track.artistLine) : null,
-        actions: [
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.pop(ctx);
-              playerController.playNextInQueue(track);
-            },
-            child: const Text('Reproducir a continuación'),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.pop(ctx);
-              playerController.addToQueue(track);
-            },
-            child: const Text('Agregar a la cola'),
-          ),
-          if (!downloaded)
-            CupertinoActionSheetAction(
-              onPressed: () {
-                Navigator.pop(ctx);
-                downloadController.downloadTrack(track);
-              },
-              child: const Text('Descargar (.m4a + portada + letra)'),
-            )
-          else
-            CupertinoActionSheetAction(
-              isDestructiveAction: true,
-              onPressed: () {
-                Navigator.pop(ctx);
-                downloadController.deleteDownload(track.id);
-              },
-              child: const Text('Eliminar descarga'),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancelar'),
-        ),
-      ),
+    showTrackContextMenu(
+      context,
+      track: track,
+      playerController: playerController,
+      downloadController: downloadController,
+      localCoverPath: localCoverPath,
     );
   }
 }

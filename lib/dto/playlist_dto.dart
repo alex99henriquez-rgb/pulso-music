@@ -1,0 +1,53 @@
+import 'track_dto.dart';
+
+/// Local user-created playlist scoped to a single Apolo profile.
+class LocalPlaylistDto {
+  final String id;
+  final String name;
+  final List<TrackDto> tracks;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  const LocalPlaylistDto({
+    required this.id,
+    required this.name,
+    this.tracks = const [],
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  LocalPlaylistDto copyWith({
+    String? name,
+    List<TrackDto>? tracks,
+    DateTime? updatedAt,
+  }) =>
+      LocalPlaylistDto(
+        id: id,
+        name: name ?? this.name,
+        tracks: tracks ?? this.tracks,
+        createdAt: createdAt,
+        updatedAt: updatedAt ?? DateTime.now(),
+      );
+
+  factory LocalPlaylistDto.fromJson(Map<String, dynamic> json) =>
+      LocalPlaylistDto(
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? 'Playlist',
+        tracks: (json['tracks'] as List<dynamic>? ?? const [])
+            .map((e) => TrackDto.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
+            DateTime.now(),
+        updatedAt: DateTime.tryParse((json['updatedAt'] as String?) ?? '') ??
+            DateTime.now(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'tracks': tracks.map((t) => t.toJson()).toList(),
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+}
+

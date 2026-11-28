@@ -262,6 +262,8 @@ class SearchResultsDto {
   final List<CardDto> albums;
   final List<CardDto> artists;
   final List<CardDto> playlists;
+  final List<CardDto> unfilteredCards;
+  final List<TrackDto> unfilteredTracks;
 
   const SearchResultsDto({
     required this.query,
@@ -270,6 +272,8 @@ class SearchResultsDto {
     this.albums = const [],
     this.artists = const [],
     this.playlists = const [],
+    this.unfilteredCards = const [],
+    this.unfilteredTracks = const [],
   });
 }
 

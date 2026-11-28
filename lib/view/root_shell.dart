@@ -9,6 +9,9 @@ import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
+import '../dto/track_dto.dart';
+import 'artist_view.dart';
+import 'collection_view.dart';
 import 'home_view.dart';
 import 'library_view.dart';
 import 'now_playing_sheet.dart';
@@ -43,6 +46,17 @@ class RootShell extends StatefulWidget {
 }
 
 class _RootShellState extends State<RootShell> {
+  final CupertinoTabController _tabController = CupertinoTabController();
+  final List<GlobalKey<NavigatorState>> _tabNavKeys = [
+    GlobalKey<NavigatorState>(),
+    GlobalKey<NavigatorState>(),
+    GlobalKey<NavigatorState>(),
+  ];
+
+  NavigatorState? get _activeTabNavigator =>
+      _tabNavKeys[_tabController.index.clamp(0, _tabNavKeys.length - 1)]
+          .currentState;
+
   @override
   void initState() {
     super.initState();
@@ -57,12 +71,19 @@ class _RootShellState extends State<RootShell> {
   }
 
   @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return Stack(
       children: [
         CupertinoTabScaffold(
+          controller: _tabController,
           tabBar: CupertinoTabBar(
             activeColor: AppleMusicTheme.accent,
             inactiveColor: AppleMusicTheme.labelSecondaryDark,
@@ -87,6 +108,7 @@ class _RootShellState extends State<RootShell> {
           ),
           tabBuilder: (context, index) {
             return CupertinoTabView(
+              navigatorKey: _tabNavKeys[index],
               builder: (context) => switch (index) {
                 0 => HomeView(
                     controller: widget.homeController,
@@ -123,12 +145,78 @@ class _RootShellState extends State<RootShell> {
                 player: widget.playerController,
                 lyrics: widget.lyricsController,
                 downloads: widget.downloadController,
+                onOpenActiveCollection: () {
+                  final activeCol = widget.playerController.activeCollection;
+                  if (activeCol == null || !mounted) return;
+                  (_activeTabNavigator ?? Navigator.of(context)).push(
+                    CupertinoPageRoute<void>(
+                      builder: (_) => CollectionView(
+                        browseId: activeCol.browseId,
+                        isAlbum: activeCol.isAlbum,
+                        initialTitle: activeCol.title,
+                        ytmDao: widget.ytmDao,
+                        player: widget.playerController,
+                        downloads: widget.downloadController,
+                      ),
+                    ),
+                  );
+                },
+                onOpenArtist: (artist) => _openArtistFromPlayer(context, artist),
               ),
             ),
           ),
         ),
       ],
     );
+  }
+
+  Future<void> _openArtistFromPlayer(
+    BuildContext context,
+    MediaLinkDto artist,
+  ) async {
+    String? browseId = artist.id;
+    if (browseId == null || browseId.isEmpty) {
+      // Fallback: resolve artist browseId via unfiltered YTM search
+      try {
+        final unfiltered = await widget.ytmDao.searchUnfiltered(artist.name);
+        for (final c in unfiltered.cards) {
+          if (c.target.kind == TargetKind.artist && c.target.id != null) {
+            browseId = c.target.id;
+            break;
+          }
+        }
+        if (browseId == null) {
+          final artists = await widget.ytmDao.searchCards(
+            artist.name,
+            filter: SearchFilter.artists,
+          );
+          if (artists.isNotEmpty) {
+            browseId = artists.first.target.id;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+
+    if (browseId != null && browseId.isNotEmpty) {
+      final resolvedId = browseId;
+      (_activeTabNavigator ?? Navigator.of(context)).push(
+        CupertinoPageRoute<void>(
+          builder: (_) => ArtistView(
+            browseId: resolvedId,
+            initialName: artist.name,
+            ytmDao: widget.ytmDao,
+            player: widget.playerController,
+            downloads: widget.downloadController,
+          ),
+        ),
+      );
+    } else {
+      // If channel has no dedicated Artist page, switch to Search tab for that artist
+      _tabController.index = 2;
+      widget.searchController.submitSearch(artist.name);
+    }
   }
 }
 

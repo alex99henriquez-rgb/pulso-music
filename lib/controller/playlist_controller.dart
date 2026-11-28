@@ -1,0 +1,73 @@
+import 'package:flutter/cupertino.dart';
+
+import '../dao/playlist_dao.dart';
+import '../dto/playlist_dto.dart';
+import '../dto/track_dto.dart';
+
+/// Controller for local user-created playlists, isolated per active profile.
+class PlaylistController extends ChangeNotifier {
+  final PlaylistDao _dao;
+
+  PlaylistController(this._dao);
+
+  List<LocalPlaylistDto> get playlists => _dao.playlists;
+
+  LocalPlaylistDto? byId(String id) {
+    for (final p in _dao.playlists) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  Future<void> init({String? profileId}) async {
+    await _dao.init(profileId: profileId);
+    notifyListeners();
+  }
+
+  Future<void> switchProfile(String profileId) async {
+    await _dao.switchProfile(profileId);
+    notifyListeners();
+  }
+
+  Future<LocalPlaylistDto> createPlaylist(String name, {TrackDto? initialTrack}) async {
+    final pl = await _dao.createPlaylist(name, initialTrack: initialTrack);
+    notifyListeners();
+    return pl;
+  }
+
+  Future<void> renamePlaylist(String id, String name) async {
+    await _dao.renamePlaylist(id, name);
+    notifyListeners();
+  }
+
+  Future<void> deletePlaylist(String id) async {
+    await _dao.deletePlaylist(id);
+    notifyListeners();
+  }
+
+  Future<bool> addTrack(String playlistId, TrackDto track) async {
+    final added = await _dao.addTrack(playlistId, track);
+    if (added) notifyListeners();
+    return added;
+  }
+
+  Future<void> removeTrack(String playlistId, String trackId) async {
+    await _dao.removeTrack(playlistId, trackId);
+    notifyListeners();
+  }
+}
+
+/// InheritedNotifier scope so any screen or TrackTile can access local playlists
+/// without threading extra constructor arguments everywhere.
+class PlaylistScope extends InheritedNotifier<PlaylistController> {
+  const PlaylistScope({
+    super.key,
+    required PlaylistController controller,
+    required super.child,
+  }) : super(notifier: controller);
+
+  static PlaylistController? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<PlaylistScope>()?.notifier;
+  }
+}
+

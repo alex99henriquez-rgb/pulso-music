@@ -18,6 +18,20 @@ import '../dto/track_dto.dart';
 
 enum PlaybackRepeatMode { off, all, one }
 
+/// Tracks the currently playing playlist or album so the user can jump back
+/// to it from any tab or from the Now Playing sheet.
+class ActiveCollectionContext {
+  final String browseId;
+  final bool isAlbum;
+  final String title;
+
+  const ActiveCollectionContext({
+    required this.browseId,
+    required this.isAlbum,
+    required this.title,
+  });
+}
+
 class PlayerController extends ChangeNotifier {
   final ApoloAudioHandler _audioHandler;
   final StreamDao _streamDao;
@@ -37,7 +51,9 @@ class PlayerController extends ChangeNotifier {
   String? _error;
   ArtPaletteDto _palette = ArtPaletteDto.fallback;
   ResolvedAudioDto? _currentStream;
+  ActiveCollectionContext? _activeCollection;
   int _playGeneration = 0;
+  int _completedGeneration = -1;
 
   Duration _position = Duration.zero;
   Duration _buffered = Duration.zero;
@@ -77,8 +93,11 @@ class PlayerController extends ChangeNotifier {
           (state.playing || state.processingState == ProcessingState.ready)) {
         _loadingTrack = false;
       }
-      if (state.processingState == ProcessingState.completed) {
-        _onTrackCompleted();
+      if (state.processingState == ProcessingState.completed &&
+          _completedGeneration != _playGeneration &&
+          !_loadingTrack) {
+        _completedGeneration = _playGeneration;
+        unawaited(_onTrackCompleted());
       }
       notifyListeners();
     }));
@@ -106,13 +125,19 @@ class PlayerController extends ChangeNotifier {
   String? get error => _error;
   ArtPaletteDto get palette => _palette;
   ResolvedAudioDto? get currentStream => _currentStream;
+  ActiveCollectionContext? get activeCollection => _activeCollection;
   Duration get position => _position;
   Duration get buffered => _buffered;
   Duration get duration => _duration;
 
   Stream<Duration> get positionStream => _player.positionStream;
 
-  Future<void> playTrack(TrackDto track, {List<TrackDto>? contextQueue}) async {
+  Future<void> playTrack(
+    TrackDto track, {
+    List<TrackDto>? contextQueue,
+    ActiveCollectionContext? collection,
+  }) async {
+    _activeCollection = collection;
     if (contextQueue != null && contextQueue.isNotEmpty) {
       _queue = List<TrackDto>.from(contextQueue);
       final idx = _queue.indexWhere((t) => t.id == track.id);
@@ -134,8 +159,14 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> playQueue(List<TrackDto> tracks, {int startIndex = 0, bool shuffled = false}) async {
+  Future<void> playQueue(
+    List<TrackDto> tracks, {
+    int startIndex = 0,
+    bool shuffled = false,
+    ActiveCollectionContext? collection,
+  }) async {
     if (tracks.isEmpty) return;
+    _activeCollection = collection;
     _queue = List<TrackDto>.from(tracks);
     _shuffle = shuffled;
     if (shuffled) {
@@ -266,7 +297,13 @@ class PlayerController extends ChangeNotifier {
     _updatePalette(track);
 
     try {
-      await _player.stop();
+      // Pause safely instead of hard-stopping to avoid ExoPlayer race crashes
+      // when transitioning between playlist tracks while minimized.
+      try {
+        if (_player.playing) {
+          await _player.pause();
+        }
+      } catch (_) {}
       if (gen != _playGeneration) return;
 
       // 1. Offline downloaded file takes priority
@@ -325,6 +362,8 @@ class PlayerController extends ChangeNotifier {
       _loadingTrack = false;
       notifyListeners();
       unawaited(_audioHandler.play());
+    } on PlayerInterruptedException {
+      // Normal when user or playlist rapidly switches tracks; ignore cleanly.
     } catch (e) {
       if (gen == _playGeneration) {
         _error = _friendlyError(e);
@@ -356,39 +395,43 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _publishMediaItem(TrackDto track) {
-    Uri? artUri;
-    final offline = _downloadDao.getEntry(track.id);
-    if (offline?.coverPath != null && File(offline!.coverPath!).existsSync()) {
-      artUri = Uri.file(offline.coverPath!);
-    } else {
-      final coverUrl = ArtDao.bestCoverUrl(track.thumbs, px: 800);
-      if (coverUrl != null && coverUrl.isNotEmpty) {
-        artUri = Uri.tryParse(coverUrl);
+    try {
+      Uri? artUri;
+      final offline = _downloadDao.getEntry(track.id);
+      if (offline?.coverPath != null && File(offline!.coverPath!).existsSync()) {
+        artUri = Uri.file(offline.coverPath!);
+      } else {
+        final coverUrl = ArtDao.bestCoverUrl(track.thumbs, px: 512);
+        if (coverUrl != null && coverUrl.isNotEmpty) {
+          artUri = Uri.tryParse(coverUrl);
+        }
       }
-    }
-    _audioHandler.updateNowPlaying(
-      track,
-      artUri: artUri,
-      duration: track.durationSeconds != null && track.durationSeconds! > 0
-          ? Duration(seconds: track.durationSeconds!)
-          : null,
-    );
+      _audioHandler.updateNowPlaying(
+        track,
+        artUri: artUri,
+        duration: track.durationSeconds != null && track.durationSeconds! > 0
+            ? Duration(seconds: track.durationSeconds!)
+            : null,
+      );
+    } catch (_) {}
   }
 
   Future<void> _updatePalette(TrackDto track) async {
-    final offline = _downloadDao.getEntry(track.id);
-    if (offline?.coverPath != null) {
-      final f = File(offline!.coverPath!);
-      if (await f.exists()) {
-        final bytes = await f.readAsBytes();
-        _palette = _artDao.extractPaletteFromBytes(bytes);
-        notifyListeners();
-        return;
+    try {
+      final offline = _downloadDao.getEntry(track.id);
+      if (offline?.coverPath != null) {
+        final f = File(offline!.coverPath!);
+        if (await f.exists()) {
+          final bytes = await f.readAsBytes();
+          _palette = _artDao.extractPaletteFromBytes(bytes);
+          notifyListeners();
+          return;
+        }
       }
-    }
-    final coverUrl = ArtDao.bestCoverUrl(track.thumbs, px: 120);
-    _palette = await _artDao.extractPaletteFromUrl(coverUrl);
-    notifyListeners();
+      final coverUrl = ArtDao.bestCoverUrl(track.thumbs, px: 120);
+      _palette = await _artDao.extractPaletteFromUrl(coverUrl);
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> _appendRadio(String seedVideoId) async {

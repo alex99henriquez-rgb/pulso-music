@@ -174,7 +174,16 @@ class _CollectionViewState extends State<CollectionView> {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               onPressed: col.tracks.isEmpty
                                   ? null
-                                  : () => widget.player.playQueue(col.tracks),
+                                  : () => widget.player.playQueue(
+                                        col.tracks,
+                                        collection: ActiveCollectionContext(
+                                          browseId: widget.browseId,
+                                          isAlbum: widget.isAlbum,
+                                          title: col.title.isNotEmpty
+                                              ? col.title
+                                              : widget.initialTitle,
+                                        ),
+                                      ),
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -204,6 +213,13 @@ class _CollectionViewState extends State<CollectionView> {
                                   : () => widget.player.playQueue(
                                         col.tracks,
                                         shuffled: true,
+                                        collection: ActiveCollectionContext(
+                                          browseId: widget.browseId,
+                                          isAlbum: widget.isAlbum,
+                                          title: col.title.isNotEmpty
+                                              ? col.title
+                                              : widget.initialTitle,
+                                        ),
                                       ),
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -241,6 +257,13 @@ class _CollectionViewState extends State<CollectionView> {
                       onTap: () => widget.player.playQueue(
                         col.tracks,
                         startIndex: index,
+                        collection: ActiveCollectionContext(
+                          browseId: widget.browseId,
+                          isAlbum: widget.isAlbum,
+                          title: col.title.isNotEmpty
+                              ? col.title
+                              : widget.initialTitle,
+                        ),
                       ),
                     );
                   },

@@ -67,19 +67,146 @@ class YtmDao {
 
   Future<SearchResultsDto> searchAll(String query) async {
     final results = await Future.wait([
+      searchUnfiltered(query),
       searchTracks(query, filter: SearchFilter.songs),
       searchTracks(query, filter: SearchFilter.videos),
       searchCards(query, filter: SearchFilter.albums),
       searchCards(query, filter: SearchFilter.artists),
       searchCards(query, filter: SearchFilter.playlists),
     ]);
+
+    final unfiltered = results[0] as ({List<CardDto> cards, List<TrackDto> tracks});
+    final filteredArtists = results[4] as List<CardDto>;
+
+    // Merge any artist discovered in unfiltered Top Result / shelves into Artists tab too
+    final seenArtistIds = filteredArtists.map((a) => a.target.id).toSet();
+    final mergedArtists = [
+      ...filteredArtists,
+      for (final c in unfiltered.cards)
+        if (c.target.kind == TargetKind.artist &&
+            c.target.id != null &&
+            seenArtistIds.add(c.target.id))
+          c,
+    ];
+
     return SearchResultsDto(
       query: query,
-      tracks: results[0] as List<TrackDto>,
-      videos: results[1] as List<TrackDto>,
-      albums: results[2] as List<CardDto>,
-      artists: results[3] as List<CardDto>,
-      playlists: results[4] as List<CardDto>,
+      tracks: results[1] as List<TrackDto>,
+      videos: results[2] as List<TrackDto>,
+      albums: results[3] as List<CardDto>,
+      artists: mergedArtists,
+      playlists: results[5] as List<CardDto>,
+      unfilteredCards: unfiltered.cards,
+      unfilteredTracks: unfiltered.tracks,
+    );
+  }
+
+  /// Unfiltered YouTube Music search (no `params`) that captures Top Result
+  /// (`musicCardShelfRenderer`) and all general shelves so independent/emerging
+  /// artists and channels are always discoverable.
+  Future<({List<CardDto> cards, List<TrackDto> tracks})> searchUnfiltered(
+    String query,
+  ) async {
+    try {
+      final resp = await _api.call('search', {'query': query});
+      final tabs = _list(resp['contents']?['tabbedSearchResultsRenderer']?['tabs']);
+      if (tabs.isEmpty) return (cards: const <CardDto>[], tracks: const <TrackDto>[]);
+      final sections = _list(
+        tabs[0]['tabRenderer']?['content']?['sectionListRenderer']?['contents'],
+      );
+
+      final cards = <CardDto>[];
+      final tracks = <TrackDto>[];
+      final seenCardIds = <String>{};
+      final seenTrackIds = <String>{};
+
+      for (final s in sections) {
+        final cardShelf = _map(s['musicCardShelfRenderer']);
+        if (cardShelf.isNotEmpty) {
+          final topCard = _parseTopResultCard(cardShelf);
+          if (topCard != null) {
+            final key = topCard.target.id ?? topCard.target.song?.id ?? topCard.title;
+            if (seenCardIds.add(key)) cards.add(topCard);
+          }
+          for (final item in _list(cardShelf['contents'])) {
+            final r = _map(item['musicResponsiveListItemRenderer']);
+            final t = _parseListItem(r);
+            if (t != null && seenTrackIds.add(t.id)) {
+              tracks.add(t);
+            } else {
+              final c = _parseListCard(r);
+              if (c != null && seenCardIds.add(c.target.id ?? c.title)) {
+                cards.add(c);
+              }
+            }
+          }
+        }
+
+        final shelf = _map(s['musicShelfRenderer']);
+        if (shelf.isNotEmpty) {
+          for (final item in _list(shelf['contents'])) {
+            final r = _map(item['musicResponsiveListItemRenderer']);
+            final c = _parseListCard(r);
+            if (c != null) {
+              if (seenCardIds.add(c.target.id ?? c.title)) cards.add(c);
+            } else {
+              final t = _parseListItem(r);
+              if (t != null && seenTrackIds.add(t.id)) tracks.add(t);
+            }
+          }
+        }
+      }
+
+      return (cards: cards, tracks: tracks);
+    } catch (_) {
+      return (cards: const <CardDto>[], tracks: const <TrackDto>[]);
+    }
+  }
+
+  CardDto? _parseTopResultCard(Map<String, dynamic> cardShelf) {
+    final titleObj = _map(cardShelf['title']);
+    final title = _text(titleObj);
+    if (title == null || title.isEmpty) return null;
+    final subtitle = _text(cardShelf['subtitle']) ?? '';
+    final thumbs = _parseThumbs(
+      cardShelf['thumbnail']?['musicThumbnailRenderer']?['thumbnail'],
+    );
+
+    Map<String, dynamic> nav = _map(cardShelf['onTap']);
+    if (nav.isEmpty) {
+      final runs = _list(titleObj['runs']);
+      if (runs.isNotEmpty) {
+        nav = _map(runs.first['navigationEndpoint']);
+      }
+    }
+
+    final watchId = nav['watchEndpoint']?['videoId'] as String?;
+    if (watchId != null && watchId.isNotEmpty) {
+      final track = TrackDto(
+        id: watchId,
+        title: title,
+        artists: _parseLinks(cardShelf['subtitle']),
+        thumbs: thumbs,
+      );
+      return CardDto(
+        title: title,
+        subtitle: subtitle,
+        thumbs: thumbs,
+        target: TargetDto.song(track),
+      );
+    }
+
+    final browseId = nav['browseEndpoint']?['browseId'] as String?;
+    if (browseId == null || browseId.isEmpty) return null;
+    final target = _targetFromBrowseId(browseId, nav);
+    if (target == null) return null;
+
+    return CardDto(
+      title: title,
+      subtitle: subtitle,
+      thumbs: thumbs,
+      target: target,
+      round: target.kind == TargetKind.artist,
     );
   }
 
@@ -248,7 +375,8 @@ class YtmDao {
     final name = _text(header['title']) ?? '';
     final description = _text(header['description']);
     final banner = _parseThumbs(
-      header['thumbnail']?['musicThumbnailRenderer']?['thumbnail'],
+      header['foregroundThumbnail']?['musicThumbnailRenderer']?['thumbnail'] ??
+          header['thumbnail']?['musicThumbnailRenderer']?['thumbnail'],
     );
     final subs = _text(
       header['subscriptionButton']?['subscribeButtonRenderer']?['subscriberCountText'],
@@ -286,7 +414,19 @@ class YtmDao {
             .map((e) => _parseTwoRowCard(_map(e['musicTwoRowItemRenderer'])))
             .whereType<CardDto>()
             .toList();
-        if (shelfTitle.contains('album') || shelfTitle.contains('álbum')) {
+        final songCards = cards
+            .where((c) => c.target.kind == TargetKind.song && c.target.song != null)
+            .toList();
+        if (songCards.isNotEmpty &&
+            (shelfTitle.contains('video') ||
+                shelfTitle.contains('vídeo') ||
+                shelfTitle.contains('canci') ||
+                shelfTitle.contains('song') ||
+                topSongs.isEmpty)) {
+          for (final c in songCards) {
+            topSongs.add(c.target.song!);
+          }
+        } else if (shelfTitle.contains('album') || shelfTitle.contains('álbum')) {
           albums.addAll(cards);
         } else if (shelfTitle.contains('single') || shelfTitle.contains('sencillo')) {
           singles.addAll(cards);
@@ -298,6 +438,42 @@ class YtmDao {
           playlists.addAll(cards);
         }
       }
+    }
+
+    // For non-OAC / independent YouTube channels (UC...), fetch YouTube's built-in
+    // complete channel uploads playlist (`VLUU...`) so ALL songs/videos uploaded
+    // by the channel appear as a full playlist.
+    if (browseId.startsWith('UC') &&
+        (albums.isEmpty && singles.isEmpty || topSongs.length < 10)) {
+      try {
+        final uploadsPlaylistId = 'UU${browseId.substring(2)}';
+        final uploads = await fetchCollection(uploadsPlaylistId, isAlbum: false);
+        if (uploads.tracks.isNotEmpty) {
+          final seen = topSongs.map((t) => t.id).toSet();
+          for (final t in uploads.tracks) {
+            if (seen.add(t.id)) {
+              topSongs.add(t);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Secondary fallback if uploads playlist was unavailable
+    if (topSongs.isEmpty &&
+        albums.isEmpty &&
+        singles.isEmpty &&
+        playlists.isEmpty &&
+        name.isNotEmpty) {
+      try {
+        final fallbackVideos = await searchTracks(name, filter: SearchFilter.videos);
+        final lowerName = name.toLowerCase();
+        final matching = fallbackVideos.where((t) {
+          return t.title.toLowerCase().contains(lowerName) ||
+              t.artistLine.toLowerCase().contains(lowerName);
+        }).toList();
+        topSongs.addAll(matching.isNotEmpty ? matching : fallbackVideos.take(15));
+      } catch (_) {}
     }
 
     return ArtistPageDto(
@@ -504,8 +680,10 @@ class YtmDao {
             durationSecs = parsedDur;
           } else if (txt.toLowerCase().contains('play') ||
               txt.toLowerCase().contains('reproduccion') ||
+              txt.toLowerCase().contains('reproducción') ||
               txt.toLowerCase().contains('view') ||
-              txt.toLowerCase().contains('vista')) {
+              txt.toLowerCase().contains('vista') ||
+              txt.toLowerCase().contains('visualizaci')) {
             plays = _parseCompactCount(txt);
           } else if (artists.isEmpty &&
               !_isKindLabel(txt) &&
@@ -690,6 +868,15 @@ class YtmDao {
       if (bid != null && bid.startsWith('MPRE')) continue;
       if (_parseDuration(txt) != null) continue;
       if (RegExp(r'^\d{4}$').hasMatch(txt)) continue;
+      final low = txt.toLowerCase();
+      if (low.contains('visualizaci') ||
+          low.contains('reproduccion') ||
+          low.contains('reproducción') ||
+          low.contains('view') ||
+          low.contains('vista') ||
+          low.contains('play')) {
+        continue;
+      }
       out.add(MediaLinkDto(name: txt, id: bid));
     }
     return out;
@@ -713,7 +900,9 @@ class YtmDao {
     final low = s.toLowerCase();
     return low == 'song' ||
         low == 'canción' ||
+        low == 'cancion' ||
         low == 'video' ||
+        low == 'vídeo' ||
         low == 'album' ||
         low == 'álbum' ||
         low == 'single' ||

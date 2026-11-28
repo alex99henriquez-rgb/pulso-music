@@ -136,23 +136,141 @@ class _SearchViewState extends State<SearchView> {
                 )
               else if (results != null) ...[
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
-                    child: CupertinoSlidingSegmentedControl<SearchTab>(
-                      groupValue: widget.controller.tab,
-                      onValueChanged: (v) {
-                        if (v != null) widget.controller.setTab(v);
-                      },
-                      children: const {
-                        SearchTab.songs: Text('Canciones', style: TextStyle(fontSize: 12.5)),
-                        SearchTab.albums: Text('Álbumes', style: TextStyle(fontSize: 12.5)),
-                        SearchTab.artists: Text('Artistas', style: TextStyle(fontSize: 12.5)),
-                        SearchTab.playlists: Text('Playlists', style: TextStyle(fontSize: 12.5)),
-                      },
+                  child: SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                      children: [
+                        for (final entry in const [
+                          (SearchTab.all, 'Sin filtros'),
+                          (SearchTab.songs, 'Canciones'),
+                          (SearchTab.artists, 'Artistas'),
+                          (SearchTab.albums, 'Álbumes'),
+                          (SearchTab.playlists, 'Playlists'),
+                          (SearchTab.videos, 'Videos'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: GestureDetector(
+                              onTap: () => widget.controller.setTab(entry.$1),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: widget.controller.tab == entry.$1
+                                      ? AppleMusicTheme.accent
+                                      : AppleMusicTheme.surfaceDark,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    entry.$2,
+                                    style: TextStyle(
+                                      color: CupertinoColors.white,
+                                      fontSize: 13,
+                                      fontWeight: widget.controller.tab == entry.$1
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
                 ..._buildResultSlivers(context, results),
+                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              ] else if (widget.controller.history.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Búsquedas recientes',
+                          style: TextStyle(
+                            color: CupertinoColors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          onPressed: widget.controller.clearHistory,
+                          child: const Text(
+                            'Borrar',
+                            style: TextStyle(
+                              color: AppleMusicTheme.accent,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, i) {
+                      final q = widget.controller.history[i];
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          _textController.text = q;
+                          widget.controller.submitSearch(q);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                CupertinoIcons.clock,
+                                size: 18,
+                                color: AppleMusicTheme.labelSecondaryDark,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  q,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: CupertinoColors.white,
+                                    fontSize: 15.5,
+                                  ),
+                                ),
+                              ),
+                              CupertinoButton(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(28, 28),
+                                onPressed: () =>
+                                    widget.controller.removeHistoryItem(q),
+                                child: const Icon(
+                                  CupertinoIcons.xmark,
+                                  size: 15,
+                                  color: AppleMusicTheme.labelTertiaryDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                    childCount: widget.controller.history.length,
+                  ),
+                ),
                 const SliverToBoxAdapter(child: SizedBox(height: 140)),
               ] else
                 SliverFillRemaining(
@@ -191,6 +309,59 @@ class _SearchViewState extends State<SearchView> {
     SearchResultsDto results,
   ) {
     switch (widget.controller.tab) {
+      case SearchTab.all:
+        final cards = results.unfilteredCards;
+        final tracks = results.unfilteredTracks.isNotEmpty
+            ? results.unfilteredTracks
+            : results.tracks;
+        if (cards.isEmpty && tracks.isEmpty) {
+          return [_emptySliver('Sin resultados encontrados')];
+        }
+        return [
+          if (cards.isNotEmpty) ...[
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text(
+                  'Mejores resultados y perfiles',
+                  style: TextStyle(
+                    color: CupertinoColors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            _buildCardsSliver(context, cards, ''),
+          ],
+          if (tracks.isNotEmpty) ...[
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: Text(
+                  'Canciones y videos',
+                  style: TextStyle(
+                    color: CupertinoColors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, i) => TrackTile(
+                  track: tracks[i],
+                  playerController: widget.player,
+                  downloadController: widget.downloads,
+                  onTap: () =>
+                      widget.player.playTrack(tracks[i], contextQueue: tracks),
+                ),
+                childCount: tracks.length,
+              ),
+            ),
+          ],
+        ];
       case SearchTab.songs:
         final list = results.tracks;
         if (list.isEmpty) return [_emptySliver('Sin canciones encontradas')];

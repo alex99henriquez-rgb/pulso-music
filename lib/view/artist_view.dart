@@ -1,9 +1,12 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/collection_controller.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
+import '../dao/art_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
 import 'collection_view.dart';
@@ -49,103 +52,251 @@ class _ArtistViewState extends State<ArtistView> {
 
   @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.of(context).padding.top;
+
     return CupertinoPageScaffold(
-      navigationBar: CupertinoNavigationBar(
-        middle: Text(widget.initialName),
-      ),
+      backgroundColor: AppleMusicTheme.backgroundDark,
       child: ListenableBuilder(
         listenable: Listenable.merge([_controller, widget.player, widget.downloads]),
         builder: (context, _) {
           if (_controller.loading) {
-            return const Center(child: CupertinoActivityIndicator(radius: 14));
+            return Stack(
+              children: [
+                const Center(child: CupertinoActivityIndicator(radius: 14)),
+                _floatingBackButton(context, topPad),
+              ],
+            );
           }
           final artist = _controller.artist;
           if (artist == null) {
-            return Center(
-              child: Text(
-                _controller.error ?? 'No se pudo cargar el artista',
-                style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
-              ),
+            return Stack(
+              children: [
+                Center(
+                  child: Text(
+                    _controller.error ?? 'No se pudo cargar el artista',
+                    style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
+                  ),
+                ),
+                _floatingBackButton(context, topPad),
+              ],
             );
           }
 
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 104, 20, 16),
-                  child: Column(
-                    children: [
-                      ArtworkImage(
-                        thumbs: artist.banner,
-                        size: 160,
-                        round: true,
-                        cdnPx: 600,
+          final heroUrl = ArtDao.bestCoverUrl(artist.banner, px: 1000);
+
+          return Stack(
+            children: [
+              CustomScrollView(
+                slivers: [
+                  // Apple Music full-bleed Hero Header
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 360 + topPad,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (heroUrl != null && heroUrl.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: heroUrl,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              errorWidget: (_, _, _) => Container(
+                                color: AppleMusicTheme.surfaceDark,
+                                child: const Icon(
+                                  CupertinoIcons.music_mic,
+                                  size: 80,
+                                  color: AppleMusicTheme.labelTertiaryDark,
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFF2C2C32),
+                                    Color(0xFF000000),
+                                  ],
+                                ),
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  CupertinoIcons.music_mic,
+                                  size: 84,
+                                  color: AppleMusicTheme.labelTertiaryDark,
+                                ),
+                              ),
+                            ),
+                          // Top subtle scrim for status bar & back button legibility
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color(0x88000000),
+                                  Color(0x00000000),
+                                  Color(0x66000000),
+                                  Color(0xFF000000),
+                                ],
+                                stops: [0.0, 0.28, 0.68, 1.0],
+                              ),
+                            ),
+                          ),
+                          // Artist name + subscribers + crimson circular Play button
+                          Positioned(
+                            left: 20,
+                            right: 20,
+                            bottom: 18,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        artist.name.isNotEmpty
+                                            ? artist.name
+                                            : widget.initialName,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: CupertinoColors.white,
+                                          fontSize: 34,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.7,
+                                          height: 1.08,
+                                        ),
+                                      ),
+                                      if (artist.subscribersText != null &&
+                                          artist.subscribersText!.isNotEmpty) ...[
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          '${artist.subscribersText!} suscriptores',
+                                          style: const TextStyle(
+                                            color: Color(0xCCFFFFFF),
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                if (artist.topSongs.isNotEmpty) ...[
+                                  const SizedBox(width: 14),
+                                  GestureDetector(
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      widget.player.playQueue(artist.topSongs);
+                                    },
+                                    child: Container(
+                                      width: 50,
+                                      height: 50,
+                                      decoration: const BoxDecoration(
+                                        color: AppleMusicTheme.accent,
+                                        shape: BoxShape.circle,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Color(0x66FA243C),
+                                            blurRadius: 18,
+                                            offset: Offset(0, 6),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        CupertinoIcons.play_fill,
+                                        color: CupertinoColors.white,
+                                        size: 24,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        artist.name,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
+                    ),
+                  ),
+                  if (artist.topSongs.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              artist.albums.isEmpty && artist.singles.isEmpty
+                                  ? 'Todas las canciones (${artist.topSongs.length})'
+                                  : 'Canciones populares',
+                              style: const TextStyle(
+                                color: CupertinoColors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      if (artist.subscribersText != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          artist.subscribersText!,
-                          style: const TextStyle(
-                            color: AppleMusicTheme.labelSecondaryDark,
-                            fontSize: 13.5,
+                    ),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, i) => TrackTile(
+                          track: artist.topSongs[i],
+                          playerController: widget.player,
+                          downloadController: widget.downloads,
+                          onTap: () => widget.player.playQueue(
+                            artist.topSongs,
+                            startIndex: i,
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
+                        childCount: artist.topSongs.length,
+                      ),
+                    ),
+                  ],
+                  if (artist.albums.isNotEmpty)
+                    _buildCardShelf(context, 'Álbumes', artist.albums),
+                  if (artist.singles.isNotEmpty)
+                    _buildCardShelf(context, 'Sencillos y EP', artist.singles),
+                  if (artist.playlists.isNotEmpty)
+                    _buildCardShelf(context, 'Playlists', artist.playlists),
+                  if (artist.similar.isNotEmpty)
+                    _buildCardShelf(context, 'Artistas similares', artist.similar),
+                  const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                ],
               ),
-              if (artist.topSongs.isNotEmpty) ...[
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
-                    child: Text(
-                      'Canciones populares',
-                      style: TextStyle(
-                        color: CupertinoColors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) => TrackTile(
-                      track: artist.topSongs[i],
-                      playerController: widget.player,
-                      downloadController: widget.downloads,
-                      onTap: () => widget.player.playQueue(
-                        artist.topSongs,
-                        startIndex: i,
-                      ),
-                    ),
-                    childCount: artist.topSongs.length,
-                  ),
-                ),
-              ],
-              if (artist.albums.isNotEmpty)
-                _buildCardShelf(context, 'Álbumes', artist.albums),
-              if (artist.singles.isNotEmpty)
-                _buildCardShelf(context, 'Sencillos y EP', artist.singles),
-              if (artist.similar.isNotEmpty)
-                _buildCardShelf(context, 'Artistas similares', artist.similar),
-              const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              _floatingBackButton(context, topPad),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _floatingBackButton(BuildContext context, double topPad) {
+    return Positioned(
+      top: topPad + 10,
+      left: 14,
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).pop(),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: const BoxDecoration(
+            color: Color(0x881C1C1E),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            CupertinoIcons.back,
+            color: CupertinoColors.white,
+            size: 20,
+          ),
+        ),
       ),
     );
   }

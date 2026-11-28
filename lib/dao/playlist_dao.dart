@@ -1,0 +1,115 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import '../dto/playlist_dto.dart';
+import '../dto/track_dto.dart';
+
+/// Persists local custom playlists per isolated profile (`ytm_profiles/<id>/playlists.json`).
+class PlaylistDao {
+  Directory? _profileDir;
+  String _profileId = 'default';
+  List<LocalPlaylistDto> _playlists = [];
+  bool _initialized = false;
+
+  List<LocalPlaylistDto> get playlists => List.unmodifiable(_playlists);
+
+  Future<void> init({String? profileId}) async {
+    final target = _safe(profileId ?? _profileId);
+    if (_initialized && _profileId == target) return;
+    _profileId = target;
+    _playlists = [];
+    final appDir = await getApplicationDocumentsDirectory();
+    _profileDir = Directory('${appDir.path}/ytm_profiles/$_profileId');
+    await _profileDir!.create(recursive: true);
+    await _load();
+    _initialized = true;
+  }
+
+  Future<void> switchProfile(String profileId) async {
+    final target = _safe(profileId);
+    if (_initialized && _profileId == target) return;
+    _initialized = false;
+    await init(profileId: target);
+  }
+
+  Future<LocalPlaylistDto> createPlaylist(String name, {TrackDto? initialTrack}) async {
+    await init();
+    final now = DateTime.now();
+    final pl = LocalPlaylistDto(
+      id: 'pl_${now.millisecondsSinceEpoch}',
+      name: name.trim(),
+      tracks: initialTrack != null ? [initialTrack] : const [],
+      createdAt: now,
+      updatedAt: now,
+    );
+    _playlists.insert(0, pl);
+    await _save();
+    return pl;
+  }
+
+  Future<void> renamePlaylist(String playlistId, String newName) async {
+    await init();
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return;
+    _playlists[idx] = _playlists[idx].copyWith(name: newName.trim());
+    await _save();
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    await init();
+    _playlists.removeWhere((p) => p.id == playlistId);
+    await _save();
+  }
+
+  Future<bool> addTrack(String playlistId, TrackDto track) async {
+    await init();
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return false;
+    final pl = _playlists[idx];
+    if (pl.tracks.any((t) => t.id == track.id)) return false;
+    _playlists[idx] = pl.copyWith(tracks: [...pl.tracks, track]);
+    await _save();
+    return true;
+  }
+
+  Future<void> removeTrack(String playlistId, String trackId) async {
+    await init();
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return;
+    final pl = _playlists[idx];
+    _playlists[idx] = pl.copyWith(
+      tracks: pl.tracks.where((t) => t.id != trackId).toList(),
+    );
+    await _save();
+  }
+
+  Future<void> _load() async {
+    final file = File('${_profileDir!.path}/playlists.json');
+    if (!await file.exists()) return;
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        _playlists = decoded
+            .map((e) => LocalPlaylistDto.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {
+      _playlists = [];
+    }
+  }
+
+  Future<void> _save() async {
+    final file = File('${_profileDir!.path}/playlists.json');
+    final tmp = File('${_profileDir!.path}/playlists.json.tmp');
+    await tmp.writeAsString(
+      jsonEncode(_playlists.map((p) => p.toJson()).toList()),
+      flush: true,
+    );
+    await tmp.rename(file.path);
+  }
+
+  static String _safe(String s) => s.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+}
+

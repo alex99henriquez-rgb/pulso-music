@@ -3,9 +3,12 @@ import 'package:flutter/cupertino.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
+import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dto/download_dto.dart';
 import 'about_view.dart';
+import 'local_playlist_view.dart';
+import 'widgets/artwork_image.dart';
 import 'widgets/profile_switcher_sheet.dart';
 import 'widgets/track_tile.dart';
 
@@ -141,6 +144,148 @@ class LibraryView extends StatelessWidget {
                   ),
                 ),
               ),
+              // Local Custom Playlists for active profile
+              Builder(
+                builder: (context) {
+                  final playlistCtrl = PlaylistScope.maybeOf(context);
+                  if (playlistCtrl == null) {
+                    return const SliverToBoxAdapter(child: SizedBox.shrink());
+                  }
+                  final userPlaylists = playlistCtrl.playlists;
+                  return SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                CupertinoIcons.music_note_list,
+                                color: AppleMusicTheme.accent,
+                                size: 21,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Playlists (${userPlaylists.length})',
+                                style: const TextStyle(
+                                  color: CupertinoColors.white,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const Spacer(),
+                              CupertinoButton(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                minimumSize: Size.zero,
+                                color: AppleMusicTheme.surfaceDark,
+                                borderRadius: BorderRadius.circular(14),
+                                onPressed: () =>
+                                    _showCreatePlaylistDialog(context, playlistCtrl),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(CupertinoIcons.plus,
+                                        size: 14, color: AppleMusicTheme.accent),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Nueva',
+                                      style: TextStyle(
+                                        color: AppleMusicTheme.accent,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (userPlaylists.isNotEmpty)
+                          SizedBox(
+                            height: 162,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: userPlaylists.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 12),
+                              itemBuilder: (context, i) {
+                                final pl = userPlaylists[i];
+                                final thumbs = pl.tracks.isNotEmpty
+                                    ? pl.tracks.first.thumbs
+                                    : const [];
+                                return GestureDetector(
+                                  onTap: () => Navigator.of(context).push(
+                                    CupertinoPageRoute<void>(
+                                      builder: (_) => LocalPlaylistView(
+                                        playlistId: pl.id,
+                                        playlists: playlistCtrl,
+                                        player: player,
+                                        downloads: downloads,
+                                      ),
+                                    ),
+                                  ),
+                                  child: SizedBox(
+                                    width: 118,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          width: 118,
+                                          height: 118,
+                                          decoration: BoxDecoration(
+                                            color: AppleMusicTheme.surfaceDark,
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: thumbs.isNotEmpty
+                                              ? ArtworkImage(
+                                                  thumbs: pl.tracks.first.thumbs,
+                                                  size: 118,
+                                                  borderRadius: 10,
+                                                  cdnPx: 300,
+                                                )
+                                              : const Center(
+                                                  child: Icon(
+                                                    CupertinoIcons.music_note_list,
+                                                    color: AppleMusicTheme.accent,
+                                                    size: 36,
+                                                  ),
+                                                ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          pl.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: CupertinoColors.white,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${pl.tracks.length} canciones',
+                                          style: const TextStyle(
+                                            color: AppleMusicTheme.labelSecondaryDark,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               if (tasks.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -275,6 +420,49 @@ class LibraryView extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  void _showCreatePlaylistDialog(
+    BuildContext context,
+    PlaylistController playlistCtrl,
+  ) {
+    final ctrl = TextEditingController();
+    showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Nueva playlist'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+            controller: ctrl,
+            placeholder: 'Ej. Gym, C-Kan, Viaje…',
+            autofocus: true,
+            style: const TextStyle(color: CupertinoColors.white),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2C2C2E),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () async {
+              final name = ctrl.text.trim();
+              if (name.isEmpty) return;
+              Navigator.pop(ctx);
+              await playlistCtrl.createPlaylist(name);
+            },
+            child: const Text('Crear'),
+          ),
+        ],
       ),
     );
   }

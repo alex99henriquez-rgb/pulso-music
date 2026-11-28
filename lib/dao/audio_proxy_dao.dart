@@ -42,6 +42,9 @@ class AudioProxyDao {
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
+    // Prevent unhandled async SocketException (Broken pipe) when ExoPlayer
+    // disconnects early during a playlist track transition.
+    unawaited(req.response.done.catchError((_) {}));
     try {
       final segs = req.uri.pathSegments;
       if (segs.length < 2 || segs[0] != 'stream') {
