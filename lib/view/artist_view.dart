@@ -69,12 +69,108 @@ class _ArtistViewState extends State<ArtistView> {
           }
           final artist = _controller.artist;
           if (artist == null) {
+            // Offline fallback: show downloaded tracks matching this artist
+            final lowerName = widget.initialName.toLowerCase().trim();
+            final offlineMatches = widget.downloads.downloads.where((d) {
+              return d.track.artistLine.toLowerCase().contains(lowerName) ||
+                  d.track.artists.any(
+                    (a) =>
+                        a.id == widget.browseId ||
+                        a.name.toLowerCase() == lowerName,
+                  );
+            }).toList();
+
+            if (offlineMatches.isNotEmpty) {
+              final offlineTracks = offlineMatches.map((d) => d.track).toList();
+              return Stack(
+                children: [
+                  CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(20, topPad + 64, 20, 16),
+                          child: Column(
+                            children: [
+                              ArtworkImage(
+                                thumbs: offlineMatches.first.track.thumbs,
+                                localCoverPath: offlineMatches.first.coverPath,
+                                size: 140,
+                                round: true,
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                widget.initialName,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: CupertinoColors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Modo sin conexión · ${offlineMatches.length} descargadas',
+                                style: const TextStyle(
+                                  color: AppleMusicTheme.labelSecondaryDark,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SliverList(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, i) => TrackTile(
+                            track: offlineMatches[i].track,
+                            localCoverPath: offlineMatches[i].coverPath,
+                            playerController: widget.player,
+                            downloadController: widget.downloads,
+                            onTap: () => widget.player.playQueue(
+                              offlineTracks,
+                              startIndex: i,
+                            ),
+                          ),
+                          childCount: offlineMatches.length,
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 140)),
+                    ],
+                  ),
+                  _floatingBackButton(context, topPad),
+                ],
+              );
+            }
+
             return Stack(
               children: [
                 Center(
-                  child: Text(
-                    _controller.error ?? 'No se pudo cargar el artista',
-                    style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          CupertinoIcons.wifi_slash,
+                          size: 42,
+                          color: AppleMusicTheme.labelSecondaryDark,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _controller.error ?? 'No se pudo cargar el artista',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AppleMusicTheme.labelSecondaryDark,
+                            fontSize: 15,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        CupertinoButton.filled(
+                          onPressed: () => _controller.loadArtist(widget.browseId),
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 _floatingBackButton(context, topPad),

@@ -85,6 +85,25 @@ class PlaylistDao {
     await _save();
   }
 
+  Future<void> moveTrack(String playlistId, int fromIndex, int toIndex) async {
+    await init();
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return;
+    final pl = _playlists[idx];
+    if (fromIndex < 0 ||
+        fromIndex >= pl.tracks.length ||
+        toIndex < 0 ||
+        toIndex >= pl.tracks.length ||
+        fromIndex == toIndex) {
+      return;
+    }
+    final list = List<TrackDto>.from(pl.tracks);
+    final item = list.removeAt(fromIndex);
+    list.insert(toIndex, item);
+    _playlists[idx] = pl.copyWith(tracks: list);
+    await _save();
+  }
+
   Future<void> _load() async {
     final file = File('${_profileDir!.path}/playlists.json');
     if (!await file.exists()) return;

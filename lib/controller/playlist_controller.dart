@@ -55,6 +55,11 @@ class PlaylistController extends ChangeNotifier {
     await _dao.removeTrack(playlistId, trackId);
     notifyListeners();
   }
+
+  Future<void> moveTrack(String playlistId, int fromIndex, int toIndex) async {
+    await _dao.moveTrack(playlistId, fromIndex, toIndex);
+    notifyListeners();
+  }
 }
 
 /// InheritedNotifier scope so any screen or TrackTile can access local playlists

@@ -92,6 +92,10 @@ flutter build apk --release
 flutter test
 ```
 
+### Documentación Técnica
+
+Consulta la documentación completa de la arquitectura (DTO, DAO, Controller, Views y configuración Android) en [docs/ARQUITECTURA_APP.md](docs/ARQUITECTURA_APP.md).
+
 ---
 
 ## Créditos y Reconocimientos

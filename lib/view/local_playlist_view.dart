@@ -1,14 +1,17 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import 'widgets/artwork_image.dart';
+import 'widgets/track_context_menu.dart';
 import 'widgets/track_tile.dart';
 
-/// Detail page for a local profile-scoped custom playlist.
-class LocalPlaylistView extends StatelessWidget {
+/// Detail page for a local profile-scoped custom playlist with List/Grid toggle
+/// and Apple-style right-to-left swipe actions (Subir / Bajar / Eliminar).
+class LocalPlaylistView extends StatefulWidget {
   final String playlistId;
   final PlaylistController playlists;
   final PlayerController player;
@@ -23,11 +26,23 @@ class LocalPlaylistView extends StatelessWidget {
   });
 
   @override
+  State<LocalPlaylistView> createState() => _LocalPlaylistViewState();
+}
+
+class _LocalPlaylistViewState extends State<LocalPlaylistView> {
+  bool _isGridView = false;
+  String? _openSwipeTrackId;
+
+  @override
   Widget build(BuildContext context) {
+    final playlists = widget.playlists;
+    final player = widget.player;
+    final downloads = widget.downloads;
+
     return ListenableBuilder(
       listenable: Listenable.merge([playlists, player, downloads]),
       builder: (context, _) {
-        final pl = playlists.byId(playlistId);
+        final pl = playlists.byId(widget.playlistId);
         if (pl == null) {
           return const CupertinoPageScaffold(
             navigationBar: CupertinoNavigationBar(middle: Text('Playlist')),
@@ -56,12 +71,12 @@ class LocalPlaylistView extends StatelessWidget {
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 102, 24, 18),
+                  padding: const EdgeInsets.fromLTRB(24, 102, 24, 16),
                   child: Column(
                     children: [
                       Container(
-                        width: 210,
-                        height: 210,
+                        width: 200,
+                        height: 200,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
                           color: AppleMusicTheme.surfaceDark,
@@ -76,7 +91,7 @@ class LocalPlaylistView extends StatelessWidget {
                         child: coverThumbs.isNotEmpty
                             ? ArtworkImage(
                                 thumbs: pl.tracks.first.thumbs,
-                                size: 210,
+                                size: 200,
                                 borderRadius: 14,
                                 cdnPx: 800,
                               )
@@ -149,6 +164,7 @@ class LocalPlaylistView extends StatelessWidget {
                                         shuffled: true,
                                       ),
                               child: const Row(
+                                mainAxisSize: MainAxisSize.min,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(CupertinoIcons.shuffle,
@@ -168,6 +184,41 @@ class LocalPlaylistView extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (pl.tracks.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Desliza ← en una canción para moverla',
+                              style: TextStyle(
+                                color: AppleMusicTheme.labelTertiaryDark,
+                                fontSize: 12,
+                              ),
+                            ),
+                            CupertinoButton(
+                              padding: const EdgeInsets.all(6),
+                              minimumSize: Size.zero,
+                              color: AppleMusicTheme.surfaceDark,
+                              borderRadius: BorderRadius.circular(10),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _isGridView = !_isGridView;
+                                  _openSwipeTrackId = null;
+                                });
+                              },
+                              child: Icon(
+                                _isGridView
+                                    ? CupertinoIcons.list_bullet
+                                    : CupertinoIcons.square_grid_2x2,
+                                size: 16,
+                                color: CupertinoColors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -189,32 +240,138 @@ class LocalPlaylistView extends StatelessWidget {
                     ),
                   ),
                 )
-              else ...[
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) {
-                      final t = pl.tracks[i];
-                      return Dismissible(
-                        key: ValueKey('${pl.id}_${t.id}'),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          color: CupertinoColors.systemRed,
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
-                          child: const Icon(
-                            CupertinoIcons.trash,
-                            color: CupertinoColors.white,
-                          ),
-                        ),
-                        onDismissed: (_) => playlists.removeTrack(pl.id, t.id),
-                        child: TrackTile(
-                          track: t,
-                          playerController: player,
-                          downloadController: downloads,
+              else if (_isGridView) ...[
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 14,
+                      childAspectRatio: 0.76,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) {
+                        final t = pl.tracks[i];
+                        final isCurrent = player.currentTrack?.id == t.id;
+                        return GestureDetector(
                           onTap: () => player.playQueue(
                             pl.tracks,
                             startIndex: i,
                           ),
+                          onLongPress: () => showTrackContextMenu(
+                            context,
+                            track: t,
+                            playerController: player,
+                            downloadController: downloads,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (_, c) => Stack(
+                                    children: [
+                                      ArtworkImage(
+                                        thumbs: t.thumbs,
+                                        size: c.maxWidth,
+                                        borderRadius: 12,
+                                      ),
+                                      if (isCurrent)
+                                        Positioned(
+                                          right: 8,
+                                          bottom: 8,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: const BoxDecoration(
+                                              color: AppleMusicTheme.accent,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              CupertinoIcons.waveform,
+                                              color: CupertinoColors.white,
+                                              size: 14,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                t.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isCurrent
+                                      ? AppleMusicTheme.accent
+                                      : CupertinoColors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                t.artistLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppleMusicTheme.labelSecondaryDark,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      childCount: pl.tracks.length,
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              ] else ...[
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, i) {
+                      final t = pl.tracks[i];
+                      return _SwipeablePlaylistRow(
+                        key: ValueKey('${pl.id}_${t.id}'),
+                        isOpen: _openSwipeTrackId == t.id,
+                        canMoveUp: i > 0,
+                        canMoveDown: i < pl.tracks.length - 1,
+                        onOpenChanged: (open) {
+                          setState(() {
+                            _openSwipeTrackId = open ? t.id : null;
+                          });
+                        },
+                        onMoveUp: () {
+                          HapticFeedback.selectionClick();
+                          playlists.moveTrack(pl.id, i, i - 1);
+                        },
+                        onMoveDown: () {
+                          HapticFeedback.selectionClick();
+                          playlists.moveTrack(pl.id, i, i + 1);
+                        },
+                        onDelete: () {
+                          HapticFeedback.mediumImpact();
+                          setState(() => _openSwipeTrackId = null);
+                          playlists.removeTrack(pl.id, t.id);
+                        },
+                        child: TrackTile(
+                          track: t,
+                          playerController: player,
+                          downloadController: downloads,
+                          onTap: () {
+                            if (_openSwipeTrackId != null) {
+                              setState(() => _openSwipeTrackId = null);
+                              return;
+                            }
+                            player.playQueue(
+                              pl.tracks,
+                              startIndex: i,
+                            );
+                          },
                         ),
                       );
                     },
@@ -247,7 +404,7 @@ class LocalPlaylistView extends StatelessWidget {
             isDestructiveAction: true,
             onPressed: () async {
               Navigator.pop(ctx);
-              await playlists.deletePlaylist(playlistId);
+              await widget.playlists.deletePlaylist(widget.playlistId);
               if (context.mounted) Navigator.of(context).pop();
             },
             child: const Text('Eliminar playlist'),
@@ -291,7 +448,7 @@ class LocalPlaylistView extends StatelessWidget {
               final n = ctrl.text.trim();
               if (n.isEmpty) return;
               Navigator.pop(ctx);
-              await playlists.renamePlaylist(playlistId, n);
+              await widget.playlists.renamePlaylist(widget.playlistId, n);
             },
             child: const Text('Guardar'),
           ),
@@ -301,3 +458,170 @@ class LocalPlaylistView extends StatelessWidget {
   }
 }
 
+/// Apple-style right-to-left swipeable playlist row revealing Subir, Bajar,
+/// and Eliminar action buttons neatly tucked behind the track row.
+class _SwipeablePlaylistRow extends StatefulWidget {
+  final Widget child;
+  final bool isOpen;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final ValueChanged<bool> onOpenChanged;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
+  final VoidCallback onDelete;
+
+  const _SwipeablePlaylistRow({
+    super.key,
+    required this.child,
+    required this.isOpen,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.onOpenChanged,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onDelete,
+  });
+
+  @override
+  State<_SwipeablePlaylistRow> createState() => _SwipeablePlaylistRowState();
+}
+
+class _SwipeablePlaylistRowState extends State<_SwipeablePlaylistRow> {
+  static const double _actionsWidth = 174.0;
+  double _dragOffset = 0.0;
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(covariant _SwipeablePlaylistRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.isOpen && oldWidget.isOpen && !_dragging) {
+      _dragOffset = 0.0;
+    }
+  }
+
+  double get _effectiveOffset =>
+      _dragging ? _dragOffset : (widget.isOpen ? -_actionsWidth : 0.0);
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        // Background Apple-style action tray
+        Positioned.fill(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _SwipeActionBtn(
+                color: widget.canMoveUp
+                    ? CupertinoColors.systemBlue
+                    : const Color(0xFF2C2C2E),
+                icon: CupertinoIcons.arrow_up,
+                label: 'Subir',
+                enabled: widget.canMoveUp,
+                onTap: widget.canMoveUp ? widget.onMoveUp : null,
+              ),
+              _SwipeActionBtn(
+                color: widget.canMoveDown
+                    ? CupertinoColors.systemIndigo
+                    : const Color(0xFF2C2C2E),
+                icon: CupertinoIcons.arrow_down,
+                label: 'Bajar',
+                enabled: widget.canMoveDown,
+                onTap: widget.canMoveDown ? widget.onMoveDown : null,
+              ),
+              _SwipeActionBtn(
+                color: CupertinoColors.systemRed,
+                icon: CupertinoIcons.trash,
+                label: 'Quitar',
+                enabled: true,
+                onTap: widget.onDelete,
+              ),
+            ],
+          ),
+        ),
+        // Foreground track row sliding smoothly left/right
+        GestureDetector(
+          onHorizontalDragStart: (_) {
+            _dragging = true;
+            _dragOffset = widget.isOpen ? -_actionsWidth : 0.0;
+          },
+          onHorizontalDragUpdate: (d) {
+            setState(() {
+              _dragOffset = (_dragOffset + d.delta.dx).clamp(-_actionsWidth, 0.0);
+            });
+          },
+          onHorizontalDragEnd: (d) {
+            final vx = d.primaryVelocity ?? 0.0;
+            final shouldOpen = _dragOffset < -_actionsWidth * 0.35 || vx < -300;
+            setState(() {
+              _dragging = false;
+              _dragOffset = shouldOpen ? -_actionsWidth : 0.0;
+            });
+            widget.onOpenChanged(shouldOpen);
+          },
+          child: AnimatedContainer(
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_effectiveOffset, 0, 0),
+            color: AppleMusicTheme.backgroundDark,
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SwipeActionBtn extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  const _SwipeActionBtn({
+    required this.color,
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 58,
+        height: double.infinity,
+        color: color,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: enabled
+                  ? CupertinoColors.white
+                  : AppleMusicTheme.labelTertiaryDark,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                color: enabled
+                    ? CupertinoColors.white
+                    : AppleMusicTheme.labelTertiaryDark,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

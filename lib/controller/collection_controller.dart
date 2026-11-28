@@ -26,7 +26,7 @@ class CollectionController extends ChangeNotifier {
     try {
       _collection = await _ytmDao.fetchCollection(browseId, isAlbum: isAlbum);
     } catch (e) {
-      _error = e.toString();
+      _error = _friendlyError(e);
     } finally {
       _loading = false;
       notifyListeners();
@@ -41,11 +41,23 @@ class CollectionController extends ChangeNotifier {
     try {
       _artist = await _ytmDao.fetchArtist(browseId);
     } catch (e) {
-      _error = e.toString();
+      _error = _friendlyError(e);
     } finally {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  static String _friendlyError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('SocketException') ||
+        msg.contains('Failed host lookup') ||
+        msg.contains('ClientException') ||
+        msg.contains('TimeoutException') ||
+        msg.contains('HandshakeException')) {
+      return 'Sin conexión a internet. Conéctate para cargar el perfil completo.';
+    }
+    return 'No se pudo cargar el contenido. Intenta de nuevo.';
   }
 }
 

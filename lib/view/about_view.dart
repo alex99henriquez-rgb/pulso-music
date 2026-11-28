@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../app/apple_music_theme.dart';
 import '../dao/update_dao.dart';
+import 'feedback_view.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
 /// iOS / Apple Music-style "Información" screen for Apolo by Software Escobedo,
@@ -165,6 +166,45 @@ class _AboutViewState extends State<AboutView> {
                   CupertinoIcons.arrow_up_right_square,
                   color: WhatsAppCommunity.whatsappGreen,
                   size: 20,
+                ),
+              ),
+              CupertinoListTile.notched(
+                backgroundColor: AppleMusicTheme.surfaceDark,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                leadingSize: 40,
+                onTap: () => FeedbackView.open(context),
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0x330A84FF),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.paperplane_fill,
+                    color: CupertinoColors.systemBlue,
+                    size: 20,
+                  ),
+                ),
+                title: const Text(
+                  'Recomendaciones y Errores',
+                  style: TextStyle(
+                    color: CupertinoColors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Envía sugerencias o reporta fallos al equipo',
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelSecondaryDark,
+                    fontSize: 13,
+                  ),
+                ),
+                trailing: const Icon(
+                  CupertinoIcons.chevron_forward,
+                  color: AppleMusicTheme.labelSecondaryDark,
+                  size: 18,
                 ),
               ),
               CupertinoListTile.notched(

@@ -1,4 +1,4 @@
-# Documentación Técnica del Backend de `ytm-rs` (Guía para Cliente Flutter / Android con Tema Cupertino)
+# Documentación Técnica del Backend de `ytm-rs` (Guía para Cliente Flutter / Android)
 
 Este documento analiza y especifica el backend completo de **`ytm-rs`** (`v0.4.0`), diseñado para que puedas reutilizar su lógica —ya sea portándola a Dart o integrando el núcleo Rust en Flutter mediante `flutter_rust_bridge`— y construir un cliente Android de YouTube Music con estética **Apple Cupertino / Apple Music**.
 

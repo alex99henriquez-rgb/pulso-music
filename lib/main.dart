@@ -119,6 +119,11 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
     _profileController.init().then((_) {
       _telemetryDao.start();
+      _homeController.refreshRecommendations(
+        profileName: _profileController.activeProfile.name,
+        profileDownloads: _downloadController.downloads,
+        profilePlaylists: _playlistController.playlists,
+      );
     });
   }
 

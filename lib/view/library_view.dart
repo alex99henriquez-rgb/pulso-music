@@ -8,13 +8,15 @@ import '../controller/profile_controller.dart';
 import '../dto/download_dto.dart';
 import 'about_view.dart';
 import 'local_playlist_view.dart';
+import 'offline_album_view.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/profile_switcher_sheet.dart';
+import 'widgets/track_context_menu.dart';
 import 'widgets/track_tile.dart';
 
 /// Apple Music-style "Biblioteca" tab focused on Offline Downloads (.m4a + covers + lyrics)
-/// scoped strictly to the active user profile.
-class LibraryView extends StatelessWidget {
+/// and custom playlists scoped strictly to the active user profile.
+class LibraryView extends StatefulWidget {
   final DownloadController downloads;
   final PlayerController player;
   final ProfileController profiles;
@@ -27,7 +29,18 @@ class LibraryView extends StatelessWidget {
   });
 
   @override
+  State<LibraryView> createState() => _LibraryViewState();
+}
+
+class _LibraryViewState extends State<LibraryView> {
+  bool _isGridView = false;
+
+  @override
   Widget build(BuildContext context) {
+    final downloads = widget.downloads;
+    final player = widget.player;
+    final profiles = widget.profiles;
+
     return CupertinoPageScaffold(
       child: ListenableBuilder(
         listenable: Listenable.merge([downloads, player, profiles]),
@@ -36,6 +49,26 @@ class LibraryView extends StatelessWidget {
           final tasks = downloads.activeTasks.values.toList();
           final offlineTracks = entries.map((e) => e.track).toList();
           final activeProfile = profiles.activeProfile;
+
+          // Group downloaded tracks belonging to an album (>= 2 tracks) so
+          // full albums don't clutter the library as loose individual tracks.
+          final albumGroups = <String, List<DownloadEntryDto>>{};
+          for (final e in entries) {
+            final alb = e.track.album?.name.trim() ?? '';
+            if (alb.isNotEmpty) {
+              albumGroups.putIfAbsent(alb, () => []).add(e);
+            }
+          }
+          final groupedAlbums = albumGroups.entries
+              .where((g) => g.value.length >= 2)
+              .toList()
+            ..sort((a, b) => b.value.length.compareTo(a.value.length));
+          final groupedAlbumNames = groupedAlbums.map((g) => g.key).toSet();
+          final looseEntries = entries.where((e) {
+            final alb = e.track.album?.name.trim() ?? '';
+            return alb.isEmpty || !groupedAlbumNames.contains(alb);
+          }).toList();
+          final looseTracks = looseEntries.map((e) => e.track).toList();
 
           return CustomScrollView(
             slivers: [
@@ -307,6 +340,95 @@ class LibraryView extends StatelessWidget {
                     ),
                   ),
                 ),
+              // Grouped Downloaded Albums (2+ tracks from same album)
+              if (groupedAlbums.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              CupertinoIcons.music_albums_fill,
+                              color: AppleMusicTheme.accent,
+                              size: 21,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Álbumes descargados (${groupedAlbums.length})',
+                              style: const TextStyle(
+                                color: CupertinoColors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 184,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: groupedAlbums.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          itemBuilder: (context, i) {
+                            final albName = groupedAlbums[i].key;
+                            final items = groupedAlbums[i].value;
+                            final first = items.first;
+                            return GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                CupertinoPageRoute<void>(
+                                  builder: (_) => OfflineAlbumView(
+                                    albumTitle: albName,
+                                    entries: items,
+                                    player: player,
+                                    downloads: downloads,
+                                  ),
+                                ),
+                              ),
+                              child: SizedBox(
+                                width: 132,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ArtworkImage(
+                                      thumbs: first.track.thumbs,
+                                      localCoverPath: first.coverPath,
+                                      size: 132,
+                                      borderRadius: 12,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      albName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: CupertinoColors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${items.length} canciones',
+                                      style: const TextStyle(
+                                        color: AppleMusicTheme.labelSecondaryDark,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
@@ -319,7 +441,9 @@ class LibraryView extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'Descargas (${entries.length})',
+                        groupedAlbums.isNotEmpty
+                            ? 'Canciones sueltas (${looseEntries.length})'
+                            : 'Descargas (${entries.length})',
                         style: const TextStyle(
                           color: CupertinoColors.white,
                           fontSize: 21,
@@ -327,7 +451,25 @@ class LibraryView extends StatelessWidget {
                         ),
                       ),
                       const Spacer(),
-                      if (offlineTracks.isNotEmpty)
+                      if (offlineTracks.isNotEmpty) ...[
+                        if (looseEntries.isNotEmpty) ...[
+                          CupertinoButton(
+                            padding: const EdgeInsets.all(6),
+                            minimumSize: Size.zero,
+                            color: AppleMusicTheme.surfaceDark,
+                            borderRadius: BorderRadius.circular(10),
+                            onPressed: () =>
+                                setState(() => _isGridView = !_isGridView),
+                            child: Icon(
+                              _isGridView
+                                  ? CupertinoIcons.list_bullet
+                                  : CupertinoIcons.square_grid_2x2,
+                              size: 16,
+                              color: CupertinoColors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         CupertinoButton(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -355,6 +497,7 @@ class LibraryView extends StatelessWidget {
                             ],
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -396,25 +539,120 @@ class LibraryView extends StatelessWidget {
                     ),
                   ),
                 )
+              else if (looseEntries.isEmpty)
+                const SliverToBoxAdapter(child: SizedBox(height: 140))
               else ...[
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) {
-                      final entry = entries[i];
-                      return TrackTile(
-                        track: entry.track,
-                        localCoverPath: entry.coverPath,
-                        playerController: player,
-                        downloadController: downloads,
-                        onTap: () => player.playQueue(
-                          offlineTracks,
-                          startIndex: i,
-                        ),
-                      );
-                    },
-                    childCount: entries.length,
+                if (_isGridView)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    sliver: SliverGrid(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 14,
+                        childAspectRatio: 0.76,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, i) {
+                          final entry = looseEntries[i];
+                          final isCurrent =
+                              player.currentTrack?.id == entry.track.id;
+                          return GestureDetector(
+                            onTap: () => player.playQueue(
+                              looseTracks,
+                              startIndex: i,
+                            ),
+                            onLongPress: () => showTrackContextMenu(
+                              context,
+                              track: entry.track,
+                              playerController: player,
+                              downloadController: downloads,
+                              localCoverPath: entry.coverPath,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: LayoutBuilder(
+                                    builder: (_, c) => Stack(
+                                      children: [
+                                        ArtworkImage(
+                                          thumbs: entry.track.thumbs,
+                                          localCoverPath: entry.coverPath,
+                                          size: c.maxWidth,
+                                          borderRadius: 12,
+                                        ),
+                                        if (isCurrent)
+                                          Positioned(
+                                            right: 8,
+                                            bottom: 8,
+                                            child: Container(
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: const BoxDecoration(
+                                                color: AppleMusicTheme.accent,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(
+                                                CupertinoIcons.waveform,
+                                                color: CupertinoColors.white,
+                                                size: 14,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  entry.track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrent
+                                        ? AppleMusicTheme.accent
+                                        : CupertinoColors.white,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  entry.track.artistLine,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppleMusicTheme.labelSecondaryDark,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        childCount: looseEntries.length,
+                      ),
+                    ),
+                  )
+                else
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) {
+                        final entry = looseEntries[i];
+                        return TrackTile(
+                          track: entry.track,
+                          localCoverPath: entry.coverPath,
+                          playerController: player,
+                          downloadController: downloads,
+                          onTap: () => player.playQueue(
+                            looseTracks,
+                            startIndex: i,
+                          ),
+                        );
+                      },
+                      childCount: looseEntries.length,
+                    ),
                   ),
-                ),
                 const SliverToBoxAdapter(child: SizedBox(height: 140)),
               ],
             ],
