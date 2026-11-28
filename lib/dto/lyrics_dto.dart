@@ -19,6 +19,14 @@ enum LyricsDisplayStyle {
   kinetic(
     'Neón Kinetic',
     'Tipografía cinética: palabras que explotan con neón y pulso',
+  ),
+  wave(
+    'Onda Karaoke',
+    'Ola de color y pulso suave que recorre cada palabra al cantar',
+  ),
+  spotlight(
+    'Spotlight',
+    'Enfoque tipo estudio con barrido de luz y líneas de contexto',
   );
 
   final String displayName;

@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dto/playlist_dto.dart';
 import '../dto/track_dto.dart';
+import 'backup_dao.dart';
 
 /// Persists local custom playlists per isolated profile (`ytm_profiles/<id>/playlists.json`).
 class PlaylistDao {
@@ -172,6 +173,7 @@ class PlaylistDao {
       flush: true,
     );
     await tmp.rename(file.path);
+    BackupDao.scheduleBackup(reason: 'playlist_change');
   }
 
   static String _safe(String s) => s.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');

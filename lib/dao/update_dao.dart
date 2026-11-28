@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/apple_music_theme.dart';
+import 'backup_dao.dart';
 
 class AppUpdateInfo {
   final String version;
@@ -101,6 +102,8 @@ class UpdateDao {
 
   static Future<void> openDownload(String url) async {
     try {
+      // Back up local DB, playlists, download indexes, and config before updating.
+      await BackupDao.backupAll(reason: 'pre_update');
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {}
   }

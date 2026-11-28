@@ -6,12 +6,14 @@ class ProfileDto {
   final String id;
   final String name;
   final int colorValue;
+  final String? avatarPath;
   final DateTime createdAt;
 
   const ProfileDto({
     required this.id,
     required this.name,
     required this.colorValue,
+    this.avatarPath,
     required this.createdAt,
   });
 
@@ -33,11 +35,13 @@ class ProfileDto {
   ProfileDto copyWith({
     String? name,
     int? colorValue,
+    String? avatarPath,
   }) =>
       ProfileDto(
         id: id,
         name: name ?? this.name,
         colorValue: colorValue ?? this.colorValue,
+        avatarPath: avatarPath ?? this.avatarPath,
         createdAt: createdAt,
       );
 
@@ -45,6 +49,7 @@ class ProfileDto {
         id: (json['id'] as String?) ?? 'default',
         name: (json['name'] as String?) ?? 'Principal',
         colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFFFA243C,
+        avatarPath: json['avatarPath'] as String?,
         createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
             DateTime.now(),
       );
@@ -53,6 +58,7 @@ class ProfileDto {
         'id': id,
         'name': name,
         'colorValue': colorValue,
+        if (avatarPath != null) 'avatarPath': avatarPath,
         'createdAt': createdAt.toIso8601String(),
       };
 }

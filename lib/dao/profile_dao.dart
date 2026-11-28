@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import '../dto/profile_dto.dart';
+import 'backup_dao.dart';
 
 /// Persists local Apolo user profiles (`profiles.json`) and manages the
 /// active profile ID. Automatically migrates legacy `ytm_downloads/` into
@@ -56,12 +59,26 @@ class ProfileDao {
             .map((e) => ProfileDto.fromJson(e as Map<String, dynamic>))
             .toList();
         if (list.isNotEmpty) {
-          _profiles = list;
+          var relocatedAvatar = false;
+          _profiles = list.map((p) {
+            final ap = p.avatarPath;
+            if (ap != null && !File(ap).existsSync()) {
+              final candidate = File('${_baseDir!.path}/${p.id}/avatar.jpg');
+              if (candidate.existsSync()) {
+                relocatedAvatar = true;
+                return p.copyWith(avatarPath: candidate.path);
+              }
+            }
+            return p;
+          }).toList();
           final savedActive = raw['activeProfileId'] as String?;
           if (savedActive != null && _profiles.any((p) => p.id == savedActive)) {
             _activeProfileId = savedActive;
           } else {
             _activeProfileId = _profiles.first.id;
+          }
+          if (relocatedAvatar) {
+            await _save();
           }
         }
       } catch (_) {}
@@ -127,6 +144,45 @@ class ProfileDao {
     await _save();
   }
 
+  /// Saves the mandatory onboarding username and resized 200×200 JPEG avatar
+  /// on the active profile.
+  Future<void> saveOnboardingProfile({
+    required String name,
+    required Uint8List avatarBytes,
+  }) async {
+    await init();
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('El nombre de usuario es obligatorio.');
+    }
+
+    final profileDir = Directory('${_baseDir!.path}/$_activeProfileId');
+    await profileDir.create(recursive: true);
+    final avatarFile = File('${profileDir.path}/avatar.jpg');
+
+    // Resize & compress to a crisp 200×200 JPEG for local UI and telemetry
+    Uint8List outBytes = avatarBytes;
+    try {
+      final decoded = img.decodeImage(avatarBytes);
+      if (decoded != null) {
+        final square = img.copyResizeCropSquare(decoded, size: 200);
+        outBytes = Uint8List.fromList(img.encodeJpg(square, quality: 82));
+      }
+    } catch (_) {}
+
+    await avatarFile.writeAsBytes(outBytes, flush: true);
+
+    final idx = _profiles.indexWhere((p) => p.id == _activeProfileId);
+    if (idx >= 0) {
+      _profiles[idx] = _profiles[idx].copyWith(
+        name: trimmed,
+        avatarPath: avatarFile.path,
+      );
+      await _save();
+      await BackupDao.backupAll(reason: 'onboarding');
+    }
+  }
+
   Future<void> setActiveProfile(String id) async {
     await init();
     if (!_profiles.any((p) => p.id == id)) return;
@@ -163,6 +219,7 @@ class ProfileDao {
     });
     await tmp.writeAsString(payload, flush: true);
     await tmp.rename(file.path);
+    BackupDao.scheduleBackup(reason: 'profile_change');
   }
 }
 

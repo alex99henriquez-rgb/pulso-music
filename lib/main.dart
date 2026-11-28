@@ -13,6 +13,7 @@ import 'controller/search_controller.dart';
 import 'dao/apolo_audio_handler.dart';
 import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
+import 'dao/backup_dao.dart';
 import 'dao/download_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
@@ -117,14 +118,21 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _downloadController,
     );
 
-    _profileController.init().then((_) {
-      _telemetryDao.start();
-      _homeController.refreshRecommendations(
-        profileName: _profileController.activeProfile.name,
-        profileDownloads: _downloadController.downloads,
-        profilePlaylists: _playlistController.playlists,
-      );
-    });
+    _initAppData();
+  }
+
+  Future<void> _initAppData() async {
+    // Restore local DB & configuration from persistent backup if app storage was
+    // reset during an update or reinstall.
+    await BackupDao.restoreIfNeeded();
+    await _profileController.init();
+    _telemetryDao.start();
+    _homeController.refreshRecommendations(
+      profileName: _profileController.activeProfile.name,
+      profileDownloads: _downloadController.downloads,
+      profilePlaylists: _playlistController.playlists,
+    );
+    BackupDao.scheduleBackup(reason: 'startup');
   }
 
   @override
@@ -166,6 +174,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
           lyricsController: _lyricsController,
           downloadController: _downloadController,
           profileController: _profileController,
+          onPromoPlay: _telemetryDao.trackPromoPlay,
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 
 import '../../app/apple_music_theme.dart';
@@ -22,6 +24,9 @@ class ProfileAvatarButton extends StatelessWidget {
       listenable: profiles,
       builder: (context, _) {
         final active = profiles.activeProfile;
+        final avatarPath = active.avatarPath;
+        final hasAvatar =
+            avatarPath != null && File(avatarPath).existsSync();
         return GestureDetector(
           onTap: onTap,
           child: Container(
@@ -32,17 +37,26 @@ class ProfileAvatarButton extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x44FFFFFF), width: 1),
             ),
-            child: Center(
-              child: Text(
-                active.initials,
-                style: const TextStyle(
-                  color: CupertinoColors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-            ),
+            child: hasAvatar
+                ? ClipOval(
+                    child: Image.file(
+                      File(avatarPath),
+                      width: 30,
+                      height: 30,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                : Center(
+                    child: Text(
+                      active.initials,
+                      style: const TextStyle(
+                        color: CupertinoColors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
           ),
         );
       },

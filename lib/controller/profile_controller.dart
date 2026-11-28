@@ -66,6 +66,17 @@ class ProfileController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveOnboardingProfile({
+    required String name,
+    required Uint8List avatarBytes,
+  }) async {
+    await _profileDao.saveOnboardingProfile(
+      name: name,
+      avatarBytes: avatarBytes,
+    );
+    notifyListeners();
+  }
+
   Future<bool> deleteProfile(String id) async {
     final wasActive = id == _profileDao.activeProfileId;
     final deleted = await _profileDao.deleteProfile(id);

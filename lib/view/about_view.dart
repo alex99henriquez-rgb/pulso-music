@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/apple_music_theme.dart';
+import '../dao/backup_dao.dart';
 import '../dao/update_dao.dart';
 import 'feedback_view.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
@@ -28,7 +29,25 @@ class _AboutViewState extends State<AboutView> {
   static const String _ytmRsRepoUrl = 'https://github.com/grapedjuice/ytm-rs';
   bool _copied = false;
   bool _checkingUpdate = false;
+  bool _backingUp = false;
   String? _updateStatus;
+  String? _backupStatus;
+
+  Future<void> _backupNow() async {
+    if (_backingUp) return;
+    setState(() {
+      _backingUp = true;
+      _backupStatus = 'Respaldando...';
+    });
+    final info = await BackupDao.backupAll(reason: 'manual');
+    if (!mounted) return;
+    setState(() {
+      _backingUp = false;
+      _backupStatus = info != null
+          ? 'Copia guardada en:\n${info.backupPath}\nMúsica: ${info.musicBasePath}'
+          : 'No se pudo completar el respaldo';
+    });
+  }
 
   Future<void> _openWebsite() async {
     try {
@@ -242,6 +261,45 @@ class _AboutViewState extends State<AboutView> {
                   style: TextStyle(color: secondary, fontSize: 13),
                 ),
                 trailing: _checkingUpdate
+                    ? const CupertinoActivityIndicator(radius: 9)
+                    : Icon(
+                        CupertinoIcons.chevron_forward,
+                        color: secondary,
+                        size: 18,
+                      ),
+              ),
+              CupertinoListTile.notched(
+                backgroundColor: surface,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                leadingSize: 40,
+                onTap: _backingUp ? null : _backupNow,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0x3330D158),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.cloud_upload_fill,
+                    color: CupertinoColors.systemGreen,
+                    size: 20,
+                  ),
+                ),
+                title: Text(
+                  'Respaldar datos y música',
+                  style: TextStyle(
+                    color: primary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  _backupStatus ??
+                      'Guarda copia de la BD local y ruta de canciones antes de actualizar',
+                  style: TextStyle(color: secondary, fontSize: 12.5),
+                ),
+                trailing: _backingUp
                     ? const CupertinoActivityIndicator(radius: 9)
                     : Icon(
                         CupertinoIcons.chevron_forward,

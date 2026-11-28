@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/backup_dao.dart';
 import '../dao/download_dao.dart';
 import '../dao/lyrics_dao.dart';
 import '../dto/lyrics_dto.dart';
@@ -66,6 +67,7 @@ class LyricsController extends ChangeNotifier {
     try {
       final f = await _styleFile();
       await f.writeAsString(_displayStyle.name, flush: true);
+      BackupDao.scheduleBackup(reason: 'lyrics_style');
     } catch (_) {}
   }
 

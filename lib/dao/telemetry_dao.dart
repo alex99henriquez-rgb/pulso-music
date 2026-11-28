@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/profile_controller.dart';
+import '../dto/track_dto.dart';
 
 /// Anonymous, lightweight telemetry client for Apolo Music.
 /// Sends periodic usage & playback duration heartbeats to Software Escobedo's
@@ -27,9 +29,12 @@ class TelemetryDao {
 
   String? _clientId;
   String? _lastTrackedVideoId;
+  String? _lastSentAvatarHash;
+  String? _lastProfileName;
   bool _inForeground = true;
   int _pendingPlaybackSec = 0;
   int _pendingAppSec = 0;
+  int _pendingBackgroundSec = 0;
   Timer? _tickTimer;
   Timer? _flushTimer;
   bool _started = false;
@@ -47,11 +52,15 @@ class TelemetryDao {
     _clientId = await _loadOrCreateClientId();
 
     _player.addListener(_onPlayerChanged);
+    _profiles.addListener(_onProfileChanged);
+    _lastProfileName = _profiles.activeProfile.name;
 
-    // 1-second local accumulator for playback time & foreground app time
+    // 1-second local accumulator for playback time, foreground & background time
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_inForeground) {
         _pendingAppSec++;
+      } else {
+        _pendingBackgroundSec++;
       }
       if (_player.isPlaying) {
         _pendingPlaybackSec++;
@@ -77,6 +86,14 @@ class TelemetryDao {
     }
   }
 
+  void _onProfileChanged() {
+    final active = _profiles.activeProfile;
+    if (active.name != _lastProfileName || active.avatarPath != null) {
+      _lastProfileName = active.name;
+      unawaited(flush(accion: 'heartbeat'));
+    }
+  }
+
   void _onPlayerChanged() {
     final track = _player.currentTrack;
     if (track != null && track.id != _lastTrackedVideoId) {
@@ -92,6 +109,20 @@ class TelemetryDao {
     }
   }
 
+  /// Sends an explicit telemetry event when the user plays a song from the
+  /// author's recommendation modal.
+  void trackPromoPlay(TrackDto track) {
+    _lastTrackedVideoId = track.id;
+    unawaited(
+      flush(
+        accion: 'promo_play',
+        trackTitle: track.title,
+        trackArtist: track.artistLine,
+        offline: false,
+      ),
+    );
+  }
+
   Future<void> flush({
     required String accion,
     String? trackTitle,
@@ -103,22 +134,47 @@ class TelemetryDao {
 
     final playDelta = _pendingPlaybackSec;
     final appDelta = _pendingAppSec;
+    final bgDelta = _pendingBackgroundSec;
     _pendingPlaybackSec = 0;
     _pendingAppSec = 0;
+    _pendingBackgroundSec = 0;
+
+    final activeProfile = _profiles.activeProfile;
+    String? avatarBase64;
+    String? avatarHash;
+    final avatarPath = activeProfile.avatarPath;
+    if (avatarPath != null && avatarPath.isNotEmpty) {
+      try {
+        final f = File(avatarPath);
+        if (await f.exists()) {
+          final bytes = await f.readAsBytes();
+          if (bytes.isNotEmpty && bytes.length <= 150 * 1024) {
+            avatarHash = sha1.convert(bytes).toString();
+            if (avatarHash != _lastSentAvatarHash) {
+              avatarBase64 = base64Encode(bytes);
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     final currentTrack = _player.currentTrack;
     final payload = <String, dynamic>{
       'accion': accion,
       'client_id': cid,
+      'nombre_usuario': activeProfile.name,
+      'avatar_hash': ?avatarHash,
+      'avatar_base64': ?avatarBase64,
       'plataforma': Platform.operatingSystem,
       'os_version': Platform.operatingSystemVersion,
       'dispositivo': _deviceLabel(),
       'app_version': _appVersion,
-      'perfil_activo': _profiles.activeProfile.name,
+      'perfil_activo': activeProfile.name,
       'perfiles_count': _profiles.profiles.length,
       'total_descargas': _downloads.downloads.length,
       'segundos_reproduccion': playDelta,
       'segundos_app': appDelta,
+      'segundos_segundo_plano': bgDelta,
       'cancion_titulo': trackTitle ?? currentTrack?.title,
       'cancion_artista': trackArtist ?? currentTrack?.artistLine,
       'modo_offline': offline ?? (_player.currentStream?.isLocal ?? false),
@@ -136,14 +192,20 @@ class TelemetryDao {
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 8));
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        if (avatarHash != null && avatarBase64 != null) {
+          _lastSentAvatarHash = avatarHash;
+        }
+      } else {
         // Re-accumulate time on transient failure so stats stay accurate
         _pendingPlaybackSec += playDelta;
         _pendingAppSec += appDelta;
+        _pendingBackgroundSec += bgDelta;
       }
     } catch (_) {
       _pendingPlaybackSec += playDelta;
       _pendingAppSec += appDelta;
+      _pendingBackgroundSec += bgDelta;
     }
   }
 
@@ -185,6 +247,7 @@ class TelemetryDao {
 
   void dispose() {
     _player.removeListener(_onPlayerChanged);
+    _profiles.removeListener(_onProfileChanged);
     _tickTimer?.cancel();
     _flushTimer?.cancel();
   }

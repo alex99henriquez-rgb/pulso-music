@@ -165,10 +165,20 @@ class LyricVideoStage extends StatelessWidget {
     if (lines.isEmpty) return const SizedBox.shrink();
     final idx = activeIndex.clamp(0, lines.length - 1);
     final line = lines[idx];
+    final prev = idx - 1 >= 0 ? lines[idx - 1] : null;
     final next = idx + 1 < lines.length ? lines[idx + 1] : null;
     final lineEnd = line.durMs > 0
         ? line.endMs
         : (next?.startMs ?? line.startMs + 4000);
+
+    String? prevText;
+    for (var i = idx - 1; i >= 0; i--) {
+      final l = lines[i];
+      if (!l.instrumental && l.text.trim().isNotEmpty) {
+        prevText = l.text.trim();
+        break;
+      }
+    }
 
     String? upcoming;
     int? upcomingStart;
@@ -197,6 +207,12 @@ class LyricVideoStage extends StatelessWidget {
 
     return switch (style) {
       LyricsDisplayStyle.kinetic => _KineticStage(data: data),
+      LyricsDisplayStyle.wave => _WaveStage(data: data),
+      LyricsDisplayStyle.spotlight => _SpotlightStage(
+          data: data,
+          prevText: prevText,
+          prevStart: prev?.startMs,
+        ),
       _ => _CinematicStage(data: data),
     };
   }
@@ -615,10 +631,414 @@ class _PulsePainter extends CustomPainter {
 }
 
 // ---------------------------------------------------------------------------
+// Onda Karaoke: smooth horizontal gradient sweep + sinusoidal wave bounce per
+// word, soft aurora wave backdrop, and glowing underline on the sung word.
+// ---------------------------------------------------------------------------
+
+class _WaveStage extends StatelessWidget {
+  final _StageData data;
+  const _WaveStage({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data;
+    final fs = _fitFont(d.line.text.length, 34);
+    final phase = d.t / 900.0;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _WaveAuroraPainter(
+                phase: phase,
+                progress: d.isEmpty ? 0.0 : d.lineProgress,
+                color: d.neon,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 10),
+          child: Column(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) => Center(
+                    child: _LineSwitcher(
+                      lineKey: 'wave_${d.lineIndex}',
+                      fx: _LineFx.wave,
+                      child: d.isEmpty
+                          ? _BreathingDots(t: d.t, color: d.neon)
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: fs * 0.28,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (var i = 0; i < d.words.length; i++)
+                                      _fitWidth(
+                                        c.maxWidth,
+                                        _waveWord(d.words[i], i, d.t, fs, d.neon),
+                                      ),
+                                  ],
+                                ),
+                                if (d.translation != null &&
+                                    d.translation!.isNotEmpty) ...[
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    d.translation!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Color(0xBBFFFFFF),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 18),
+                                _LineProgress(
+                                  progress: d.lineProgress,
+                                  color: d.neon,
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              _UpcomingPreview(data: d, tint: d.neon),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _waveWord(TimedWord w, int idx, int t, double fs, Color neon) {
+    final p = w.progressAt(t);
+    final singing = t >= w.startMs && t < w.endMs;
+    final sung = t >= w.endMs;
+    final waveBounce = singing ? math.sin(p * math.pi) : 0.0;
+    final idleWave = math.sin(t / 480.0 - idx * 0.45) * 1.4;
+    final dy = -9.0 * waveBounce + idleWave;
+    final scale = 1.0 + 0.08 * waveBounce;
+
+    final sweep = (p * 1.15).clamp(0.0, 1.0);
+    final activeText = Text(
+      w.text,
+      style: TextStyle(
+        color: CupertinoColors.white,
+        fontSize: fs,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+        letterSpacing: -0.5,
+        shadows: singing || sung
+            ? [
+                Shadow(
+                  color: neon.withValues(alpha: singing ? 0.85 : 0.3),
+                  blurRadius: singing ? 18 : 8,
+                ),
+              ]
+            : null,
+      ),
+    );
+
+    final Widget swept = ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (bounds) => LinearGradient(
+        colors: [
+          Color.lerp(CupertinoColors.white, neon, 0.25)!,
+          CupertinoColors.white,
+          const Color(0x42FFFFFF),
+        ],
+        stops: [
+          (sweep - 0.14).clamp(0.0, 1.0),
+          sweep,
+          (sweep + 0.06).clamp(0.0, 1.0),
+        ],
+      ).createShader(bounds),
+      child: activeText,
+    );
+
+    return Transform.translate(
+      offset: Offset(0, dy),
+      child: Transform.scale(
+        scale: scale,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            swept,
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              margin: const EdgeInsets.only(top: 2),
+              height: 2.5,
+              width: singing ? 22.0 * (0.4 + 0.6 * waveBounce) : 0,
+              decoration: BoxDecoration(
+                color: neon,
+                borderRadius: BorderRadius.circular(2),
+                boxShadow: [
+                  BoxShadow(color: neon.withValues(alpha: 0.7), blurRadius: 8),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WaveAuroraPainter extends CustomPainter {
+  final double phase;
+  final double progress;
+  final Color color;
+
+  _WaveAuroraPainter({
+    required this.phase,
+    required this.progress,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cy = size.height * 0.48;
+    final path = Path();
+    path.moveTo(0, cy);
+    for (var x = 0.0; x <= size.width; x += 12) {
+      final norm = x / size.width;
+      final y = cy +
+          math.sin(norm * math.pi * 2.5 + phase) * 26 +
+          math.cos(norm * math.pi * 4.0 - phase * 1.3) * 12;
+      path.lineTo(x, y);
+    }
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..shader = LinearGradient(
+        colors: [
+          color.withValues(alpha: 0.0),
+          color.withValues(alpha: 0.35 + 0.25 * progress),
+          CupertinoColors.white.withValues(alpha: 0.25),
+          color.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.3, 0.7, 1.0],
+      ).createShader(Offset.zero & size);
+    canvas.drawPath(path, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveAuroraPainter old) =>
+      old.phase != phase || old.progress != progress || old.color != color;
+}
+
+// ---------------------------------------------------------------------------
+// Spotlight: studio-focus stage with previous line above, bright karaoke
+// light-sweep across the active line, and upcoming line below.
+// ---------------------------------------------------------------------------
+
+class _SpotlightStage extends StatelessWidget {
+  final _StageData data;
+  final String? prevText;
+  final int? prevStart;
+
+  const _SpotlightStage({
+    required this.data,
+    this.prevText,
+    this.prevStart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data;
+    final fs = _fitFont(d.line.text.length, 32);
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _SpotlightPainter(
+                progress: d.isEmpty ? 0.5 : d.lineProgress,
+                color: d.neon,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(26, 8, 26, 10),
+          child: Column(
+            children: [
+              // Previous line context
+              SizedBox(
+                height: 46,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 360),
+                  child: prevText == null
+                      ? const SizedBox.shrink(key: ValueKey('prev_none'))
+                      : GestureDetector(
+                          key: ValueKey('prev_${prevStart}_$prevText'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: d.onSeek != null && prevStart != null
+                              ? () => d.onSeek!(prevStart!)
+                              : null,
+                          child: Center(
+                            child: Text(
+                              prevText!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0x40FFFFFF),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) => Center(
+                    child: _LineSwitcher(
+                      lineKey: 'spot_${d.lineIndex}',
+                      fx: _LineFx.spotlight,
+                      child: d.isEmpty
+                          ? _BreathingDots(t: d.t, color: CupertinoColors.white)
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: fs * 0.28,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final w in d.words)
+                                      _fitWidth(
+                                        c.maxWidth,
+                                        _spotlightWord(w, d.t, fs, d.neon),
+                                      ),
+                                  ],
+                                ),
+                                if (d.translation != null &&
+                                    d.translation!.isNotEmpty) ...[
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    d.translation!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Color(0xCCFFFFFF),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              _UpcomingPreview(data: d),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _spotlightWord(TimedWord w, int t, double fs, Color neon) {
+    final p = w.progressAt(t);
+    final singing = t >= w.startMs && t < w.endMs;
+    final sung = t >= w.endMs;
+    final sweep = (p * 1.1).clamp(0.0, 1.0);
+
+    final base = Text(
+      w.text,
+      style: TextStyle(
+        color: CupertinoColors.white,
+        fontSize: fs,
+        fontWeight: FontWeight.w800,
+        height: 1.22,
+        letterSpacing: -0.5,
+        shadows: singing
+            ? [
+                Shadow(
+                  color: CupertinoColors.white.withValues(alpha: 0.75),
+                  blurRadius: 16,
+                ),
+                Shadow(
+                  color: neon.withValues(alpha: 0.45),
+                  blurRadius: 28,
+                ),
+              ]
+            : null,
+      ),
+    );
+
+    return Transform.scale(
+      scale: singing ? 1.0 + 0.04 * math.sin(p * math.pi) : 1.0,
+      child: ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => LinearGradient(
+          colors: [
+            CupertinoColors.white,
+            sung ? CupertinoColors.white : const Color(0x3DFFFFFF),
+          ],
+          stops: [
+            (sweep - 0.08).clamp(0.0, 1.0),
+            (sweep + 0.04).clamp(0.0, 1.0),
+          ],
+        ).createShader(bounds),
+        child: base,
+      ),
+    );
+  }
+}
+
+class _SpotlightPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+
+  _SpotlightPainter({required this.progress, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(
+      size.width * (0.25 + 0.5 * progress),
+      size.height * 0.48,
+    );
+    final r = size.shortestSide * 0.65;
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          CupertinoColors.white.withValues(alpha: 0.09),
+          color.withValues(alpha: 0.08),
+          color.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: r));
+    canvas.drawCircle(center, r, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpotlightPainter old) =>
+      old.progress != progress || old.color != color;
+}
+
+// ---------------------------------------------------------------------------
 // Shared pieces
 // ---------------------------------------------------------------------------
 
-enum _LineFx { cinematic, flip }
+enum _LineFx { cinematic, flip, wave, spotlight }
 
 class _LineSwitcher extends StatelessWidget {
   final Object lineKey;
@@ -677,6 +1097,48 @@ class _LineTransition extends StatelessWidget {
           }
           final o = Curves.easeInCubic.transform(1 - v);
           return _fx(ch, opacity: 1 - o, dy: -70 * o, scale: 1 + 0.22 * o, blur: 16 * o);
+        }
+
+        if (fx == _LineFx.wave) {
+          if (!leaving) {
+            final e = Curves.easeOutCubic.transform(v);
+            return Opacity(
+              opacity: e.clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(28 * (1 - e), 18 * (1 - e)),
+                child: ch,
+              ),
+            );
+          }
+          final o = Curves.easeInCubic.transform(1 - v);
+          return Opacity(
+            opacity: (1 - o).clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(-28 * o, -18 * o),
+              child: ch,
+            ),
+          );
+        }
+
+        if (fx == _LineFx.spotlight) {
+          if (!leaving) {
+            final e = Curves.easeOutCubic.transform(v);
+            return Opacity(
+              opacity: e.clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(0, 26 * (1 - e)),
+                child: Transform.scale(scale: 0.94 + 0.06 * e, child: ch),
+              ),
+            );
+          }
+          final o = Curves.easeInCubic.transform(1 - v);
+          return Opacity(
+            opacity: (1 - o).clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, -26 * o),
+              child: Transform.scale(scale: 1.0 - 0.06 * o, child: ch),
+            ),
+          );
         }
 
         // 3D flip

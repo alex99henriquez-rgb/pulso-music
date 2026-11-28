@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/cupertino.dart';
 
 import '../app/apple_music_theme.dart';
@@ -7,6 +10,7 @@ import '../controller/lyrics_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
+import '../dao/author_promo_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
@@ -16,7 +20,9 @@ import 'home_view.dart';
 import 'library_view.dart';
 import 'now_playing_sheet.dart';
 import 'search_view.dart';
+import 'widgets/author_promo_banner.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/user_onboarding_dialog.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
 /// Root Apple Music shell: CupertinoTabScaffold (Inicio, Biblioteca, Buscar)
@@ -29,6 +35,7 @@ class RootShell extends StatefulWidget {
   final LyricsController lyricsController;
   final DownloadController downloadController;
   final ProfileController profileController;
+  final void Function(TrackDto track)? onPromoPlay;
 
   const RootShell({
     super.key,
@@ -39,6 +46,7 @@ class RootShell extends StatefulWidget {
     required this.lyricsController,
     required this.downloadController,
     required this.profileController,
+    this.onPromoPlay,
   });
 
   @override
@@ -53,6 +61,11 @@ class _RootShellState extends State<RootShell> {
     GlobalKey<NavigatorState>(),
   ];
 
+  late final AuthorPromoDao _promoDao;
+  final Random _rng = Random();
+  Timer? _promoTimer;
+  bool _promoModalOpen = false;
+
   NavigatorState? get _activeTabNavigator =>
       _tabNavKeys[_tabController.index.clamp(0, _tabNavKeys.length - 1)]
           .currentState;
@@ -60,9 +73,16 @@ class _RootShellState extends State<RootShell> {
   @override
   void initState() {
     super.initState();
+    _promoDao = AuthorPromoDao();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
+      if (!mounted) return;
+      await UserOnboardingDialog.maybeShowMandatorySetup(
+        context,
+        profiles: widget.profileController,
+      );
+      _scheduleNextAuthorPromo(initial: true);
       final update = await UpdateDao.checkForUpdate();
       if (update != null && mounted) {
         await UpdateDao.showUpdateDialog(context, update);
@@ -70,8 +90,43 @@ class _RootShellState extends State<RootShell> {
     });
   }
 
+  void _scheduleNextAuthorPromo({bool initial = false}) {
+    _promoTimer?.cancel();
+    final delaySec = initial
+        ? 60 + _rng.nextInt(120) // 1m – 3m after launch
+        : 7200 + _rng.nextInt(7200); // 2h – 4h (max 3 times/day)
+    _promoTimer = Timer(Duration(seconds: delaySec), () async {
+      if (!mounted) return;
+      final isForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+              WidgetsBinding.instance.lifecycleState == null;
+      if (isForeground && !_promoModalOpen && await _promoDao.canShowPromoToday()) {
+        final track = await _promoDao.pickRandomAuthorTrack();
+        if (track != null && mounted) {
+          _promoModalOpen = true;
+          await _promoDao.markPromoShown();
+          try {
+            if (!mounted) return;
+            await AuthorPromoModal.show(
+              context,
+              track: track,
+              onPlay: () {
+                widget.onPromoPlay?.call(track);
+                widget.playerController.playTrack(track);
+              },
+            );
+          } finally {
+            _promoModalOpen = false;
+          }
+        }
+      }
+      _scheduleNextAuthorPromo();
+    });
+  }
+
   @override
   void dispose() {
+    _promoTimer?.cancel();
     _tabController.dispose();
     super.dispose();
   }

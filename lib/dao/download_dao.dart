@@ -10,6 +10,7 @@ import '../dto/download_dto.dart';
 import '../dto/lyrics_dto.dart';
 import '../dto/track_dto.dart';
 import 'art_dao.dart';
+import 'backup_dao.dart';
 import 'lyrics_dao.dart';
 import 'stream_dao.dart';
 
@@ -39,13 +40,42 @@ class DownloadDao {
     _profileId = targetProfile;
     _index = {};
     final appDir = await getApplicationDocumentsDirectory();
-    _rootDir = Directory('${appDir.path}/ytm_profiles/$_profileId/downloads');
+    final musicBaseDir = await BackupDao.resolveMusicBaseDir();
+    _rootDir = Directory('${musicBaseDir.path}/$_profileId/downloads');
     await _rootDir!.create(recursive: true);
     await Directory('${_rootDir!.path}/audio').create(recursive: true);
     await Directory('${_rootDir!.path}/covers').create(recursive: true);
     await Directory('${_rootDir!.path}/lyrics').create(recursive: true);
-    await _loadIndex();
+    await _migrateLegacyProfileDownloadsIfNeeded(appDir);
+    await _loadIndex(appDir);
     _initialized = true;
+  }
+
+  Future<void> _migrateLegacyProfileDownloadsIfNeeded(Directory appDir) async {
+    final legacyDir = Directory('${appDir.path}/ytm_profiles/$_profileId/downloads');
+    if (legacyDir.path == _rootDir!.path || !await legacyDir.exists()) return;
+    final currentIdx = File('${_rootDir!.path}/downloads.json');
+    final legacyIdx = File('${legacyDir.path}/downloads.json');
+    if (await currentIdx.exists() || !await legacyIdx.exists()) return;
+
+    try {
+      for (final sub in ['audio', 'covers', 'lyrics']) {
+        final srcSub = Directory('${legacyDir.path}/$sub');
+        if (!await srcSub.exists()) continue;
+        final dstSub = Directory('${_rootDir!.path}/$sub');
+        await dstSub.create(recursive: true);
+        await for (final f in srcSub.list()) {
+          if (f is File) {
+            final name = f.path.split(Platform.pathSeparator).last;
+            final dst = File('${dstSub.path}/$name');
+            if (!await dst.exists()) {
+              await f.copy(dst.path);
+            }
+          }
+        }
+      }
+      await legacyIdx.copy(currentIdx.path);
+    } catch (_) {}
   }
 
   /// Switches the active profile storage so downloads are 100% isolated per profile.
@@ -166,6 +196,7 @@ class DownloadDao {
 
     _index[track.id] = entry;
     await _saveIndex();
+    BackupDao.scheduleBackup(reason: 'download');
     onProgress?.call(1.0);
     return entry;
   }
@@ -234,6 +265,7 @@ class DownloadDao {
       final lf = File('${_rootDir!.path}/lyrics/${_safeFileName(videoId)}.json');
       if (await lf.exists()) await lf.delete();
       await _saveIndex();
+      BackupDao.scheduleBackup(reason: 'delete_download');
     }
   }
 
@@ -257,30 +289,48 @@ class DownloadDao {
     }
   }
 
-  Future<void> _loadIndex() async {
+  Future<void> _loadIndex(Directory appDir) async {
     final file = File('${_rootDir!.path}/downloads.json');
     if (!await file.exists()) return;
     try {
       final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       _index = {};
+      var relocatedAny = false;
+      final legacyDownloads = '${appDir.path}/ytm_profiles/$_profileId/downloads';
       for (final entry in raw.entries) {
         final dto = DownloadEntryDto.fromJson(entry.value as Map<String, dynamic>);
-        // Re-resolve audio/cover paths relative to current _rootDir so backups/restores
-        // or container path changes after app updates never lose downloaded songs.
+        // Re-resolve audio/cover paths relative to current _rootDir or legacy
+        // locations so backups/restores or container path changes never lose songs.
         var audioPath = dto.audioPath;
         if (!File(audioPath).existsSync()) {
           final fileName = audioPath.split(Platform.pathSeparator).last;
-          final relocated = '${_rootDir!.path}/audio/$fileName';
-          if (File(relocated).existsSync()) {
-            audioPath = relocated;
+          for (final candidate in [
+            '${_rootDir!.path}/audio/$fileName',
+            '$legacyDownloads/audio/$fileName',
+            if (Platform.isAndroid)
+              '/storage/emulated/0/Music/Apolo/$_profileId/downloads/audio/$fileName',
+          ]) {
+            if (File(candidate).existsSync()) {
+              audioPath = candidate;
+              relocatedAny = true;
+              break;
+            }
           }
         }
         var coverPath = dto.coverPath;
         if (coverPath != null && !File(coverPath).existsSync()) {
           final fileName = coverPath.split(Platform.pathSeparator).last;
-          final relocated = '${_rootDir!.path}/covers/$fileName';
-          if (File(relocated).existsSync()) {
-            coverPath = relocated;
+          for (final candidate in [
+            '${_rootDir!.path}/covers/$fileName',
+            '$legacyDownloads/covers/$fileName',
+            if (Platform.isAndroid)
+              '/storage/emulated/0/Music/Apolo/$_profileId/downloads/covers/$fileName',
+          ]) {
+            if (File(candidate).existsSync()) {
+              coverPath = candidate;
+              relocatedAny = true;
+              break;
+            }
           }
         }
         _index[entry.key] = DownloadEntryDto(
@@ -292,6 +342,9 @@ class DownloadDao {
           track: dto.track,
           downloadedAt: dto.downloadedAt,
         );
+      }
+      if (relocatedAny) {
+        await _saveIndex();
       }
     } catch (_) {
       _index = {};

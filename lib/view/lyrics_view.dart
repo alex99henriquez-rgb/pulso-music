@@ -282,93 +282,177 @@ class _LyricsViewState extends State<LyricsView>
 
   Widget _buildToolbar(BuildContext context, LyricsDto l) {
     final offsetSec = widget.lyrics.currentOffsetMs / 1000.0;
+    final style = widget.lyrics.displayStyle;
+    final isAnimatedStyle = style != LyricsDisplayStyle.appleMusic;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            minimumSize: Size.zero,
-            color: const Color(0x26FFFFFF),
-            borderRadius: BorderRadius.circular(14),
-            onPressed: widget.lyrics.lyricsSet.sources.length > 1
-                ? () => _showProviderPicker(context)
-                : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l.provider.displayName,
-                  style: const TextStyle(color: CupertinoColors.white, fontSize: 12),
+          Row(
+            children: [
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                minimumSize: Size.zero,
+                color: const Color(0x26FFFFFF),
+                borderRadius: BorderRadius.circular(14),
+                onPressed: widget.lyrics.lyricsSet.sources.length > 1
+                    ? () => _showProviderPicker(context)
+                    : null,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l.provider.displayName,
+                      style: const TextStyle(
+                        color: CupertinoColors.white,
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (widget.lyrics.lyricsSet.sources.length > 1) ...[
+                      const SizedBox(width: 4),
+                      const Icon(
+                        CupertinoIcons.chevron_down,
+                        size: 12,
+                        color: CupertinoColors.white,
+                      ),
+                    ],
+                  ],
                 ),
-                if (widget.lyrics.lyricsSet.sources.length > 1) ...[
-                  const SizedBox(width: 4),
-                  const Icon(
-                    CupertinoIcons.chevron_down,
-                    size: 12,
-                    color: CupertinoColors.white,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: () => _showStylePicker(context),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isAnimatedStyle
+                            ? const Color(0x42FFFFFF)
+                            : const Color(0x28FFFFFF),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isAnimatedStyle
+                              ? const Color(0x88FFFFFF)
+                              : const Color(0x40FFFFFF),
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _styleIcon(style),
+                            size: 14,
+                            color: CupertinoColors.white,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              'Animación: ${style.displayName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: CupertinoColors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            CupertinoIcons.chevron_down,
+                            size: 11,
+                            color: Color(0xCCFFFFFF),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                minimumSize: Size.zero,
+                onPressed: widget.lyrics.translating
+                    ? null
+                    : () => widget.lyrics.toggleTranslation(targetLang: 'es'),
+                child: widget.lyrics.translating
+                    ? const CupertinoActivityIndicator(radius: 7)
+                    : Icon(
+                        CupertinoIcons.globe,
+                        size: 18,
+                        color: widget.lyrics.showTranslation
+                            ? CupertinoColors.white
+                            : const Color(0x88FFFFFF),
+                      ),
+              ),
+            ],
+          ),
+          if (l.sync != LyricsSyncType.none)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Text(
+                    'Sincronía:',
+                    style: TextStyle(color: Color(0x88FFFFFF), fontSize: 11),
+                  ),
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    minimumSize: Size.zero,
+                    onPressed: () => widget.lyrics.adjustOffsetMs(-100),
+                    child: const Text(
+                      '-0.1s',
+                      style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
+                    ),
+                  ),
+                  Text(
+                    '${offsetSec >= 0 ? '+' : ''}${offsetSec.toStringAsFixed(1)}s',
+                    style: const TextStyle(
+                      color: Color(0xAAFFFFFF),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    minimumSize: Size.zero,
+                    onPressed: () => widget.lyrics.adjustOffsetMs(100),
+                    child: const Text(
+                      '+0.1s',
+                      style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
+                    ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          const Spacer(),
-          if (l.sync != LyricsSyncType.none) ...[
-            CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: Size.zero,
-              onPressed: () => widget.lyrics.adjustOffsetMs(-100),
-              child: const Text(
-                '-0.1s',
-                style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
               ),
             ),
-            Text(
-              '${offsetSec >= 0 ? '+' : ''}${offsetSec.toStringAsFixed(1)}s',
-              style: const TextStyle(color: Color(0x88FFFFFF), fontSize: 11),
-            ),
-            CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: Size.zero,
-              onPressed: () => widget.lyrics.adjustOffsetMs(100),
-              child: const Text(
-                '+0.1s',
-                style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
-              ),
-            ),
-          ],
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            minimumSize: Size.zero,
-            onPressed: () => _showStylePicker(context),
-            child: Icon(
-              CupertinoIcons.sparkles,
-              size: 18,
-              color: widget.lyrics.displayStyle != LyricsDisplayStyle.appleMusic
-                  ? CupertinoColors.white
-                  : const Color(0x88FFFFFF),
-            ),
-          ),
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            minimumSize: Size.zero,
-            onPressed: widget.lyrics.translating
-                ? null
-                : () => widget.lyrics.toggleTranslation(targetLang: 'es'),
-            child: widget.lyrics.translating
-                ? const CupertinoActivityIndicator(radius: 7)
-                : Icon(
-                    CupertinoIcons.globe,
-                    size: 18,
-                    color: widget.lyrics.showTranslation
-                        ? CupertinoColors.white
-                        : const Color(0x88FFFFFF),
-                  ),
-          ),
         ],
       ),
     );
   }
+
+  static IconData _styleIcon(LyricsDisplayStyle style) => switch (style) {
+        LyricsDisplayStyle.appleMusic => CupertinoIcons.text_alignleft,
+        LyricsDisplayStyle.cinematic => CupertinoIcons.film,
+        LyricsDisplayStyle.kinetic => CupertinoIcons.bolt_fill,
+        LyricsDisplayStyle.wave => CupertinoIcons.waveform,
+        LyricsDisplayStyle.spotlight => CupertinoIcons.sparkles,
+      };
 
   void _showStylePicker(BuildContext context) {
     final current = widget.lyrics.displayStyle;
@@ -376,12 +460,12 @@ class _LyricsViewState extends State<LyricsView>
     showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
-        title: const Text('Estilo de letra'),
+        title: const Text('Animación de letra'),
         message: synced
-            ? null
+            ? const Text('Elige cómo se animan las letras en pantalla')
             : const Text(
                 'Esta letra no está sincronizada: se mostrará como texto. '
-                'Los estilos animados aplican en letras sincronizadas.',
+                'Las animaciones aplican en letras sincronizadas.',
               ),
         actions: [
           for (final s in LyricsDisplayStyle.values)
@@ -395,10 +479,8 @@ class _LyricsViewState extends State<LyricsView>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if (s == current) ...[
-                        const Icon(CupertinoIcons.checkmark_alt, size: 18),
-                        const SizedBox(width: 6),
-                      ],
+                      Icon(_styleIcon(s), size: 17),
+                      const SizedBox(width: 6),
                       Text(
                         s.displayName,
                         style: TextStyle(
@@ -406,6 +488,10 @@ class _LyricsViewState extends State<LyricsView>
                               s == current ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
+                      if (s == current) ...[
+                        const SizedBox(width: 6),
+                        const Icon(CupertinoIcons.checkmark_alt, size: 18),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 2),
