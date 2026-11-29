@@ -22,6 +22,8 @@ import 'now_playing_sheet.dart';
 import 'search_view.dart';
 import 'widgets/author_promo_banner.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/recover_songs_prompt.dart';
+import 'widgets/storage_access_sheet.dart';
 import 'widgets/user_onboarding_dialog.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
@@ -66,6 +68,7 @@ class _RootShellState extends State<RootShell> {
   late final AuthorPromoDao _promoDao;
   final Random _rng = Random();
   Timer? _promoTimer;
+  AutoUpdater? _autoUpdater;
   bool _promoModalOpen = false;
 
   NavigatorState? get _activeTabNavigator =>
@@ -77,6 +80,10 @@ class _RootShellState extends State<RootShell> {
     super.initState();
     _promoDao = AuthorPromoDao();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Ask for shared-storage access FIRST: app data init (backup restore,
+      // music folder resolution) waits on this so a reinstall can read the
+      // songs and backup left by the previous install.
+      await StorageAccessSheet.maybeAsk(context);
       // Wait for backup restoration and profile loading before checking
       // first-run prompts so completed users are never asked again.
       if (widget.initFuture != null) {
@@ -91,11 +98,16 @@ class _RootShellState extends State<RootShell> {
         context,
         profiles: widget.profileController,
       );
+      if (!mounted) return;
+      await RecoverSongsPrompt.maybeShow(context, widget.downloadController);
       _scheduleNextAuthorPromo(initial: true);
-      final update = await UpdateDao.checkForUpdate();
-      if (update != null && mounted) {
-        await UpdateDao.showUpdateDialog(context, update);
-      }
+      if (!mounted) return;
+      // Silent self-updates from softwarescobedo.com.mx (see AutoUpdater).
+      await UpdateDao.maybeAskInstallPermission(context);
+      _autoUpdater = AutoUpdater(
+        isPlaying: () => widget.playerController.isPlaying,
+        playerChanges: widget.playerController,
+      )..start();
     });
   }
 
@@ -136,6 +148,7 @@ class _RootShellState extends State<RootShell> {
   @override
   void dispose() {
     _promoTimer?.cancel();
+    _autoUpdater?.dispose();
     _tabController.dispose();
     super.dispose();
   }

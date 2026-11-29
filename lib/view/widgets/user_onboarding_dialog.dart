@@ -16,18 +16,33 @@ import '../../dao/backup_dao.dart';
 class UserOnboardingDialog {
   static const String _flagName = 'apolo_user_setup.flag';
 
+  /// The setup is asked only once per install (or once ever, when a backup is
+  /// restored). It counts as done if EITHER the completion flag exists OR the
+  /// loaded profile already has a name and an avatar on disk, so a missing flag
+  /// file or a slow profile load can never re-open the mandatory sheet.
   static Future<bool> isCompleted(ProfileController profiles) async {
     try {
+      // Make sure profiles.json was actually read before judging the profile;
+      // otherwise the empty fallback profile ('Principal', no avatar) is seen.
+      await profiles.ensureProfilesLoaded();
+
       final appDir = await getApplicationDocumentsDirectory();
       final flag = File('${appDir.path}/$_flagName');
-      if (await flag.exists()) {
-        final active = profiles.activeProfile;
-        if (active.name.trim().isNotEmpty &&
-            active.avatarPath != null &&
-            await File(active.avatarPath!).exists()) {
-          return true;
-        }
+      final flagExists = await flag.exists();
+
+      final hasCompleteProfile = profiles.profiles.any(
+        (p) =>
+            p.name.trim().isNotEmpty &&
+            p.avatarPath != null &&
+            File(p.avatarPath!).existsSync(),
+      );
+
+      if (hasCompleteProfile && !flagExists) {
+        // Self-heal: persist the flag so future launches skip the check.
+        await flag.writeAsString(DateTime.now().toIso8601String(), flush: true);
+        BackupDao.scheduleBackup(reason: 'user_setup_flag');
       }
+      return flagExists || hasCompleteProfile;
     } catch (_) {}
     return false;
   }

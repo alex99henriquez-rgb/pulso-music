@@ -1,78 +1,105 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../app/apple_music_theme.dart';
 import 'backup_dao.dart';
 
 class AppUpdateInfo {
   final String version;
+  final int versionCode;
   final String releaseNotes;
   final String downloadUrl;
-  final String releasePageUrl;
+  final String sha256;
+  final int sizeBytes;
+  final bool mandatory;
 
   const AppUpdateInfo({
     required this.version,
+    required this.versionCode,
     required this.releaseNotes,
     required this.downloadUrl,
-    required this.releasePageUrl,
+    required this.sha256,
+    required this.sizeBytes,
+    required this.mandatory,
   });
 }
 
-/// Checks GitHub Releases (`RicardoSync/Apolo-Music`) for newer APK versions
-/// and presents an Apple Music-style update sheet with 1-tap APK download.
+/// Automatic self-update from softwarescobedo.com.mx (`apolo_latest.php`).
+///
+/// Flow (no user action needed):
+///  1. On startup and every 6 h, ask the server for the latest published APK.
+///  2. If its versionCode is higher, download it in the background to private
+///     storage and verify its SHA-256.
+///  3. Install it through PackageInstaller at a moment that doesn't interrupt
+///     the user: when Apolo goes to background and nothing is playing (or right
+///     away if the release is marked as mandatory). On Android 12+ the system
+///     installs it silently; older versions show one "Update" confirmation.
+/// Updates are signed with the same permanent key, so they never conflict.
 class UpdateDao {
-  static const String currentVersion = '0.0.3';
-  static const String latestReleaseApi =
-      'https://api.github.com/repos/RicardoSync/Apolo-Music/releases/latest';
-  static const String releasesPageUrl =
-      'https://github.com/RicardoSync/Apolo-Music/releases';
+  /// Fallback only; the real installed version comes from the platform.
+  static const String _fallbackVersion = '0.0.4';
+  static const String latestEndpoint =
+      'https://softwarescobedo.com.mx/api_validacion/apolo_latest.php';
+  static const MethodChannel _channel = MethodChannel('apolo/updater');
+  static const String _permissionAskedName = 'apolo_update_permission_asked.flag';
+
+  static String _currentVersion = _fallbackVersion;
+  static int _currentVersionCode = 0;
+  static bool _versionLoaded = false;
+
+  static String get currentVersion => _currentVersion;
+
+  static Future<void> loadInstalledVersion() async {
+    if (_versionLoaded) return;
+    try {
+      final info = await _channel.invokeMapMethod<String, dynamic>('versionInfo');
+      if (info != null) {
+        _currentVersion = (info['versionName'] as String?) ?? _fallbackVersion;
+        _currentVersionCode = (info['versionCode'] as num?)?.toInt() ?? 0;
+      }
+    } catch (_) {}
+    _versionLoaded = true;
+  }
 
   static Future<AppUpdateInfo?> checkForUpdate({http.Client? client}) async {
+    if (!Platform.isAndroid) return null;
+    await loadInstalledVersion();
     final httpClient = client ?? http.Client();
     try {
       final resp = await httpClient.get(
-        Uri.parse(latestReleaseApi),
-        headers: const {
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'Apolo-Music/$currentVersion',
-        },
-      ).timeout(const Duration(seconds: 8));
-
+        Uri.parse(latestEndpoint),
+        headers: {'User-Agent': 'Apolo-Music/$_currentVersion'},
+      ).timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      final rawTag = (data['tag_name'] as String? ?? '').trim();
-      final latestVer = rawTag.startsWith('v') || rawTag.startsWith('V')
-          ? rawTag.substring(1)
-          : rawTag;
+      if (data['status'] != 'ok') return null;
 
-      if (latestVer.isEmpty || !_isNewer(latestVer, currentVersion)) {
-        return null;
-      }
+      final version = (data['version'] as String? ?? '').trim();
+      final code = (data['version_code'] as num?)?.toInt() ?? 0;
+      final url = (data['url'] as String? ?? '').trim();
+      final sha = (data['sha256'] as String? ?? '').trim().toLowerCase();
+      if (version.isEmpty || url.isEmpty || sha.length != 64) return null;
 
-      String? apkUrl;
-      final assets = data['assets'] as List<dynamic>? ?? const [];
-      for (final asset in assets) {
-        if (asset is Map<String, dynamic>) {
-          final name = (asset['name'] as String? ?? '').toLowerCase();
-          final url = asset['browser_download_url'] as String?;
-          if (name.endsWith('.apk') && url != null && url.isNotEmpty) {
-            apkUrl = url;
-            break;
-          }
-        }
-      }
-
-      final htmlUrl = (data['html_url'] as String?) ?? releasesPageUrl;
-      final notes = (data['body'] as String? ?? '').trim();
+      final newer = _currentVersionCode > 0 && code > 0
+          ? code > _currentVersionCode
+          : _isNewer(version, _currentVersion);
+      if (!newer) return null;
 
       return AppUpdateInfo(
-        version: latestVer,
-        releaseNotes: notes,
-        downloadUrl: apkUrl ?? htmlUrl,
-        releasePageUrl: htmlUrl,
+        version: version,
+        versionCode: code,
+        releaseNotes: (data['notas'] as String? ?? '').trim(),
+        downloadUrl: url,
+        sha256: sha,
+        sizeBytes: (data['tamano_bytes'] as num?)?.toInt() ?? 0,
+        mandatory: data['obligatoria'] == true,
       );
     } catch (_) {
       return null;
@@ -80,6 +107,194 @@ class UpdateDao {
       if (client == null) httpClient.close();
     }
   }
+
+  /// Downloads (or reuses an already verified download of) the update APK.
+  static Future<File?> downloadUpdate(
+    AppUpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final dir = Directory('${(await getApplicationSupportDirectory()).path}/updates');
+    await dir.create(recursive: true);
+    final apk = File('${dir.path}/apolo-${info.version}.apk');
+
+    // Remove stale downloads of other versions.
+    await for (final f in dir.list()) {
+      if (f is File && f.path != apk.path && !f.path.endsWith('${info.version}.apk.part')) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+
+    if (await apk.exists() && await _sha256Of(apk) == info.sha256) return apk;
+
+    final part = File('${apk.path}.part');
+    final client = http.Client();
+    try {
+      final resp = await client
+          .send(http.Request('GET', Uri.parse(info.downloadUrl)))
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) return null;
+      final total = resp.contentLength ?? info.sizeBytes;
+      var received = 0;
+      final sink = part.openWrite();
+      try {
+        await for (final chunk in resp.stream.timeout(const Duration(seconds: 60))) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress?.call(received / total);
+        }
+      } finally {
+        await sink.close();
+      }
+      if (await _sha256Of(part) != info.sha256) {
+        await part.delete();
+        return null; // corrupted or tampered download
+      }
+      if (await apk.exists()) await apk.delete();
+      return await part.rename(apk.path);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Backs up user data and hands the APK to the system installer. The app
+  /// process is replaced when the install finishes.
+  static Future<bool> install(File apk) async {
+    try {
+      await BackupDao.backupAll(reason: 'pre_update');
+      return await _channel.invokeMethod<bool>('install', {'path': apk.path}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> canInstallSilently() async {
+    try {
+      return await _channel.invokeMethod<bool>('canInstall') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// One-time sheet asking to allow "Install unknown apps" for Apolo, which
+  /// is what makes future updates install with no prompts at all.
+  static Future<void> maybeAskInstallPermission(BuildContext context) async {
+    if (!Platform.isAndroid || await canInstallSilently()) return;
+    final flag = File(
+      '${(await getApplicationDocumentsDirectory()).path}/$_permissionAskedName',
+    );
+    if (await flag.exists()) return;
+    await flag.writeAsString(DateTime.now().toIso8601String(), flush: true);
+    if (!context.mounted) return;
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Actualizaciones automáticas'),
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Para que Apolo se actualice solo cuando publiquemos una versión '
+            'nueva, activa "Permitir de esta fuente" en la siguiente pantalla.',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Ahora no'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () {
+              Navigator.pop(ctx);
+              _channel.invokeMethod<void>('openInstallSettings');
+            },
+            child: const Text(
+              'Activar',
+              style: TextStyle(color: AppleMusicTheme.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Manual check from About: download + install right away with progress.
+  static Future<void> showUpdateDialog(
+    BuildContext context,
+    AppUpdateInfo info,
+  ) async {
+    if (!context.mounted) return;
+    final go = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text('Nueva versión v${info.version}'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            info.releaseNotes.isNotEmpty
+                ? info.releaseNotes
+                : 'Hay una actualización con mejoras y correcciones.',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Más tarde'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Actualizar ahora',
+              style: TextStyle(color: AppleMusicTheme.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return;
+
+    final progress = ValueNotifier<double>(0);
+    showCupertinoDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('Descargando actualización'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: ValueListenableBuilder<double>(
+            valueListenable: progress,
+            builder: (_, p, _) => Text('${(p * 100).toStringAsFixed(0)} %'),
+          ),
+        ),
+      ),
+    );
+    final apk = await downloadUpdate(info, onProgress: (p) => progress.value = p);
+    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    if (apk != null) {
+      await install(apk);
+    } else if (context.mounted) {
+      await showCupertinoDialog<void>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('No se pudo descargar'),
+          content: const Text('Revisa tu conexión e inténtalo de nuevo.'),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  static Future<String> _sha256Of(File f) async =>
+      (await sha256.bind(f.openRead()).first).toString();
 
   static bool _isNewer(String candidate, String current) {
     final a = _parseSemver(candidate);
@@ -92,56 +307,74 @@ class UpdateDao {
   }
 
   static List<int> _parseSemver(String raw) {
-    final clean = raw.split('-').first.split('+').first;
-    final parts = clean.split('.');
+    final parts = raw.split('-').first.split('+').first.split('.');
     return List<int>.generate(
       3,
       (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
     );
   }
-
-  static Future<void> openDownload(String url) async {
-    try {
-      // Back up local DB, playlists, download indexes, and config before updating.
-      await BackupDao.backupAll(reason: 'pre_update');
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    } catch (_) {}
-  }
-
-  static Future<void> showUpdateDialog(
-    BuildContext context,
-    AppUpdateInfo info,
-  ) async {
-    if (!context.mounted) return;
-    await showCupertinoDialog<void>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text('Nueva versión v${info.version}'),
-        content: const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text(
-            'Hay una actualización disponible con mejoras y correcciones. ¿Deseas descargarla?',
-          ),
-        ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Más tarde'),
-          ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () {
-              Navigator.pop(ctx);
-              openDownload(info.downloadUrl);
-            },
-            child: const Text(
-              'Descargar',
-              style: TextStyle(color: AppleMusicTheme.accent),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
+/// Runs the background check → download → install-when-idle loop.
+class AutoUpdater with WidgetsBindingObserver {
+  final bool Function() isPlaying;
+  final Listenable playerChanges;
+
+  Timer? _timer;
+  File? _readyApk;
+  AppUpdateInfo? _readyInfo;
+  bool _busy = false;
+  bool _installing = false;
+  bool _inBackground = false;
+
+  AutoUpdater({required this.isPlaying, required this.playerChanges});
+
+  void start() {
+    WidgetsBinding.instance.addObserver(this);
+    playerChanges.addListener(_maybeInstall);
+    unawaited(_checkAndDownload());
+    _timer = Timer.periodic(const Duration(hours: 6), (_) => _checkAndDownload());
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    playerChanges.removeListener(_maybeInstall);
+  }
+
+  Future<void> _checkAndDownload() async {
+    if (_busy || _readyApk != null) return;
+    _busy = true;
+    try {
+      final info = await UpdateDao.checkForUpdate();
+      if (info == null) return;
+      final apk = await UpdateDao.downloadUpdate(info);
+      if (apk == null) return;
+      _readyApk = apk;
+      _readyInfo = info;
+      _maybeInstall();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inBackground = state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+    _maybeInstall();
+  }
+
+  void _maybeInstall() {
+    final apk = _readyApk;
+    final info = _readyInfo;
+    if (apk == null || info == null || _installing) return;
+    final idle = _inBackground && !isPlaying();
+    if (!idle && !info.mandatory) return;
+    _installing = true;
+    UpdateDao.install(apk).then((ok) {
+      if (!ok) _installing = false; // retry on the next idle moment
+    });
+  }
+}

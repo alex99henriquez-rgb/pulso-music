@@ -86,6 +86,55 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------- Recovery
+
+  bool _recovering = false;
+  int _recoverTotal = 0;
+  int _recoverDone = 0;
+  int _recoverFailed = 0;
+
+  bool get recovering => _recovering;
+  int get recoverTotal => _recoverTotal;
+  int get recoverDone => _recoverDone;
+  int get recoverFailed => _recoverFailed;
+
+  /// Songs that were downloaded before but whose files are gone.
+  Future<List<TrackDto>> missingDownloads() => _downloadDao.missingDownloads();
+
+  /// Recovers lost downloads: first looks for the files in folders of
+  /// previous versions, then re-downloads whatever is still missing.
+  /// Returns how many songs are back in the library.
+  Future<int> recoverMissingDownloads() async {
+    if (_recovering) return 0;
+    _recovering = true;
+    _recoverDone = 0;
+    _recoverFailed = 0;
+    _recoverTotal = 0;
+    notifyListeners();
+    var recovered = 0;
+    try {
+      recovered += await importFromOtherVersions();
+      final missing = await _downloadDao.missingDownloads();
+      _recoverTotal = missing.length;
+      notifyListeners();
+      for (final track in missing) {
+        await downloadTrack(track);
+        if (_downloadDao.isDownloaded(track.id)) {
+          recovered++;
+        } else {
+          _recoverFailed++;
+        }
+        _recoverDone++;
+        notifyListeners();
+      }
+    } finally {
+      _recovering = false;
+      _downloads = _downloadDao.allDownloads;
+      notifyListeners();
+    }
+    return recovered;
+  }
+
   /// Imports downloaded songs, covers, and lyrics from previous Apolo versions.
   Future<int> importFromOtherVersions() async {
     final count = await _downloadDao.importFromOtherVersions();

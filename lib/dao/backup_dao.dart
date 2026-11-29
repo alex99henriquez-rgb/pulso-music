@@ -38,7 +38,7 @@ class BackupDao {
     'apolo_lyrics_style.txt',
     'apolo_client_id.txt',
     'whatsapp_invite_seen.flag',
-    'apolo_user_setup.flag',
+    _userSetupFlag,
     _storageConfigName,
   ];
 
@@ -152,6 +152,13 @@ class BackupDao {
       final musicDir = await resolveMusicBaseDir();
       final backupDir = await resolveBackupDir();
 
+      // Never overwrite a completed backup (user, avatar, playlists...) with
+      // the empty state of a fresh install that hasn't been restored yet.
+      if (!await File('${appDir.path}/$_userSetupFlag').exists() &&
+          await File('${backupDir.path}/$_userSetupFlag').exists()) {
+        return null;
+      }
+
       await _saveStorageConfig(
         appDir,
         musicBasePath: musicDir.path,
@@ -264,13 +271,26 @@ class BackupDao {
     try {
       final appDir = await getApplicationDocumentsDirectory();
       final internalProfiles = File('${appDir.path}/ytm_profiles/profiles.json');
-      if (await internalProfiles.exists()) {
+      if (await internalProfiles.exists() && !await _isFreshInstallWithBackup(appDir)) {
         return false;
       }
       return await restoreFromBackup();
     } catch (_) {
       return false;
     }
+  }
+
+  static const String _userSetupFlag = 'apolo_user_setup.flag';
+
+  /// True when this install never completed the profile setup but a backup
+  /// from a previous install did (e.g. the app was first opened without
+  /// storage access and only got it later). The empty local state must then
+  /// be replaced by the backup instead of being kept.
+  static Future<bool> _isFreshInstallWithBackup(Directory appDir) async {
+    if (await File('${appDir.path}/$_userSetupFlag').exists()) return false;
+    final backupDir = await _findExistingBackupDir(appDir);
+    if (backupDir == null) return false;
+    return File('${backupDir.path}/$_userSetupFlag').exists();
   }
 
   /// Restores all backed-up config, profiles, playlists, and download metadata

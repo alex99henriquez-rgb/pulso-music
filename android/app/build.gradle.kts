@@ -46,7 +46,10 @@ android {
             if (keystorePropertiesFile.exists()) {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                // storeFile may be relative to android/app or to android/.
+                val storePath = keystoreProperties.getProperty("storeFile")
+                storeFile = file(storePath).takeIf { it.exists() }
+                    ?: rootProject.file(storePath)
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
@@ -54,6 +57,16 @@ android {
 
     buildTypes {
         release {
+            // Never fall back to the debug key for releases: a different key
+            // makes Android reject the update ("conflicto de paquetes").
+            val buildingRelease = gradle.startParameter.taskNames
+                .any { it.contains("Release", ignoreCase = true) }
+            if (!keystorePropertiesFile.exists() && buildingRelease) {
+                throw GradleException(
+                    "Falta android/key.properties: no se puede firmar el release " +
+                    "con la llave oficial de Apolo."
+                )
+            }
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {

@@ -4,8 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -13,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
     private var volumeReceiver: BroadcastReceiver? = null
+    private var pendingStorageResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -36,6 +41,74 @@ class MainActivity : AudioServiceActivity() {
                     result.success(currentVolume(audioManager))
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        // Shared-storage access so downloaded music and the local DB backup live
+        // outside the app sandbox and survive uninstalls / reinstalls.
+        MethodChannel(messenger, STORAGE_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasAccess" -> result.success(hasStorageAccess())
+                "requestAccess" -> requestStorageAccess(result)
+                else -> result.notImplemented()
+            }
+        }
+
+        // In-app self-update (see AppUpdater).
+        MethodChannel(messenger, UPDATER_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "versionInfo" -> {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        info.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION") info.versionCode.toLong()
+                    }
+                    result.success(
+                        mapOf(
+                            "versionName" to info.versionName,
+                            "versionCode" to code,
+                            "sdkInt" to Build.VERSION.SDK_INT
+                        )
+                    )
+                }
+                "canInstall" -> result.success(AppUpdater.canInstall(this))
+                "openInstallSettings" -> {
+                    AppUpdater.openInstallPermissionSettings(this)
+                    result.success(null)
+                }
+                "install" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("ARG", "path requerido", null)
+                    } else {
+                        Thread {
+                            try {
+                                AppUpdater.install(applicationContext, path)
+                                runOnUiThread { result.success(true) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("INSTALL", e.message, null) }
+                            }
+                        }.start()
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Home-screen widget state (title, artist, playing, artwork path).
+        MethodChannel(messenger, WIDGET_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "update") {
+                ApoloWidgetProvider.save(
+                    applicationContext,
+                    call.argument<String>("title"),
+                    call.argument<String>("artist"),
+                    call.argument<Boolean>("playing") ?: false,
+                    call.argument<String>("artPath")
+                )
+                result.success(null)
+            } else {
+                result.notImplemented()
             }
         }
 
@@ -70,6 +143,80 @@ class MainActivity : AudioServiceActivity() {
         )
     }
 
+    private fun hasStorageAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun requestStorageAccess(result: MethodChannel.Result) {
+        if (hasStorageAccess()) {
+            result.success(true)
+            return
+        }
+        pendingStorageResult?.success(false)
+        pendingStorageResult = result
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = try {
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                    .setData(Uri.parse("package:$packageName"))
+            } catch (_: Exception) {
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            }
+            try {
+                startActivityForResult(intent, STORAGE_REQUEST_CODE)
+            } catch (_: Exception) {
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                    STORAGE_REQUEST_CODE
+                )
+            }
+        } else {
+            requestPermissions(
+                arrayOf(
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE
+                ),
+                STORAGE_REQUEST_CODE
+            )
+        }
+    }
+
+    private fun completeStorageRequest() {
+        pendingStorageResult?.success(hasStorageAccess())
+        pendingStorageResult = null
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == STORAGE_REQUEST_CODE) completeStorageRequest()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == STORAGE_REQUEST_CODE) completeStorageRequest()
+    }
+
+    override fun onPause() {
+        if (AppUpdater.foregroundActivity === this) AppUpdater.foregroundActivity = null
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdater.foregroundActivity = this
+        AppUpdater.showPendingConfirmation(this)
+        // Some OEM settings screens don't deliver onActivityResult reliably.
+        if (pendingStorageResult != null && hasStorageAccess()) completeStorageRequest()
+    }
+
     override fun onDestroy() {
         unregisterVolumeReceiver()
         super.onDestroy()
@@ -93,6 +240,10 @@ class MainActivity : AudioServiceActivity() {
 
     companion object {
         private const val VOLUME_CHANNEL = "apolo/volume"
+        private const val STORAGE_CHANNEL = "apolo/storage"
+        private const val UPDATER_CHANNEL = "apolo/updater"
+        private const val WIDGET_CHANNEL = "apolo/widget"
+        private const val STORAGE_REQUEST_CODE = 4711
         private const val VOLUME_EVENTS_CHANNEL = "apolo/volume_events"
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"

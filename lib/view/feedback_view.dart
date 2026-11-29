@@ -281,10 +281,10 @@ class _FeedbackViewState extends State<FeedbackView> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               'Se adjuntará automáticamente la versión de Apolo (${UpdateDao.currentVersion}) para ayudarte más rápido.',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppleMusicTheme.labelTertiaryDark,
                 fontSize: 12,
               ),

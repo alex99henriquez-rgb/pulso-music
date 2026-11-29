@@ -312,6 +312,35 @@ class DownloadDao {
     BackupDao.scheduleBackup(reason: 'custom_lyrics');
   }
 
+  /// Songs the user had downloaded whose audio file no longer exists (e.g. it
+  /// lived in `Android/data` and was wiped by an uninstall). Sources: the
+  /// current index plus this profile's persistent backup index. Songs the user
+  /// deleted on purpose are removed from both, so they never come back.
+  Future<List<TrackDto>> missingDownloads() async {
+    await init();
+    final missing = <String, TrackDto>{};
+    for (final e in _index.values) {
+      if (!File(e.audioPath).existsSync()) missing[e.videoId] = e.track;
+    }
+    try {
+      final backupDir = await BackupDao.resolveBackupDir();
+      final idx = File(
+        '${backupDir.path}/ytm_profiles/$_profileId/downloads/downloads.json',
+      );
+      if (await idx.exists()) {
+        final raw = jsonDecode(await idx.readAsString()) as Map<String, dynamic>;
+        for (final entry in raw.entries) {
+          if (_index.containsKey(entry.key)) continue; // handled above
+          try {
+            final dto = DownloadEntryDto.fromJson(entry.value as Map<String, dynamic>);
+            if (!File(dto.audioPath).existsSync()) missing[entry.key] = dto.track;
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return missing.values.toList();
+  }
+
   /// Scans all known storage/backup paths from previous Apolo versions and
   /// imports any downloaded songs, covers, and lyrics missing from the
   /// current profile's library. Returns the number of newly imported tracks.

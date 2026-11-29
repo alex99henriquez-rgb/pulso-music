@@ -15,12 +15,15 @@ import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
 import 'dao/backup_dao.dart';
 import 'dao/download_dao.dart';
+import 'dao/home_widget_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
 import 'dao/playlist_dao.dart';
 import 'dao/profile_dao.dart';
+import 'dao/storage_access_dao.dart';
 import 'dao/stream_dao.dart';
 import 'dao/telemetry_dao.dart';
+import 'dao/update_dao.dart';
 import 'dao/ytm_dao.dart';
 import 'view/root_shell.dart';
 
@@ -42,6 +45,9 @@ Future<void> main() async {
       notificationColor: AppleMusicTheme.accent,
     ),
   );
+
+  // Home-screen widget mirrors the audio handler (now playing + controls).
+  HomeWidgetDao(_globalAudioHandler).start();
 
   runApp(AppleYtmApp(audioHandler: _globalAudioHandler));
 }
@@ -124,7 +130,10 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
   Future<void> _initAppData() async {
     // Restore local DB & configuration from persistent backup if app storage was
-    // reset during an update or reinstall.
+    // reset during an update or reinstall. Wait until the user answered the
+    // storage-access prompt so the public backup folder is readable.
+    await UpdateDao.loadInstalledVersion();
+    await StorageAccessDao.waitUntilResolved();
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
     _telemetryDao.start();

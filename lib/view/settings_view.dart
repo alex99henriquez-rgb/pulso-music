@@ -52,6 +52,7 @@ class _SettingsViewState extends State<SettingsView> {
   bool _backingUp = false;
   String? _profileMsg;
   String? _importMsg;
+  String? _recoverMsg;
   BackupStatusInfo? _backupInfo;
 
   @override
@@ -155,6 +156,19 @@ class _SettingsViewState extends State<SettingsView> {
       _importMsg = count > 0
           ? 'Se importaron $count canciones a tu biblioteca.'
           : 'No se encontraron canciones nuevas en otras rutas.';
+    });
+  }
+
+  Future<void> _recoverSongs() async {
+    setState(() => _recoverMsg = null);
+    final recovered = await widget.downloads.recoverMissingDownloads();
+    if (!mounted) return;
+    final failed = widget.downloads.recoverFailed;
+    setState(() {
+      _recoverMsg = recovered == 0 && failed == 0
+          ? 'No hay canciones perdidas: tu biblioteca está completa.'
+          : 'Se recuperaron $recovered canciones.'
+              '${failed > 0 ? ' $failed no se pudieron descargar; inténtalo más tarde.' : ''}';
     });
   }
 
@@ -370,6 +384,47 @@ class _SettingsViewState extends State<SettingsView> {
                         style: TextStyle(color: secondary, fontSize: 13),
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    ListenableBuilder(
+                      listenable: widget.downloads,
+                      builder: (context, _) {
+                        final d = widget.downloads;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            CupertinoButton(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              color: const Color(0x22FFFFFF),
+                              borderRadius: BorderRadius.circular(11),
+                              onPressed: d.recovering ? null : _recoverSongs,
+                              child: d.recovering
+                                  ? Text(
+                                      d.recoverTotal > 0
+                                          ? 'Recuperando ${d.recoverDone} de ${d.recoverTotal}...'
+                                          : 'Buscando canciones perdidas...',
+                                      style: TextStyle(color: secondary, fontSize: 15),
+                                    )
+                                  : Text(
+                                      'Recuperar canciones perdidas',
+                                      style: TextStyle(
+                                        color: primary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                            ),
+                            if (_recoverMsg != null && !d.recovering) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                _recoverMsg!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: secondary, fontSize: 13),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
                     const SizedBox(height: 10),
                     CupertinoButton(
                       padding: const EdgeInsets.symmetric(vertical: 12),

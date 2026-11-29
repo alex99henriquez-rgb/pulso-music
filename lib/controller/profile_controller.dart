@@ -36,6 +36,9 @@ class ProfileController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Idempotent: loads profiles.json if it hasn't been read yet.
+  Future<void> ensureProfilesLoaded() => _profileDao.init();
+
   Future<void> selectProfile(String profileId) async {
     if (profileId == _profileDao.activeProfileId) return;
     await _profileDao.setActiveProfile(profileId);

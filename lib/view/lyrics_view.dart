@@ -807,40 +807,33 @@ class _AppleMusicLyricLine extends StatelessWidget {
   }
 
   /// Line-synced active lyric with smooth Apple Music-style luminous sweep.
+  /// Line-synced lyrics (no real word timing): words are timed by an
+  /// estimate (syllable-weighted, see buildTimedWords) and animated one by one
+  /// exactly like word-synced lyrics.
   Widget _buildLineSyncedActive(bool alignRight) {
-    final dur = line.durMs > 0 ? line.durMs : 3200;
-    final progress = ((effectiveMs - line.startMs) / dur).clamp(0.0, 1.0);
-    final softLead = (progress + 0.14).clamp(0.0, 1.0);
-
-    return ShaderMask(
-      shaderCallback: (bounds) => LinearGradient(
-        begin: alignRight ? Alignment.centerRight : Alignment.centerLeft,
-        end: alignRight ? Alignment.centerLeft : Alignment.centerRight,
-        colors: const [
-          Color(0xFFFFFFFF),
-          Color(0xFFFFFFFF),
-          Color(0x99FFFFFF),
-        ],
-        stops: [0.0, progress, softLead],
-      ).createShader(bounds),
-      blendMode: BlendMode.srcIn,
-      child: Text(
+    final lineEnd = line.startMs + (line.durMs > 0 ? line.durMs : 3200);
+    final words = buildTimedWords(line, lineEnd);
+    if (words.isEmpty) {
+      return Text(
         line.text,
         textAlign: alignRight ? TextAlign.right : TextAlign.left,
-        style: const TextStyle(
-          color: CupertinoColors.white,
-          fontSize: 28,
-          height: 1.24,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.45,
-          shadows: [
-            Shadow(
-              color: Color(0x66FFFFFF),
-              blurRadius: 18,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (var i = 0; i < words.length; i++)
+            _buildWordSpan(
+              LyricPartDto(
+                startMs: words[i].startMs,
+                durMs: words[i].endMs - words[i].startMs,
+                text: i < words.length - 1 ? '${words[i].text} ' : words[i].text,
+              ),
+              28,
             ),
-          ],
-        ),
+        ],
       ),
+      textAlign: alignRight ? TextAlign.right : TextAlign.left,
     );
   }
 
