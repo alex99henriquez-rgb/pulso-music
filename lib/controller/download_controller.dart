@@ -85,5 +85,15 @@ class DownloadController extends ChangeNotifier {
     _downloads = _downloadDao.allDownloads;
     notifyListeners();
   }
+
+  /// Imports downloaded songs, covers, and lyrics from previous Apolo versions.
+  Future<int> importFromOtherVersions() async {
+    final count = await _downloadDao.importFromOtherVersions();
+    if (count > 0) {
+      _downloads = _downloadDao.allDownloads;
+      notifyListeners();
+    }
+    return count;
+  }
 }
 

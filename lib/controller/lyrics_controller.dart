@@ -93,6 +93,21 @@ class LyricsController extends ChangeNotifier {
     return _offsetsMs['$vid|${prov.key}'] ?? 0;
   }
 
+  /// Saves user-authored / synced lyrics locally and switches to display them immediately.
+  Future<void> saveCustomLyrics(TrackDto track, LyricsDto customLyrics) async {
+    await _downloadDao.saveCustomLyrics(track.id, customLyrics);
+    if (_currentVideoId == track.id) {
+      final merged = <LyricsDto>[
+        customLyrics,
+        ..._lyricsSet.sources.where((s) => s.provider != LyricsProvider.custom),
+      ];
+      _lyricsSet = LyricsSetDto(sources: merged);
+      _selectedProvider = LyricsProvider.custom;
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> loadForTrack(TrackDto track, {bool force = false}) async {
     if (!force && _currentVideoId == track.id) return;
     _currentVideoId = track.id;

@@ -15,6 +15,7 @@ import 'artist_view.dart';
 import 'collection_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
+import 'settings_view.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/profile_switcher_sheet.dart';
 import 'widgets/track_context_menu.dart';
@@ -121,6 +122,21 @@ class _HomeViewState extends State<HomeView> {
                       onTap: () => ProfileSwitcherSheet.show(
                         context,
                         profiles: widget.profiles,
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      onPressed: () => SettingsView.open(
+                        context,
+                        profiles: widget.profiles,
+                        downloads: widget.downloads,
+                      ),
+                      child: Icon(
+                        CupertinoIcons.gear_alt,
+                        color: AppleMusicTheme.accent,
+                        size: 23,
                       ),
                     ),
                     SizedBox(width: 10),

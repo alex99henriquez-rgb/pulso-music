@@ -77,6 +77,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final DownloadController _downloadController;
   late final PlaylistController _playlistController;
   late final ProfileController _profileController;
+  late final Future<void> _initFuture;
 
   @override
   void initState() {
@@ -118,7 +119,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _downloadController,
     );
 
-    _initAppData();
+    _initFuture = _initAppData();
   }
 
   Future<void> _initAppData() async {
@@ -174,6 +175,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
           lyricsController: _lyricsController,
           downloadController: _downloadController,
           profileController: _profileController,
+          initFuture: _initFuture,
           onPromoPlay: _telemetryDao.trackPromoPlay,
         ),
       ),

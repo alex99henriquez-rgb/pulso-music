@@ -116,13 +116,11 @@ class UpdateDao {
     await showCupertinoDialog<void>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: Text('Nueva versión disponible (v${info.version})'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 8),
+        title: Text('Nueva versión v${info.version}'),
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
           child: Text(
-            info.releaseNotes.isNotEmpty
-                ? info.releaseNotes
-                : 'Hay una nueva actualización de Apolo Music lista para descargar e instalar.',
+            'Hay una actualización disponible con mejoras y correcciones. ¿Deseas descargarla?',
           ),
         ),
         actions: [
@@ -137,7 +135,7 @@ class UpdateDao {
               openDownload(info.downloadUrl);
             },
             child: const Text(
-              'Descargar APK',
+              'Descargar',
               style: TextStyle(color: AppleMusicTheme.accent),
             ),
           ),

@@ -42,6 +42,7 @@ enum LyricsDisplayStyle {
 }
 
 enum LyricsProvider {
+  custom('custom-user', 'Letra propia'),
   unisonRich('unison-richsynced', 'Unison (Sílaba)'),
   unisonWord('unison-wordsynced', 'Unison (Palabra)'),
   unisonSynced('unison-synced', 'Unison (Línea)'),

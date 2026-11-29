@@ -52,30 +52,44 @@ class DownloadDao {
   }
 
   Future<void> _migrateLegacyProfileDownloadsIfNeeded(Directory appDir) async {
-    final legacyDir = Directory('${appDir.path}/ytm_profiles/$_profileId/downloads');
-    if (legacyDir.path == _rootDir!.path || !await legacyDir.exists()) return;
-    final currentIdx = File('${_rootDir!.path}/downloads.json');
-    final legacyIdx = File('${legacyDir.path}/downloads.json');
-    if (await currentIdx.exists() || !await legacyIdx.exists()) return;
+    final candidates = <Directory>[
+      Directory('${appDir.path}/ytm_profiles/$_profileId/downloads'),
+    ];
+    if (Platform.isAndroid) {
+      try {
+        final ext = await getExternalStorageDirectory();
+        if (ext != null) {
+          candidates.add(Directory('${ext.path}/ApoloMusic/$_profileId/downloads'));
+        }
+      } catch (_) {}
+    }
 
-    try {
-      for (final sub in ['audio', 'covers', 'lyrics']) {
-        final srcSub = Directory('${legacyDir.path}/$sub');
-        if (!await srcSub.exists()) continue;
-        final dstSub = Directory('${_rootDir!.path}/$sub');
-        await dstSub.create(recursive: true);
-        await for (final f in srcSub.list()) {
-          if (f is File) {
-            final name = f.path.split(Platform.pathSeparator).last;
-            final dst = File('${dstSub.path}/$name');
-            if (!await dst.exists()) {
-              await f.copy(dst.path);
+    for (final legacyDir in candidates) {
+      if (legacyDir.path == _rootDir!.path || !await legacyDir.exists()) continue;
+      final currentIdx = File('${_rootDir!.path}/downloads.json');
+      final legacyIdx = File('${legacyDir.path}/downloads.json');
+      if (await currentIdx.exists() || !await legacyIdx.exists()) continue;
+
+      try {
+        for (final sub in ['audio', 'covers', 'lyrics']) {
+          final srcSub = Directory('${legacyDir.path}/$sub');
+          if (!await srcSub.exists()) continue;
+          final dstSub = Directory('${_rootDir!.path}/$sub');
+          await dstSub.create(recursive: true);
+          await for (final f in srcSub.list()) {
+            if (f is File) {
+              final name = f.path.split(Platform.pathSeparator).last;
+              final dst = File('${dstSub.path}/$name');
+              if (!await dst.exists()) {
+                await f.copy(dst.path);
+              }
             }
           }
         }
-      }
-      await legacyIdx.copy(currentIdx.path);
-    } catch (_) {}
+        await legacyIdx.copy(currentIdx.path);
+        break;
+      } catch (_) {}
+    }
   }
 
   /// Switches the active profile storage so downloads are 100% isolated per profile.
@@ -174,10 +188,18 @@ class DownloadDao {
 
     onProgress?.call(0.95);
 
-    // Fetch and cache offline lyrics
+    // Fetch and cache offline lyrics (preserving any user-created custom lyrics)
     try {
+      final existingOffline = await loadOfflineLyrics(track.id);
+      final existingCustom = existingOffline?.getByProvider(LyricsProvider.custom);
       final lyricsSet = await _lyricsDao.fetchLyrics(track);
-      if (!lyricsSet.isEmpty) {
+      if (existingCustom != null) {
+        final merged = [
+          existingCustom,
+          ...lyricsSet.sources.where((s) => s.provider != LyricsProvider.custom),
+        ];
+        await saveOfflineLyrics(track.id, LyricsSetDto(sources: merged));
+      } else if (!lyricsSet.isEmpty) {
         await saveOfflineLyrics(track.id, lyricsSet);
       }
     } catch (_) {}
@@ -274,6 +296,151 @@ class DownloadDao {
     if (set.isEmpty) return;
     final file = File('${_rootDir!.path}/lyrics/${_safeFileName(videoId)}.json');
     await file.writeAsString(jsonEncode(set.toJson()), flush: true);
+  }
+
+  /// Saves user-authored (and optionally synced) lyrics locally for [videoId],
+  /// keeping it as the primary source and backing it up.
+  Future<void> saveCustomLyrics(String videoId, LyricsDto customLyrics) async {
+    await init();
+    final existing = await loadOfflineLyrics(videoId);
+    final merged = <LyricsDto>[
+      customLyrics,
+      if (existing != null)
+        ...existing.sources.where((s) => s.provider != LyricsProvider.custom),
+    ];
+    await saveOfflineLyrics(videoId, LyricsSetDto(sources: merged));
+    BackupDao.scheduleBackup(reason: 'custom_lyrics');
+  }
+
+  /// Scans all known storage/backup paths from previous Apolo versions and
+  /// imports any downloaded songs, covers, and lyrics missing from the
+  /// current profile's library. Returns the number of newly imported tracks.
+  Future<int> importFromOtherVersions() async {
+    await init();
+    final appDir = await getApplicationDocumentsDirectory();
+    final candidateDirs = <String>[
+      if (Platform.isAndroid) ...[
+        '/storage/emulated/0/Music/Apolo',
+        '/storage/emulated/0/Download/ApoloMusic',
+        '/storage/emulated/0/Documents/ApoloMusic',
+        '/storage/emulated/0/Documents/ApoloBackup',
+        '/storage/emulated/0/Documents/ApoloBackup/ytm_profiles',
+        '/storage/emulated/0/Android/data/mx.com.softwarescobedo.apolo/files/ApoloMusic',
+      ],
+      '${appDir.path}/ytm_profiles',
+    ];
+
+    if (Platform.isAndroid) {
+      try {
+        final ext = await getExternalStorageDirectory();
+        if (ext != null) {
+          candidateDirs.add('${ext.path}/ApoloMusic');
+          candidateDirs.add('${ext.path}/ApoloBackup');
+          candidateDirs.add('${ext.path}/ApoloBackup/ytm_profiles');
+        }
+      } catch (_) {}
+    }
+
+    // Collect download folders across candidate roots (both active profile and 'default')
+    final dlDirs = <Directory>[];
+    final seenPaths = <String>{_rootDir!.path};
+    for (final base in candidateDirs) {
+      for (final sub in [
+        '$base/$_profileId/downloads',
+        '$base/default/downloads',
+        '$base/downloads',
+      ]) {
+        if (seenPaths.add(sub)) {
+          final d = Directory(sub);
+          if (await d.exists()) dlDirs.add(d);
+        }
+      }
+    }
+
+    var imported = 0;
+    for (final srcDl in dlDirs) {
+      final idxFile = File('${srcDl.path}/downloads.json');
+      if (!await idxFile.exists()) continue;
+      try {
+        final raw = jsonDecode(await idxFile.readAsString()) as Map<String, dynamic>;
+        for (final entry in raw.entries) {
+          final videoId = entry.key;
+          if (_index.containsKey(videoId) &&
+              File(_index[videoId]!.audioPath).existsSync()) {
+            continue;
+          }
+          final dto = DownloadEntryDto.fromJson(
+            entry.value as Map<String, dynamic>,
+          );
+          final audioName = dto.audioPath.split(Platform.pathSeparator).last;
+          File? srcAudio;
+          for (final p in [
+            dto.audioPath,
+            '${srcDl.path}/audio/$audioName',
+          ]) {
+            final f = File(p);
+            if (await f.exists()) {
+              srcAudio = f;
+              break;
+            }
+          }
+          if (srcAudio == null) continue;
+
+          final dstAudio = File('${_rootDir!.path}/audio/$audioName');
+          if (!await dstAudio.exists()) {
+            await dstAudio.parent.create(recursive: true);
+            await srcAudio.copy(dstAudio.path);
+          }
+
+          String? dstCoverPath;
+          if (dto.coverPath != null) {
+            final coverName = dto.coverPath!.split(Platform.pathSeparator).last;
+            for (final p in [
+              dto.coverPath!,
+              '${srcDl.path}/covers/$coverName',
+            ]) {
+              final cf = File(p);
+              if (await cf.exists()) {
+                final dstCover = File('${_rootDir!.path}/covers/$coverName');
+                if (!await dstCover.exists()) {
+                  await dstCover.parent.create(recursive: true);
+                  await cf.copy(dstCover.path);
+                }
+                dstCoverPath = dstCover.path;
+                break;
+              }
+            }
+          }
+
+          final lyricsName = '${_safeFileName(videoId)}.json';
+          final srcLyrics = File('${srcDl.path}/lyrics/$lyricsName');
+          if (await srcLyrics.exists()) {
+            final dstLyrics = File('${_rootDir!.path}/lyrics/$lyricsName');
+            if (!await dstLyrics.exists()) {
+              await dstLyrics.parent.create(recursive: true);
+              await srcLyrics.copy(dstLyrics.path);
+            }
+          }
+
+          _index[videoId] = DownloadEntryDto(
+            videoId: dto.videoId,
+            audioPath: dstAudio.path,
+            coverPath: dstCoverPath,
+            durationMs: dto.durationMs,
+            loudnessDb: dto.loudnessDb,
+            track: dto.track,
+            downloadedAt: dto.downloadedAt,
+          );
+          imported++;
+        }
+      } catch (_) {}
+    }
+
+    if (imported > 0) {
+      await _saveIndex();
+      await BackupDao.backupAll(reason: 'import_songs');
+    }
+    return imported;
   }
 
   Future<LyricsSetDto?> loadOfflineLyrics(String videoId) async {

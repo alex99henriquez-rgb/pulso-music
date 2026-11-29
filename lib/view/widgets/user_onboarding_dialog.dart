@@ -132,7 +132,7 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
       final appDir = await getApplicationDocumentsDirectory();
       await File('${appDir.path}/${UserOnboardingDialog._flagName}')
           .writeAsString(DateTime.now().toIso8601String(), flush: true);
-      BackupDao.scheduleBackup(reason: 'user_onboarding');
+      await BackupDao.backupAll(reason: 'user_onboarding');
 
       if (mounted) {
         Navigator.of(context).pop();

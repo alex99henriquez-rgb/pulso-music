@@ -423,6 +423,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                             _NowPlayingMode.lyrics => LyricsView(
                                 player: widget.player,
                                 lyrics: widget.lyrics,
+                                downloads: widget.downloads,
                               ),
                             _NowPlayingMode.queue => QueueView(player: widget.player),
                           },

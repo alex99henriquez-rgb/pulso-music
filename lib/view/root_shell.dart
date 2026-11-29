@@ -35,6 +35,7 @@ class RootShell extends StatefulWidget {
   final LyricsController lyricsController;
   final DownloadController downloadController;
   final ProfileController profileController;
+  final Future<void>? initFuture;
   final void Function(TrackDto track)? onPromoPlay;
 
   const RootShell({
@@ -46,6 +47,7 @@ class RootShell extends StatefulWidget {
     required this.lyricsController,
     required this.downloadController,
     required this.profileController,
+    this.initFuture,
     this.onPromoPlay,
   });
 
@@ -75,6 +77,13 @@ class _RootShellState extends State<RootShell> {
     super.initState();
     _promoDao = AuthorPromoDao();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Wait for backup restoration and profile loading before checking
+      // first-run prompts so completed users are never asked again.
+      if (widget.initFuture != null) {
+        try {
+          await widget.initFuture;
+        } catch (_) {}
+      }
       if (!mounted) return;
       await WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
       if (!mounted) return;

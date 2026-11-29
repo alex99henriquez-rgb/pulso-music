@@ -26,6 +26,10 @@ class BackupDao {
   static const String _storageConfigName = 'apolo_storage_config.json';
   static const String _backupMetaName = 'backup_meta.json';
   static const String _androidPublicMusic = '/storage/emulated/0/Music/Apolo';
+  static const String _androidPublicDownload =
+      '/storage/emulated/0/Download/ApoloMusic';
+  static const String _androidPublicDocsMusic =
+      '/storage/emulated/0/Documents/ApoloMusic';
   static const String _androidPublicBackup =
       '/storage/emulated/0/Documents/ApoloBackup';
 
@@ -47,25 +51,37 @@ class BackupDao {
   /// Once a writable path is chosen, it is saved in `apolo_storage_config.json`
   /// (both internally and in the backup directory) so future updates conserve
   /// the exact same route.
+  static bool _isAppPrivateAndroidPath(String path) =>
+      path.contains('/Android/data/') || path.contains('/data/user/');
+
   static Future<Directory> resolveMusicBaseDir() async {
     final appDir = await getApplicationDocumentsDirectory();
 
-    // 1. Check if a music path was already configured & saved.
+    // 1. Check if a persistent (non-sandboxed) music path was already saved.
     final saved = await _readSavedStorageConfig(appDir);
     final savedMusicPath = saved['musicBasePath'] as String?;
-    if (savedMusicPath != null && savedMusicPath.isNotEmpty) {
+    if (savedMusicPath != null &&
+        savedMusicPath.isNotEmpty &&
+        (!Platform.isAndroid || !_isAppPrivateAndroidPath(savedMusicPath))) {
       final dir = Directory(savedMusicPath);
       if (await _ensureWritable(dir)) {
         return dir;
       }
     }
 
-    // 2. On Android, prefer public Music/Apolo so songs survive uninstalls/updates.
+    // 2. On Android, prefer persistent public folders so songs survive
+    //    uninstalls and updates (never wiped with app sandbox).
     if (Platform.isAndroid) {
-      final publicDir = Directory(_androidPublicMusic);
-      if (await _ensureWritable(publicDir)) {
-        await _saveStorageConfig(appDir, musicBasePath: publicDir.path);
-        return publicDir;
+      for (final candidate in const [
+        _androidPublicMusic,
+        _androidPublicDownload,
+        _androidPublicDocsMusic,
+      ]) {
+        final publicDir = Directory(candidate);
+        if (await _ensureWritable(publicDir)) {
+          await _saveStorageConfig(appDir, musicBasePath: publicDir.path);
+          return publicDir;
+        }
       }
 
       try {

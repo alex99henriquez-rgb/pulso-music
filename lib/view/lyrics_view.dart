@@ -4,9 +4,12 @@ import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../app/apple_music_theme.dart';
+import '../../controller/download_controller.dart';
 import '../../controller/lyrics_controller.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/lyrics_dto.dart';
+import 'widgets/custom_lyrics_editor_sheet.dart';
 import 'widgets/lyric_video_stage.dart';
 
 /// Apple Music-style synced Karaoke Lyrics view.
@@ -16,11 +19,13 @@ import 'widgets/lyric_video_stage.dart';
 class LyricsView extends StatefulWidget {
   final PlayerController player;
   final LyricsController lyrics;
+  final DownloadController? downloads;
 
   const LyricsView({
     super.key,
     required this.player,
     required this.lyrics,
+    this.downloads,
   });
 
   @override
@@ -134,11 +139,57 @@ class _LyricsViewState extends State<LyricsView>
 
         final l = widget.lyrics.activeLyrics;
         if (l == null || l.lines.isEmpty) {
-          return const Center(
-            child: Text(
-              'No hay letras disponibles para esta canción.',
-              style: TextStyle(color: Color(0xAAFFFFFF), fontSize: 16),
-              textAlign: TextAlign.center,
+          final track = widget.player.currentTrack;
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'No hay letras disponibles para esta canción.',
+                    style: TextStyle(color: Color(0xAAFFFFFF), fontSize: 16),
+                    textAlign: TextAlign.center,
+                  ),
+                  if (track != null) ...[
+                    const SizedBox(height: 16),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 11,
+                      ),
+                      color: AppleMusicTheme.accent,
+                      borderRadius: BorderRadius.circular(18),
+                      onPressed: () => CustomLyricsEditorSheet.show(
+                        context,
+                        track: track,
+                        player: widget.player,
+                        lyrics: widget.lyrics,
+                        downloads: widget.downloads,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.pencil_ellipsis_rectangle,
+                            color: CupertinoColors.white,
+                            size: 18,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Agregar letra y sincronizar',
+                            style: TextStyle(
+                              color: CupertinoColors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           );
         }
@@ -321,6 +372,27 @@ class _LyricsViewState extends State<LyricsView>
                   ],
                 ),
               ),
+              if (widget.player.currentTrack != null) ...[
+                const SizedBox(width: 6),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  minimumSize: Size.zero,
+                  color: const Color(0x26FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  onPressed: () => CustomLyricsEditorSheet.show(
+                    context,
+                    track: widget.player.currentTrack!,
+                    player: widget.player,
+                    lyrics: widget.lyrics,
+                    downloads: widget.downloads,
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.pencil,
+                    size: 13,
+                    color: CupertinoColors.white,
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               Flexible(
                 child: Align(
