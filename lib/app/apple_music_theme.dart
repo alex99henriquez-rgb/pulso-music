@@ -6,6 +6,18 @@ class AppleMusicTheme {
   static const Color accent = Color(0xFFFA243C);
   static const Color accentSoft = Color(0x33FA243C);
 
+  /// Editorial serif for display titles (Noto Serif on Android, Georgia on
+  /// Windows). Used sparingly: big headings and lyric cards only.
+  static const String serifFamily = 'serif';
+  static const List<String> serifFallback = [
+    'Noto Serif',
+    'Georgia',
+    'Times New Roman',
+  ];
+
+  /// Warm gold used as a second accent in editorial pieces (Apolo = the sun).
+  static const Color gold = Color(0xFFE9C46A);
+
   // Dark palette constants (kept for backward compatibility & dark backdrops)
   static const Color backgroundDark = Color(0xFF000000);
   static const Color surfaceDark = Color(0xFF1C1C1E);

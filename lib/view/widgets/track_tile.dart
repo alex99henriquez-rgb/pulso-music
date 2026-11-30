@@ -3,9 +3,9 @@ import 'package:flutter/cupertino.dart';
 import '../../app/apple_music_theme.dart';
 import '../../controller/download_controller.dart';
 import '../../controller/player_controller.dart';
-import '../../dto/download_dto.dart';
 import '../../dto/track_dto.dart';
 import 'artwork_image.dart';
+import 'download_indicator.dart';
 import 'track_context_menu.dart';
 
 /// Apple Music-style song row with artwork, explicit badge, download state, and Cupertino action sheet.
@@ -17,6 +17,10 @@ class TrackTile extends StatelessWidget {
   final int? trackNumber;
   final String? localCoverPath;
 
+  /// Show the small "downloaded" arrow; off in lists where every song is
+  /// already downloaded (Library, downloaded albums).
+  final bool showDownloadedMark;
+
   const TrackTile({
     super.key,
     required this.track,
@@ -25,6 +29,7 @@ class TrackTile extends StatelessWidget {
     required this.onTap,
     this.trackNumber,
     this.localCoverPath,
+    this.showDownloadedMark = true,
   });
 
   @override
@@ -156,13 +161,12 @@ class TrackTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (task != null && task.status == DownloadStatus.downloading)
+            if (task != null || (downloaded && showDownloadedMark))
               Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CupertinoActivityIndicator(radius: 8),
+                padding: const EdgeInsets.only(left: 6, right: 4),
+                child: TrackDownloadStatus(
+                  downloads: downloadController,
+                  videoId: track.id,
                 ),
               ),
             CupertinoButton(

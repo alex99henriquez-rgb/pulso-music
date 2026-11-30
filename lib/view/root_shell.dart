@@ -7,10 +7,12 @@ import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/home_controller.dart';
 import '../controller/lyrics_controller.dart';
+import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
 import '../dao/author_promo_dao.dart';
+import '../dao/error_report_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
@@ -37,6 +39,7 @@ class RootShell extends StatefulWidget {
   final LyricsController lyricsController;
   final DownloadController downloadController;
   final ProfileController profileController;
+  final PlayHistoryController historyController;
   final Future<void>? initFuture;
   final void Function(TrackDto track)? onPromoPlay;
 
@@ -49,6 +52,7 @@ class RootShell extends StatefulWidget {
     required this.lyricsController,
     required this.downloadController,
     required this.profileController,
+    required this.historyController,
     this.initFuture,
     this.onPromoPlay,
   });
@@ -74,6 +78,8 @@ class _RootShellState extends State<RootShell> {
   /// Last tab the user was on, tracked here because CupertinoTabScaffold
   /// updates the controller before calling tabBar.onTap.
   int _lastTabIndex = 0;
+
+  static const List<String> _tabNames = ['Inicio', 'Biblioteca', 'Buscar'];
 
   NavigatorState? get _activeTabNavigator =>
       _tabNavKeys[_tabController.index.clamp(0, _tabNavKeys.length - 1)]
@@ -121,6 +127,7 @@ class _RootShellState extends State<RootShell> {
   void _onTabTapped(int index) {
     final reTap = index == _lastTabIndex;
     _lastTabIndex = index;
+    ErrorReportDao.currentScreen = _tabNames[index];
     if (reTap) {
       _tabNavKeys[index].currentState?.popUntil((route) => route.isFirst);
     }
@@ -212,6 +219,8 @@ class _RootShellState extends State<RootShell> {
                     player: widget.playerController,
                     downloads: widget.downloadController,
                     profiles: widget.profileController,
+                    history: widget.historyController,
+                    onOpenNowPlaying: () => _openNowPlaying(context),
                   ),
                 1 => LibraryView(
                     downloads: widget.downloadController,
@@ -236,38 +245,45 @@ class _RootShellState extends State<RootShell> {
             listenable: widget.playerController,
             builder: (context, _) => MiniPlayer(
               player: widget.playerController,
-              onOpenNowPlaying: () {
-                FocusManager.instance.primaryFocus?.unfocus();
-                NowPlayingSheet.show(
-                  context,
-                  player: widget.playerController,
-                  lyrics: widget.lyricsController,
-                  downloads: widget.downloadController,
-                  onOpenActiveCollection: () {
-                    final activeCol = widget.playerController.activeCollection;
-                    if (activeCol == null || !mounted) return;
-                    (_activeTabNavigator ?? Navigator.of(context)).push(
-                      CupertinoPageRoute<void>(
-                        builder: (_) => CollectionView(
-                          browseId: activeCol.browseId,
-                          isAlbum: activeCol.isAlbum,
-                          initialTitle: activeCol.title,
-                          ytmDao: widget.ytmDao,
-                          player: widget.playerController,
-                          downloads: widget.downloadController,
-                        ),
-                      ),
-                    );
-                  },
-                  onOpenArtist: (artist) =>
-                      _openArtistFromPlayer(context, artist),
-                );
-              },
+              onOpenNowPlaying: () => _openNowPlaying(context),
             ),
           ),
         ),
       ],
     );
+  }
+
+  /// Opens the full-screen Now Playing sheet (mini player, Home stage).
+  void _openNowPlaying(BuildContext context) {
+    ErrorReportDao.currentScreen = 'Reproduciendo';
+    FocusManager.instance.primaryFocus?.unfocus();
+    NowPlayingSheet.show(
+      context,
+      player: widget.playerController,
+      lyrics: widget.lyricsController,
+      downloads: widget.downloadController,
+      onOpenActiveCollection: () {
+        final activeCol = widget.playerController.activeCollection;
+        if (activeCol == null || !mounted) return;
+        (_activeTabNavigator ?? Navigator.of(context)).push(
+          CupertinoPageRoute<void>(
+            builder: (_) => CollectionView(
+              browseId: activeCol.browseId,
+              isAlbum: activeCol.isAlbum,
+              initialTitle: activeCol.title,
+              ytmDao: widget.ytmDao,
+              player: widget.playerController,
+              downloads: widget.downloadController,
+            ),
+          ),
+        );
+      },
+      onOpenArtist: (artist) =>
+          _openArtistFromPlayer(context, artist),
+    ).whenComplete(() {
+      ErrorReportDao.currentScreen =
+          _tabNames[_tabController.index.clamp(0, _tabNames.length - 1)];
+    });
   }
 
   Future<void> _openArtistFromPlayer(

@@ -49,7 +49,7 @@ class TelemetryDao {
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    _clientId = await _loadOrCreateClientId();
+    _clientId = await loadOrCreateClientId();
 
     _player.addListener(_onPlayerChanged);
     _profiles.addListener(_onProfileChanged);
@@ -210,6 +210,8 @@ class TelemetryDao {
   }
 
   static String _deviceLabel() {
+    final model = UpdateDao.deviceModel;
+    if (model != null && model.isNotEmpty) return model;
     try {
       final host = Platform.localHostname.trim();
       if (host.isNotEmpty && host != 'localhost') {
@@ -219,7 +221,8 @@ class TelemetryDao {
     return Platform.operatingSystem;
   }
 
-  Future<String> _loadOrCreateClientId() async {
+  /// Anonymous install ID shared with the error reporter.
+  static Future<String> loadOrCreateClientId() async {
     try {
       final appDir = await getApplicationDocumentsDirectory();
       final f = File('${appDir.path}/apolo_client_id.txt');
@@ -252,4 +255,3 @@ class TelemetryDao {
     _flushTimer?.cancel();
   }
 }
-

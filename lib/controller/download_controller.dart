@@ -4,10 +4,26 @@ import '../dao/download_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/track_dto.dart';
 
+/// Progress of downloading a whole playlist or album.
+class CollectionDownloadJob {
+  final String id;
+  final String title;
+  final int total;
+  int done = 0;
+  int failed = 0;
+  bool cancelled = false;
+
+  CollectionDownloadJob({required this.id, required this.title, required this.total});
+
+  int get finished => done + failed;
+  double get progress => total == 0 ? 1 : finished / total;
+}
+
 class DownloadController extends ChangeNotifier {
   final DownloadDao _downloadDao;
 
   final Map<String, DownloadTaskDto> _activeTasks = {};
+  final Map<String, CollectionDownloadJob> _jobs = {};
   List<DownloadEntryDto> _downloads = const [];
   bool _ready = false;
 
@@ -26,6 +42,9 @@ class DownloadController extends ChangeNotifier {
 
   /// Switches the active profile's isolated download library.
   Future<void> switchProfile(String profileId) async {
+    for (final job in _jobs.values) {
+      job.cancelled = true;
+    }
     _activeTasks.clear();
     await _downloadDao.switchProfile(profileId);
     _downloads = _downloadDao.allDownloads;
@@ -37,8 +56,78 @@ class DownloadController extends ChangeNotifier {
 
   DownloadTaskDto? taskFor(String videoId) => _activeTasks[videoId];
 
+  /// Collection downloads in progress (playlist / album id → job).
+  List<CollectionDownloadJob> get collectionJobs => List.unmodifiable(_jobs.values);
+  CollectionDownloadJob? jobFor(String collectionId) => _jobs[collectionId];
+
+  /// True when every song of [tracks] is already saved on the phone.
+  bool allDownloaded(List<TrackDto> tracks) =>
+      tracks.isNotEmpty && tracks.every((t) => _downloadDao.isDownloaded(t.id));
+
+  /// Downloads a whole playlist/album one song at a time. Pending songs show
+  /// as "queued" right away so the user sees what's coming.
+  Future<void> downloadCollection({
+    required String id,
+    required String title,
+    required List<TrackDto> tracks,
+  }) async {
+    if (_jobs.containsKey(id)) return;
+    final pending = <TrackDto>[];
+    final seen = <String>{};
+    for (final t in tracks) {
+      if (!seen.add(t.id) || _downloadDao.isDownloaded(t.id)) continue;
+      pending.add(t);
+    }
+    if (pending.isEmpty) return;
+
+    final job = CollectionDownloadJob(id: id, title: title, total: pending.length);
+    _jobs[id] = job;
+    for (final t in pending) {
+      _activeTasks.putIfAbsent(
+        t.id,
+        () => DownloadTaskDto(track: t, status: DownloadStatus.queued),
+      );
+    }
+    notifyListeners();
+
+    try {
+      for (final t in pending) {
+        if (job.cancelled) break;
+        await downloadTrack(t);
+        if (_downloadDao.isDownloaded(t.id)) {
+          job.done++;
+        } else {
+          job.failed++;
+        }
+        notifyListeners();
+      }
+    } finally {
+      if (job.cancelled) {
+        // Drop songs that were still waiting; finished ones stay.
+        _activeTasks.removeWhere(
+          (_, task) =>
+              task.status == DownloadStatus.queued &&
+              pending.any((t) => t.id == task.track.id),
+        );
+      }
+      _jobs.remove(id);
+      notifyListeners();
+    }
+  }
+
+  /// Stops a collection download after the song currently downloading.
+  void cancelCollection(String id) {
+    final job = _jobs[id];
+    if (job == null) return;
+    job.cancelled = true;
+    notifyListeners();
+  }
+
   Future<void> downloadTrack(TrackDto track) async {
-    if (_downloadDao.isDownloaded(track.id)) return;
+    if (_downloadDao.isDownloaded(track.id)) {
+      _activeTasks.remove(track.id);
+      return;
+    }
     if (_activeTasks[track.id]?.status == DownloadStatus.downloading) return;
 
     _activeTasks[track.id] = DownloadTaskDto(

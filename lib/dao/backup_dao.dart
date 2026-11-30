@@ -36,6 +36,7 @@ class BackupDao {
   static const List<String> _rootConfigFiles = [
     'apolo_search_history.json',
     'apolo_lyrics_style.txt',
+    'apolo_equalizer.json',
     'apolo_client_id.txt',
     'whatsapp_invite_seen.flag',
     _userSetupFlag,
@@ -203,6 +204,15 @@ class BackupDao {
             );
           }
 
+          final historyFile = File('${entity.path}/history.json');
+          if (await historyFile.exists()) {
+            await targetProfileDir.create(recursive: true);
+            await _copyFile(
+              historyFile,
+              File('${targetProfileDir.path}/history.json'),
+            );
+          }
+
           final avatarFile = File('${entity.path}/avatar.jpg');
           if (await avatarFile.exists()) {
             await targetProfileDir.create(recursive: true);
@@ -340,6 +350,11 @@ class BackupDao {
           if (await plFile.exists()) {
             await _copyFile(plFile, File('${targetProfileDir.path}/playlists.json'));
             restoredAny = true;
+          }
+
+          final historyFile = File('${entity.path}/history.json');
+          if (await historyFile.exists()) {
+            await _copyFile(historyFile, File('${targetProfileDir.path}/history.json'));
           }
 
           final avatarFile = File('${entity.path}/avatar.jpg');

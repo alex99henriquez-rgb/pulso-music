@@ -12,6 +12,10 @@ import '../dto/track_dto.dart';
 import 'lyrics_view.dart';
 import 'queue_view.dart';
 import 'widgets/artwork_image.dart';
+import 'widgets/download_indicator.dart';
+import 'widgets/equalizer_sheet.dart';
+import 'widgets/sleep_timer_sheet.dart';
+import 'widgets/swipe_artwork_carousel.dart';
 import 'widgets/favorite_star_button.dart';
 import 'widgets/volume_slider.dart';
 
@@ -93,22 +97,41 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   // Continuous ambient gradient loop (Apple Music / Canvas-style flowing colors)
   late final AnimationController _ambientController;
 
+  // Background colors blend into the new song's palette instead of jumping.
+  late final AnimationController _paletteController;
+  late ArtPaletteDto _paletteFrom;
+  late ArtPaletteDto _paletteTo;
+
+  ArtPaletteDto get _shownPalette => ArtPaletteDto.lerp(
+    _paletteFrom,
+    _paletteTo,
+    Curves.easeInOut.transform(_paletteController.value),
+  );
+
   @override
   void initState() {
     super.initState();
-    _snapBackController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-    )..addListener(() {
-        if (_snapBackAnim != null && mounted) {
-          setState(() => _dismissOffset = _snapBackAnim!.value);
-        }
-      });
+    _snapBackController =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 260),
+        )..addListener(() {
+          if (_snapBackAnim != null && mounted) {
+            setState(() => _dismissOffset = _snapBackAnim!.value);
+          }
+        });
 
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 9),
     )..repeat();
+
+    _paletteFrom = _paletteTo = widget.player.palette;
+    _paletteController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+      value: 1,
+    );
 
     final t = widget.player.currentTrack;
     if (t != null) {
@@ -119,6 +142,12 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   }
 
   void _onPlayerChanged() {
+    final palette = widget.player.palette;
+    if (!identical(palette, _paletteTo)) {
+      _paletteFrom = _shownPalette;
+      _paletteTo = palette;
+      _paletteController.forward(from: 0);
+    }
     final t = widget.player.currentTrack;
     if (t != null && t.id != _lastLyricsTrackId) {
       _lastLyricsTrackId = t.id;
@@ -156,6 +185,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     widget.player.removeListener(_onPlayerChanged);
     _snapBackController.dispose();
     _ambientController.dispose();
+    _paletteController.dispose();
     super.dispose();
   }
 
@@ -170,7 +200,6 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
         final track = widget.player.currentTrack;
         if (track == null) return const SizedBox.shrink();
 
-        final palette = widget.player.palette;
         final downloaded = widget.downloads.isDownloaded(track.id);
         final dlTask = widget.downloads.taskFor(track.id);
         final playlists = PlaylistScope.maybeOf(context);
@@ -185,15 +214,22 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
             ),
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onVerticalDragStart:
-                  _mode == _NowPlayingMode.artwork ? _handleSheetDragStart : null,
-              onVerticalDragUpdate:
-                  _mode == _NowPlayingMode.artwork ? _handleSheetDragUpdate : null,
-              onVerticalDragEnd:
-                  _mode == _NowPlayingMode.artwork ? _handleSheetDragEnd : null,
+              onVerticalDragStart: _mode == _NowPlayingMode.artwork
+                  ? _handleSheetDragStart
+                  : null,
+              onVerticalDragUpdate: _mode == _NowPlayingMode.artwork
+                  ? _handleSheetDragUpdate
+                  : null,
+              onVerticalDragEnd: _mode == _NowPlayingMode.artwork
+                  ? _handleSheetDragEnd
+                  : null,
               child: AnimatedBuilder(
-                animation: _ambientController,
+                animation: Listenable.merge([
+                  _ambientController,
+                  _paletteController,
+                ]),
                 builder: (context, child) {
+                  final palette = _shownPalette;
                   final phase = _ambientController.value * 2 * math.pi;
                   final waveA = 0.5 + 0.5 * math.sin(phase);
                   final waveB = 0.5 + 0.5 * math.cos(phase * 0.8 + 1.1);
@@ -228,7 +264,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                 child: CupertinoPageScaffold(
                   backgroundColor: CupertinoColors.transparent,
                   child: Padding(
-                    padding: EdgeInsets.only(top: topPad + 8, bottom: bottomPad + 12),
+                    padding: EdgeInsets.only(
+                      top: topPad + 8,
+                      bottom: bottomPad + 12,
+                    ),
                     child: Column(
                       children: [
                         // Drag grabber (always supports swipe down in any mode)
@@ -264,8 +303,11 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                   bottom: 0,
                                   child: Center(
                                     child: FavoriteStarButton(
-                                      isFavorite: playlists.isFavorite(track.id),
-                                      downloading: dlTask?.status ==
+                                      isFavorite: playlists.isFavorite(
+                                        track.id,
+                                      ),
+                                      downloading:
+                                          dlTask?.status ==
                                           DownloadStatus.downloading,
                                       downloadProgress: dlTask?.progress ?? 0.0,
                                       onTap: () =>
@@ -308,7 +350,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                     ),
                                     const SizedBox(width: 6),
                                     ConstrainedBox(
-                                      constraints: const BoxConstraints(maxWidth: 220),
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 220,
+                                      ),
                                       child: Text(
                                         widget.player.activeCollection!.title,
                                         maxLines: 1,
@@ -355,7 +399,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           track.title,
@@ -418,14 +463,20 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                         // Main body: Artwork OR Lyrics OR Queue
                         Expanded(
                           child: switch (_mode) {
-                            _NowPlayingMode.artwork =>
-                              _buildArtworkStage(context, track, downloaded, dlTask),
+                            _NowPlayingMode.artwork => _buildArtworkStage(
+                              context,
+                              track,
+                              downloaded,
+                              dlTask,
+                            ),
                             _NowPlayingMode.lyrics => LyricsView(
-                                player: widget.player,
-                                lyrics: widget.lyrics,
-                                downloads: widget.downloads,
-                              ),
-                            _NowPlayingMode.queue => QueueView(player: widget.player),
+                              player: widget.player,
+                              lyrics: widget.lyrics,
+                              downloads: widget.downloads,
+                            ),
+                            _NowPlayingMode.queue => QueueView(
+                              player: widget.player,
+                            ),
                           },
                         ),
 
@@ -482,11 +533,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
           widthArt,
           math.max(160.0, constraints.maxHeight - 130.0),
         );
-        return _buildArtworkStageContent(
-          context,
-          track,
-          artSize,
-        );
+        return _buildArtworkStageContent(context, track, artSize);
       },
     );
   }
@@ -501,88 +548,93 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          AnimatedScale(
-            scale: widget.player.isPlaying ? 1.0 : 0.86,
-            duration: const Duration(milliseconds: 360),
-            curve: Curves.easeOutBack,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x77000000),
-                    blurRadius: 32,
-                    offset: Offset(0, 16),
-                  ),
-                ],
-              ),
-              child: Hero(
-                tag: 'now_playing_artwork_${track.id}',
-                child: ArtworkImage(
-                  thumbs: track.thumbs,
-                  size: artSize,
-                  borderRadius: 14,
-                  cdnPx: 1200,
-                ),
-              ),
-            ),
-          ),
+          SwipeArtworkCarousel(player: widget.player, size: artSize),
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: CupertinoColors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 420),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previous, ?current],
+                  ),
+                  transitionBuilder: (child, anim) {
+                    final dir = widget.player.lastChangeDirection.toDouble();
+                    final incoming = child.key == ValueKey(track.id);
+                    final dx = (incoming ? 0.18 : -0.18) * (dir == 0 ? 0 : dir);
+                    return FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: Offset(dx, dir == 0 ? 0.25 : 0),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: widget.onOpenArtist != null && track.artistLine.isNotEmpty
-                          ? () => _handleArtistTap(context, track)
-                          : null,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              track.artistLine,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xCCFFFFFF),
-                                fontSize: 17,
-                                fontWeight: FontWeight.w500,
+                    );
+                  },
+                  child: Column(
+                    key: ValueKey(track.id),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: CupertinoColors.white,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap:
+                            widget.onOpenArtist != null &&
+                                track.artistLine.isNotEmpty
+                            ? () => _handleArtistTap(context, track)
+                            : null,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                track.artistLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xCCFFFFFF),
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                          if (widget.onOpenArtist != null &&
-                              track.artistLine.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            const Icon(
-                              CupertinoIcons.chevron_forward,
-                              color: Color(0x99FFFFFF),
-                              size: 14,
-                            ),
+                            if (widget.onOpenArtist != null &&
+                                track.artistLine.isNotEmpty) ...[
+                              const SizedBox(width: 4),
+                              const Icon(
+                                CupertinoIcons.chevron_forward,
+                                color: Color(0x99FFFFFF),
+                                size: 14,
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               if (widget.player.currentStream != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0x26FFFFFF),
                     borderRadius: BorderRadius.circular(6),
@@ -591,12 +643,12 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                     widget.player.currentStream!.isLocal
                         ? 'OFFLINE'
                         : (widget.player.currentStream!.isHls
-                            ? 'HLS HQ'
-                            : (widget.player.currentStream!.itag == 141
-                                ? 'AAC 256k'
-                                : (widget.player.currentStream!.isOpus
-                                    ? 'OPUS HQ'
-                                    : 'AAC 128k'))),
+                              ? 'HLS HQ'
+                              : (widget.player.currentStream!.itag == 141
+                                    ? 'AAC 256k'
+                                    : (widget.player.currentStream!.isOpus
+                                          ? 'OPUS HQ'
+                                          : 'AAC 128k'))),
                     style: const TextStyle(
                       color: Color(0xDDFFFFFF),
                       fontSize: 10,
@@ -661,7 +713,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                     ),
                   ),
                   CupertinoButton(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     minimumSize: Size.zero,
                     onPressed: widget.player.retryCurrent,
                     child: const Text(
@@ -686,8 +741,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     final posMs = _dragValue != null
         ? (_dragValue! * totalMs).round()
         : widget.player.position.inMilliseconds;
-    final sliderVal =
-        totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
+    final sliderVal = totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
     final remainingMs = (totalMs - posMs).clamp(0, totalMs);
     final isScrubbing = _dragValue != null;
 
@@ -709,7 +763,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                 setState(() => _dragValue = null);
                 HapticFeedback.selectionClick();
                 if (v != null && totalMs > 0) {
-                  widget.player.seek(Duration(milliseconds: (v * totalMs).round()));
+                  widget.player.seek(
+                    Duration(milliseconds: (v * totalMs).round()),
+                  );
                 }
               }
 
@@ -719,7 +775,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                   HapticFeedback.selectionClick();
                   final v = (d.localPosition.dx / width).clamp(0.0, 1.0);
                   if (totalMs > 0) {
-                    widget.player.seek(Duration(milliseconds: (v * totalMs).round()));
+                    widget.player.seek(
+                      Duration(milliseconds: (v * totalMs).round()),
+                    );
                   }
                 },
                 onHorizontalDragStart: (d) {
@@ -857,10 +915,15 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     );
   }
 
-  Widget _buildBottomBar(dynamic track, bool downloaded, DownloadTaskDto? dlTask) {
-    final downloading = dlTask?.status == DownloadStatus.downloading;
+  Widget _buildBottomBar(
+    dynamic track,
+    bool downloaded,
+    DownloadTaskDto? dlTask,
+  ) {
+    final downloading = dlTask?.status == DownloadStatus.downloading ||
+        dlTask?.status == DownloadStatus.queued;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 26),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -873,8 +936,58 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                   : _NowPlayingMode.lyrics;
             }),
           ),
-          if (downloading)
-            const CupertinoActivityIndicator(radius: 10)
+          ListenableBuilder(
+            listenable: widget.player.sleepTimer,
+            builder: (context, _) {
+              final timer = widget.player.sleepTimer;
+              return Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  _ModeButton(
+                    icon: timer.isActive
+                        ? CupertinoIcons.moon_zzz_fill
+                        : CupertinoIcons.moon_zzz,
+                    active: timer.isActive,
+                    onTap: () => SleepTimerSheet.show(context, timer),
+                  ),
+                  if (timer.isActive)
+                    Positioned(
+                      bottom: -13,
+                      child: Text(
+                        timer.isEndOfTrack ? 'Fin' : timer.label,
+                        style: const TextStyle(
+                          color: Color(0xCCFFFFFF),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          ListenableBuilder(
+            listenable: widget.player.equalizer,
+            builder: (context, _) => _ModeButton(
+              icon: CupertinoIcons.slider_horizontal_3,
+              active: widget.player.equalizer.enabled,
+              onTap: () => EqualizerSheet.show(context, widget.player.equalizer),
+            ),
+          ),
+          if (downloading && dlTask != null)
+            SizedBox(
+              width: 42,
+              height: 36,
+              child: Center(
+                child: DownloadIndicator(
+                  task: dlTask,
+                  size: 24,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            )
           else
             _ModeButton(
               icon: downloaded
@@ -903,7 +1016,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
 
   /// Star: adds/removes from "Favoritos"; when marked, the song also
   /// downloads in the background for offline listening.
-  Future<void> _toggleFavorite(TrackDto track, PlaylistController playlists) async {
+  Future<void> _toggleFavorite(
+    TrackDto track,
+    PlaylistController playlists,
+  ) async {
     HapticFeedback.mediumImpact();
     final nowFavorite = await playlists.toggleFavorite(track);
     if (nowFavorite && !widget.downloads.isDownloaded(track.id)) {
@@ -915,7 +1031,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   void _handleArtistTap(BuildContext context, TrackDto track) {
     final cb = widget.onOpenArtist;
     if (cb == null) return;
-    final artists = track.artists.where((a) => a.name.trim().isNotEmpty).toList();
+    final artists = track.artists
+        .where((a) => a.name.trim().isNotEmpty)
+        .toList();
     if (artists.isEmpty) return;
 
     if (artists.length == 1) {
@@ -986,4 +1104,3 @@ class _ModeButton extends StatelessWidget {
     );
   }
 }
-

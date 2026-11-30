@@ -6,11 +6,13 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dto/download_dto.dart';
+import '../dto/playlist_dto.dart';
 import 'about_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
 import 'settings_view.dart';
 import 'widgets/artwork_image.dart';
+import 'widgets/download_indicator.dart';
 import 'widgets/profile_switcher_sheet.dart';
 import 'widgets/track_context_menu.dart';
 import 'widgets/track_tile.dart';
@@ -47,14 +49,26 @@ class _LibraryViewState extends State<LibraryView> {
         listenable: Listenable.merge([downloads, player, profiles]),
         builder: (context, _) {
           final entries = downloads.downloads;
-          final tasks = downloads.activeTasks.values.toList();
+          // Songs waiting in a playlist download are summarised by the job row.
+          final tasks = downloads.activeTasks.values
+              .where((t) => t.status != DownloadStatus.queued)
+              .toList();
+          final jobs = downloads.collectionJobs;
           final offlineTracks = entries.map((e) => e.track).toList();
           final activeProfile = profiles.activeProfile;
 
+          // Songs that came with a downloaded playlist live in that playlist,
+          // not as loose songs.
+          final inDownloadedPlaylists = <String>{
+            for (final pl in PlaylistScope.maybeOf(context)?.playlists ??
+                const <LocalPlaylistDto>[])
+              if (pl.isDownloadedCollection) ...pl.tracks.map((t) => t.id),
+          };
           // Group downloaded tracks belonging to an album (>= 2 tracks) so
           // full albums don't clutter the library as loose individual tracks.
           final albumGroups = <String, List<DownloadEntryDto>>{};
           for (final e in entries) {
+            if (inDownloadedPlaylists.contains(e.videoId)) continue;
             final alb = e.track.album?.name.trim() ?? '';
             if (alb.isNotEmpty) {
               albumGroups.putIfAbsent(alb, () => []).add(e);
@@ -66,6 +80,7 @@ class _LibraryViewState extends State<LibraryView> {
             ..sort((a, b) => b.value.length.compareTo(a.value.length));
           final groupedAlbumNames = groupedAlbums.map((g) => g.key).toSet();
           final looseEntries = entries.where((e) {
+            if (inDownloadedPlaylists.contains(e.videoId)) return false;
             final alb = e.track.album?.name.trim() ?? '';
             return alb.isEmpty || !groupedAlbumNames.contains(alb);
           }).toList();
@@ -94,6 +109,7 @@ class _LibraryViewState extends State<LibraryView> {
                         context,
                         profiles: profiles,
                         downloads: widget.downloads,
+                        equalizer: widget.player.equalizer,
                       ),
                       child: Icon(
                         CupertinoIcons.gear_alt,
@@ -264,9 +280,7 @@ class _LibraryViewState extends State<LibraryView> {
                               separatorBuilder: (_, _) => SizedBox(width: 12),
                               itemBuilder: (context, i) {
                                 final pl = userPlaylists[i];
-                                final thumbs = pl.tracks.isNotEmpty
-                                    ? pl.tracks.first.thumbs
-                                    : const [];
+                                final thumbs = pl.coverThumbs;
                                 return GestureDetector(
                                   onTap: () => Navigator.of(context).push(
                                     CupertinoPageRoute<void>(
@@ -292,7 +306,7 @@ class _LibraryViewState extends State<LibraryView> {
                                           ),
                                           child: thumbs.isNotEmpty
                                               ? ArtworkImage(
-                                                  thumbs: pl.tracks.first.thumbs,
+                                                  thumbs: thumbs,
                                                   size: 118,
                                                   borderRadius: 10,
                                                   cdnPx: 300,
@@ -317,7 +331,9 @@ class _LibraryViewState extends State<LibraryView> {
                                           ),
                                         ),
                                         Text(
-                                          '${pl.tracks.length} canciones',
+                                          pl.isDownloadedCollection
+                                              ? '${pl.tracks.where((t) => downloads.isDownloaded(t.id)).length} de ${pl.tracks.length} descargadas'
+                                              : '${pl.tracks.length} canciones',
                                           style: TextStyle(
                                             color: AppleMusicTheme.labelSecondary(context),
                                             fontSize: 11.5,
@@ -335,7 +351,7 @@ class _LibraryViewState extends State<LibraryView> {
                   );
                 },
               ),
-              if (tasks.isNotEmpty)
+              if (tasks.isNotEmpty || jobs.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -351,6 +367,7 @@ class _LibraryViewState extends State<LibraryView> {
                           ),
                         ),
                         SizedBox(height: 8),
+                        for (final j in jobs) _buildJobTile(j),
                         for (final t in tasks) _buildActiveTaskTile(t),
                       ],
                     ),
@@ -660,6 +677,7 @@ class _LibraryViewState extends State<LibraryView> {
                           localCoverPath: entry.coverPath,
                           playerController: player,
                           downloadController: downloads,
+                          showDownloadedMark: false,
                           onTap: () => player.playQueue(
                             looseTracks,
                             startIndex: i,
@@ -716,6 +734,58 @@ class _LibraryViewState extends State<LibraryView> {
             },
             child: Text('Crear'),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJobTile(CollectionDownloadJob job) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppleMusicTheme.surface(context),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          DownloadProgressRing(progress: job.progress, size: 26, stopping: job.cancelled),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  job.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelPrimary(context),
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  job.cancelled
+                      ? 'Deteniendo…'
+                      : '${job.finished} de ${job.total} canciones${job.failed > 0 ? ' · ${job.failed} con error' : ''}',
+                  style: TextStyle(color: AppleMusicTheme.labelSecondary(context), fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+          if (!job.cancelled)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(32, 32),
+              onPressed: () => widget.downloads.cancelCollection(job.id),
+              child: Icon(
+                CupertinoIcons.stop_circle,
+                color: AppleMusicTheme.labelSecondary(context),
+                size: 22,
+              ),
+            ),
         ],
       ),
     );

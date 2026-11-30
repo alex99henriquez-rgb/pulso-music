@@ -6,10 +6,12 @@ import 'package:image_picker/image_picker.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
+import '../controller/equalizer_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/backup_dao.dart';
 import '../dao/update_dao.dart';
 import 'about_view.dart';
+import 'widgets/equalizer_sheet.dart';
 
 /// Apple Music-style Settings screen allowing the user to update their profile
 /// name & avatar, import songs saved from previous app versions, and manage
@@ -17,23 +19,27 @@ import 'about_view.dart';
 class SettingsView extends StatefulWidget {
   final ProfileController profiles;
   final DownloadController downloads;
+  final EqualizerController? equalizer;
 
   const SettingsView({
     super.key,
     required this.profiles,
     required this.downloads,
+    this.equalizer,
   });
 
   static Future<void> open(
     BuildContext context, {
     required ProfileController profiles,
     required DownloadController downloads,
+    EqualizerController? equalizer,
   }) {
     return Navigator.of(context).push(
       CupertinoPageRoute<void>(
         builder: (_) => SettingsView(
           profiles: profiles,
           downloads: downloads,
+          equalizer: equalizer,
         ),
       ),
     );
@@ -457,6 +463,32 @@ class _SettingsViewState extends State<SettingsView> {
                   ],
                 ),
               ),
+              if (widget.equalizer != null) ...[
+                const SizedBox(height: 24),
+                Container(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: ListenableBuilder(
+                    listenable: widget.equalizer!,
+                    builder: (context, _) => CupertinoListTile(
+                      leading: const Icon(
+                        CupertinoIcons.slider_horizontal_3,
+                        color: AppleMusicTheme.accent,
+                      ),
+                      title: Text('Ecualizador', style: TextStyle(color: primary)),
+                      additionalInfo: Text(
+                        widget.equalizer!.enabled
+                            ? widget.equalizer!.presetName
+                            : 'Desactivado',
+                      ),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => EqualizerSheet.show(context, widget.equalizer!),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
               Container(
                 decoration: BoxDecoration(

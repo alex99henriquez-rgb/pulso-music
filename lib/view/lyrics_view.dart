@@ -9,8 +9,10 @@ import '../../controller/download_controller.dart';
 import '../../controller/lyrics_controller.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/lyrics_dto.dart';
+import 'widgets/community_lyrics_banner.dart';
 import 'widgets/custom_lyrics_editor_sheet.dart';
 import 'widgets/lyric_video_stage.dart';
+import 'widgets/lyrics_share_sheet.dart';
 
 /// Apple Music-style synced Karaoke Lyrics view.
 /// Features 60fps interpolated timing, depth-of-field blur on inactive lines,
@@ -208,6 +210,10 @@ class _LyricsViewState extends State<LyricsView>
           return Column(
             children: [
               _buildToolbar(context, l),
+              CommunityLyricsBanner(
+                lyrics: widget.lyrics,
+                track: widget.player.currentTrack,
+              ),
               Expanded(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 420),
@@ -235,6 +241,10 @@ class _LyricsViewState extends State<LyricsView>
         return Column(
           children: [
             _buildToolbar(context, l),
+            CommunityLyricsBanner(
+              lyrics: widget.lyrics,
+              track: widget.player.currentTrack,
+            ),
             Expanded(
               child: ShaderMask(
                 shaderCallback: (rect) => const LinearGradient(
@@ -298,6 +308,9 @@ class _LyricsViewState extends State<LyricsView>
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
+                          onLongPress: line.instrumental || line.text.trim().isEmpty
+                              ? null
+                              : () => _openShare(l, index),
                           onTap: () {
                             if (isSynced) {
                               setState(() => _userScrolledAt = null);
@@ -328,6 +341,37 @@ class _LyricsViewState extends State<LyricsView>
           ],
         );
       },
+    );
+  }
+
+  /// Opens the share-as-image composer starting at lyric line [lineIndex].
+  void _openShare(LyricsDto l, int lineIndex) {
+    final track = widget.player.currentTrack;
+    if (track == null) return;
+    final texts = <String>[];
+    var start = 0;
+    for (var i = 0; i < l.lines.length; i++) {
+      final line = l.lines[i];
+      final text = line.text.trim();
+      if (line.instrumental || text.isEmpty) continue;
+      if (i <= lineIndex) start = texts.length;
+      texts.add(text);
+    }
+    if (texts.isEmpty) return;
+    String? cover;
+    for (final d in widget.downloads?.downloads ?? const []) {
+      if (d.videoId == track.id) {
+        cover = d.coverPath;
+        break;
+      }
+    }
+    LyricsShareSheet.show(
+      context,
+      track: track,
+      lines: texts,
+      initialIndex: start,
+      palette: widget.player.palette,
+      localCoverPath: cover,
     );
   }
 
@@ -388,6 +432,22 @@ class _LyricsViewState extends State<LyricsView>
                   ),
                   child: const Icon(
                     CupertinoIcons.pencil,
+                    size: 13,
+                    color: CupertinoColors.white,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  minimumSize: Size.zero,
+                  color: const Color(0x26FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  onPressed: () {
+                    final active = widget.lyrics.activeLineIndex(_smoothPos);
+                    _openShare(l, active < 0 ? 0 : active);
+                  },
+                  child: const Icon(
+                    CupertinoIcons.share,
                     size: 13,
                     color: CupertinoColors.white,
                   ),

@@ -93,5 +93,13 @@ class ArtPaletteDto {
     backdropBottom: Color(0xFF120C14),
     brightness: 0.15,
   );
+
+  static ArtPaletteDto lerp(ArtPaletteDto a, ArtPaletteDto b, double t) =>
+      ArtPaletteDto(
+        accent: Color.lerp(a.accent, b.accent, t)!,
+        backdropTop: Color.lerp(a.backdropTop, b.backdropTop, t)!,
+        backdropBottom: Color.lerp(a.backdropBottom, b.backdropBottom, t)!,
+        brightness: a.brightness + (b.brightness - a.brightness) * t,
+      );
 }
 

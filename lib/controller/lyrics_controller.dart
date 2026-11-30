@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../dao/backup_dao.dart';
+import '../dao/community_lyrics_dao.dart';
 import '../dao/download_dao.dart';
 import '../dao/lyrics_dao.dart';
 import '../dto/lyrics_dto.dart';
@@ -19,6 +20,15 @@ class LyricsController extends ChangeNotifier {
 
   final LyricsDao _lyricsDao;
   final DownloadDao _downloadDao;
+  final CommunityLyricsDao _communityDao;
+
+  /// Name shown as author when sharing lyrics (active profile).
+  String Function()? userName;
+
+  /// Community lyrics loaded for the current song (only when no other
+  /// source had lyrics).
+  CommunityLyricsDto? _community;
+  bool _voting = false;
 
   String? _currentVideoId;
   LyricsSetDto _lyricsSet = const LyricsSetDto();
@@ -33,7 +43,11 @@ class LyricsController extends ChangeNotifier {
 
   LyricsDisplayStyle _displayStyle = LyricsDisplayStyle.appleMusic;
 
-  LyricsController(this._lyricsDao, this._downloadDao) {
+  LyricsController(
+    this._lyricsDao,
+    this._downloadDao, {
+    CommunityLyricsDao? communityDao,
+  }) : _communityDao = communityDao ?? CommunityLyricsDao() {
     _loadDisplayStyle();
   }
 
@@ -72,6 +86,20 @@ class LyricsController extends ChangeNotifier {
   }
 
   LyricsSetDto get lyricsSet => _lyricsSet;
+
+  /// Community metadata when the lyrics on screen came from the community.
+  CommunityLyricsDto? get community =>
+      activeLyrics?.provider == LyricsProvider.community ? _community : null;
+
+  /// True when the song only has the user's own lyrics (no provider found
+  /// any), so they're worth sharing with the community.
+  bool get canShareActiveLyrics {
+    final l = activeLyrics;
+    if (l == null || l.provider != LyricsProvider.custom) return false;
+    return _lyricsSet.sources.every(
+      (s) => s.provider == LyricsProvider.custom || s.provider == LyricsProvider.community,
+    );
+  }
   bool get loading => _loading;
   bool get translating => _translating;
   bool get showTranslation => _showTranslation;
@@ -116,6 +144,7 @@ class LyricsController extends ChangeNotifier {
     _selectedProvider = null;
     _extras = null;
     _showTranslation = false;
+    _community = null;
     notifyListeners();
 
     try {
@@ -139,6 +168,11 @@ class LyricsController extends ChangeNotifier {
           await _downloadDao.saveOfflineLyrics(track.id, online);
         }
       }
+
+      // 3. Nothing anywhere: lyrics written by the Apolo community.
+      if (online.isEmpty && _currentVideoId == track.id) {
+        await _loadCommunity(track);
+      }
     } catch (_) {
     } finally {
       if (_currentVideoId == track.id) {
@@ -146,6 +180,67 @@ class LyricsController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<void> _loadCommunity(TrackDto track) async {
+    try {
+      final found = await _communityDao.find(track);
+      if (found == null || _currentVideoId != track.id) return;
+      final songMs = (track.durationSeconds ?? 0) * 1000;
+      final lines = found.synced
+          ? LyricsDao.parseLrc(found.lrc, songMs)
+          : LyricsDao.parsePlain(found.lrc);
+      if (lines.isEmpty) return;
+      _community = found;
+      _lyricsSet = LyricsSetDto(sources: [
+        LyricsDto(
+          lines: lines,
+          sync: found.synced ? LyricsSyncType.line : LyricsSyncType.none,
+          provider: LyricsProvider.community,
+        ),
+      ]);
+      _selectedProvider = LyricsProvider.community;
+    } catch (_) {
+      // Offline or server error: simply no lyrics.
+    }
+  }
+
+  /// Votes for the community lyrics on screen. Tapping the same vote again
+  /// removes it. Updates the counters right away and reverts on failure.
+  Future<String?> voteCommunity(int vote) async {
+    final c = community;
+    if (c == null || !c.canVote || _voting) return null;
+    final newVote = c.myVote == vote ? 0 : vote;
+    var up = c.votesUp - (c.myVote == 1 ? 1 : 0) + (newVote == 1 ? 1 : 0);
+    var down = c.votesDown - (c.myVote == -1 ? 1 : 0) + (newVote == -1 ? 1 : 0);
+    _community = c.copyWith(votesUp: up, votesDown: down, myVote: newVote);
+    _voting = true;
+    notifyListeners();
+    try {
+      final (u, d, mine) = await _communityDao.vote(c.id, newVote);
+      if (_community?.id == c.id) {
+        _community = _community!.copyWith(votesUp: u, votesDown: d, myVote: mine);
+      }
+      return null;
+    } catch (e) {
+      if (_community?.id == c.id) _community = c;
+      return e is CommunityLyricsException ? e.message : 'No se pudo registrar tu voto.';
+    } finally {
+      _voting = false;
+      notifyListeners();
+    }
+  }
+
+  /// Uploads [lyrics] for [track] to the community (pending review).
+  /// Returns the server's message; throws [CommunityLyricsException] on error.
+  Future<String> shareWithCommunity(TrackDto track, LyricsDto lyrics) {
+    final lrc = LyricsDao.toLrc(lyrics);
+    final name = userName?.call().trim() ?? '';
+    return _communityDao.upload(
+      track,
+      lrc,
+      userName: name.isEmpty ? 'Usuario de Apolo' : name,
+    );
   }
 
   void selectProvider(LyricsProvider provider) {

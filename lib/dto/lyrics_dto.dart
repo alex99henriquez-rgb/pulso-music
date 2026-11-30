@@ -43,6 +43,7 @@ enum LyricsDisplayStyle {
 
 enum LyricsProvider {
   custom('custom-user', 'Letra propia'),
+  community('apolo-community', 'Comunidad Apolo'),
   unisonRich('unison-richsynced', 'Unison (Sílaba)'),
   unisonWord('unison-wordsynced', 'Unison (Palabra)'),
   unisonSynced('unison-synced', 'Unison (Línea)'),
@@ -243,4 +244,78 @@ class LyricsExtrasDto {
     required this.romanized,
     required this.translated,
   });
+}
+
+/// Lyrics uploaded by an Apolo user (apolo_letras.php). Shown only for songs
+/// that have no lyrics from any other source.
+class CommunityLyricsDto {
+  final int id;
+  final String lrc;
+  final bool synced;
+
+  /// pendiente | aprobada | rechazada | en_revision
+  final String status;
+  final String? rejectReason;
+  final bool isMine;
+  final String authorName;
+  final String? authorAvatarUrl;
+  final int votesUp;
+  final int votesDown;
+
+  /// 1, -1 or 0 (no vote).
+  final int myVote;
+
+  const CommunityLyricsDto({
+    required this.id,
+    required this.lrc,
+    required this.synced,
+    required this.status,
+    this.rejectReason,
+    required this.isMine,
+    required this.authorName,
+    this.authorAvatarUrl,
+    required this.votesUp,
+    required this.votesDown,
+    required this.myVote,
+  });
+
+  bool get isApproved => status == 'aprobada';
+  bool get canVote => isApproved && !isMine;
+
+  CommunityLyricsDto copyWith({int? votesUp, int? votesDown, int? myVote}) =>
+      CommunityLyricsDto(
+        id: id,
+        lrc: lrc,
+        synced: synced,
+        status: status,
+        rejectReason: rejectReason,
+        isMine: isMine,
+        authorName: authorName,
+        authorAvatarUrl: authorAvatarUrl,
+        votesUp: votesUp ?? this.votesUp,
+        votesDown: votesDown ?? this.votesDown,
+        myVote: myVote ?? this.myVote,
+      );
+
+  static CommunityLyricsDto? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final lrc = (json['lrc'] as String?) ?? '';
+    if (lrc.trim().isEmpty) return null;
+    final author = (json['autor'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return CommunityLyricsDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      lrc: lrc,
+      synced: json['sincronizada'] == true,
+      status: (json['estado'] as String?) ?? 'aprobada',
+      rejectReason: json['motivo'] as String?,
+      isMine: json['es_mia'] == true,
+      authorName: ((author['nombre'] as String?) ?? '').trim().isEmpty
+          ? 'Usuario de Apolo'
+          : (author['nombre'] as String).trim(),
+      authorAvatarUrl: author['avatar_url'] as String?,
+      votesUp: (json['votos_pos'] as num?)?.toInt() ?? 0,
+      votesDown: (json['votos_neg'] as num?)?.toInt() ?? 0,
+      myVote: (json['mi_voto'] as num?)?.toInt() ?? 0,
+    );
+  }
 }

@@ -10,11 +10,14 @@ import '../dao/apolo_audio_handler.dart';
 import '../dao/art_dao.dart';
 import '../dao/audio_proxy_dao.dart';
 import '../dao/download_dao.dart';
+import '../dao/error_report_dao.dart';
 import '../dao/stream_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
+import 'equalizer_controller.dart';
+import 'sleep_timer_controller.dart';
 
 enum PlaybackRepeatMode { off, all, one }
 
@@ -60,6 +63,26 @@ class PlayerController extends ChangeNotifier {
   Duration _lastKnownPosition = Duration.zero;
   Timer? _stallWatchdog;
 
+  /// Direction of the last track change: 1 = forward (next / finished),
+  /// -1 = back (previous), 0 = a new selection. The UI uses it to slide the
+  /// artwork the right way.
+  int _lastChangeDirection = 0;
+
+  /// Index shuffle will play next, chosen ahead of time so the UI can show it.
+  int? _shuffleNextIndex;
+
+  /// When true, playback stops when the current song ends (sleep timer).
+  bool _stopAfterCurrent = false;
+
+  /// Bumps on every volume ramp so an older ramp stops when a new one starts.
+  int _volumeRampId = 0;
+
+  late final SleepTimerController sleepTimer = SleepTimerController(this);
+
+  /// Android system equalizer applied to everything Apolo plays.
+  late final EqualizerController equalizer =
+      EqualizerController(_audioHandler.equalizer);
+
   Duration _position = Duration.zero;
   Duration _buffered = Duration.zero;
   Duration _duration = Duration.zero;
@@ -75,6 +98,7 @@ class PlayerController extends ChangeNotifier {
     this._downloadDao,
     this._artDao,
   ) {
+    unawaited(equalizer.init());
     _audioHandler.onSkipNext = skipNext;
     _audioHandler.onSkipPrevious = skipPrevious;
     _initAudioSession();
@@ -164,12 +188,101 @@ class PlayerController extends ChangeNotifier {
 
   Stream<Duration> get positionStream => _player.positionStream;
 
+  int get lastChangeDirection => _lastChangeDirection;
+
+  /// Song that "Siguiente" would play, or null if there's none.
+  TrackDto? get peekNext {
+    if (_queue.isEmpty) return null;
+    if (_shuffle && _queue.length > 1) {
+      final i = _shuffleNextIndex;
+      return (i != null && i < _queue.length) ? _queue[i] : null;
+    }
+    if (_currentIndex + 1 < _queue.length) return _queue[_currentIndex + 1];
+    if (_repeat == PlaybackRepeatMode.all && _queue.length > 1) {
+      return _queue.first;
+    }
+    return null;
+  }
+
+  /// Song that "Anterior" would go back to, or null if there's none.
+  TrackDto? get peekPrevious {
+    if (_currentIndex > 0 && _currentIndex - 1 < _queue.length) {
+      return _queue[_currentIndex - 1];
+    }
+    if (_repeat == PlaybackRepeatMode.all && _queue.length > 1) {
+      return _queue.last;
+    }
+    return null;
+  }
+
+  bool get stopAfterCurrent => _stopAfterCurrent;
+  set stopAfterCurrent(bool value) {
+    if (_stopAfterCurrent == value) return;
+    _stopAfterCurrent = value;
+    notifyListeners();
+  }
+
+  /// Smoothly changes the player volume (not the device volume).
+  Future<void> _rampVolume(double to, Duration over) async {
+    final id = ++_volumeRampId;
+    final from = _player.volume;
+    const step = Duration(milliseconds: 16);
+    final steps =
+        (over.inMilliseconds / step.inMilliseconds).ceil().clamp(1, 1000);
+    for (var i = 1; i <= steps; i++) {
+      if (id != _volumeRampId) return;
+      final t = i / steps;
+      // Ease-in-out so the fade sounds natural.
+      final eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2;
+      try {
+        await _player.setVolume(from + (to - from) * eased);
+      } catch (_) {
+        return;
+      }
+      await Future<void>.delayed(step);
+    }
+  }
+
+  /// Fades out over [over] and pauses; used by the sleep timer.
+  Future<void> fadeOutAndPause({Duration over = const Duration(seconds: 8)}) async {
+    if (!_isPlaying) return;
+    final gen = _playGeneration;
+    await _rampVolume(0, over);
+    // Cancelled (song changed or timer cancelled) if the volume didn't reach 0.
+    if (gen != _playGeneration || _player.volume > 0.05) return;
+    await _audioHandler.pause();
+    ++_volumeRampId;
+    await _player.setVolume(1);
+  }
+
+  /// Stops a sleep-timer fade-out in progress and restores the volume.
+  Future<void> cancelFadeOut() async {
+    ++_volumeRampId;
+    try {
+      await _player.setVolume(1);
+    } catch (_) {}
+  }
+
+  void _pickShuffleNext() {
+    if (!_shuffle || _queue.length < 2) {
+      _shuffleNextIndex = null;
+      return;
+    }
+    final rng = Random();
+    int idx;
+    do {
+      idx = rng.nextInt(_queue.length);
+    } while (idx == _currentIndex);
+    _shuffleNextIndex = idx;
+  }
+
   Future<void> playTrack(
     TrackDto track, {
     List<TrackDto>? contextQueue,
     ActiveCollectionContext? collection,
   }) async {
     _activeCollection = collection;
+    _lastChangeDirection = 0;
     if (contextQueue != null && contextQueue.isNotEmpty) {
       _queue = List<TrackDto>.from(contextQueue);
       final idx = _queue.indexWhere((t) => t.id == track.id);
@@ -199,6 +312,7 @@ class PlayerController extends ChangeNotifier {
   }) async {
     if (tracks.isEmpty) return;
     _activeCollection = collection;
+    _lastChangeDirection = 0;
     _queue = List<TrackDto>.from(tracks);
     _shuffle = shuffled;
     if (shuffled) {
@@ -227,6 +341,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> jumpToIndex(int index) async {
     if (index < 0 || index >= _queue.length) return;
+    _lastChangeDirection =
+        index > _currentIndex ? 1 : (index < _currentIndex ? -1 : 0);
     _currentIndex = index;
     await _loadAndPlayCurrent();
   }
@@ -245,13 +361,12 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> skipNext() async {
     if (_queue.isEmpty) return;
+    _lastChangeDirection = 1;
     if (_shuffle && _queue.length > 1) {
-      final rng = Random();
-      int nextIdx;
-      do {
-        nextIdx = rng.nextInt(_queue.length);
-      } while (nextIdx == _currentIndex);
-      _currentIndex = nextIdx;
+      if (_shuffleNextIndex == null || _shuffleNextIndex! >= _queue.length) {
+        _pickShuffleNext();
+      }
+      _currentIndex = _shuffleNextIndex!;
       await _loadAndPlayCurrent();
       return;
     }
@@ -264,11 +379,14 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> skipPrevious() async {
-    if (_position.inSeconds > 3) {
+  /// Goes back one song. With [restartIfPlayed] (the button), a song that has
+  /// played more than 3 s restarts instead; swiping always changes song.
+  Future<void> skipPrevious({bool restartIfPlayed = true}) async {
+    if (restartIfPlayed && _position.inSeconds > 3) {
       await _player.seek(Duration.zero);
       return;
     }
+    _lastChangeDirection = -1;
     if (_currentIndex > 0) {
       _currentIndex--;
       await _loadAndPlayCurrent();
@@ -282,6 +400,7 @@ class PlayerController extends ChangeNotifier {
 
   void toggleShuffle() {
     _shuffle = !_shuffle;
+    _pickShuffleNext();
     notifyListeners();
   }
 
@@ -300,6 +419,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _onTrackCompleted() async {
+    if (_stopAfterCurrent) {
+      _stopAfterCurrent = false;
+      sleepTimer.onStoppedAfterTrack();
+      await _audioHandler.pause();
+      await _audioHandler.seek(Duration.zero);
+      notifyListeners();
+      return;
+    }
     if (_repeat == PlaybackRepeatMode.one) {
       await _audioHandler.seek(Duration.zero);
       await _audioHandler.play();
@@ -350,6 +477,14 @@ class PlayerController extends ChangeNotifier {
     }
 
     _cancelStallWatchdog();
+    if (!_isNetworkError(err)) {
+      ErrorReportDao.report(err, StackTrace.current, tipo: 'reproduccion', extra: {
+        'video_id': track.id,
+        'detalle': 'Se detuvo tras 2 reintentos',
+        'posicion_s': resumePos.inSeconds,
+        'hls': _currentStream?.isHls,
+      });
+    }
     _isBuffering = false;
     _statusHint = null;
     _error = 'La reproducción se detuvo en ${_fmtShort(resumePos)}. Toca Reintentar para continuar.';
@@ -369,6 +504,8 @@ class PlayerController extends ChangeNotifier {
     if (track == null) return;
     final gen = ++_playGeneration;
     _cancelStallWatchdog();
+    _pickShuffleNext();
+    var fadedIn = false;
 
     _loadingTrack = true;
     _isBuffering = false;
@@ -394,8 +531,13 @@ class PlayerController extends ChangeNotifier {
     try {
       // Pause safely instead of hard-stopping to avoid ExoPlayer race crashes
       // when transitioning between playlist tracks while minimized.
+      // A short fade-out keeps track changes from cutting off abruptly.
       try {
         if (_player.playing) {
+          if (resumeAt == null) {
+            await _rampVolume(0, const Duration(milliseconds: 180));
+            if (gen != _playGeneration) return;
+          }
           await _player.pause();
         }
       } catch (_) {}
@@ -419,7 +561,8 @@ class PlayerController extends ChangeNotifier {
         _loadingTrack = false;
         _statusHint = null;
         notifyListeners();
-        unawaited(_audioHandler.play());
+        fadedIn = true;
+        unawaited(_playWithFadeIn(gen));
         return;
       }
 
@@ -469,20 +612,57 @@ class PlayerController extends ChangeNotifier {
       _loadingTrack = false;
       _statusHint = null;
       notifyListeners();
-      unawaited(_audioHandler.play());
+      fadedIn = true;
+      unawaited(_playWithFadeIn(gen));
     } on PlayerInterruptedException {
       // Normal when user or playlist rapidly switches tracks; ignore cleanly.
-    } catch (e) {
+    } catch (e, st) {
       if (gen == _playGeneration) {
         _statusHint = null;
         _error = _friendlyError(e);
+        if (!_isNetworkError(e)) {
+          ErrorReportDao.report(e, st, tipo: 'reproduccion', extra: {
+            'video_id': track.id,
+            'fuente': _currentStream?.sourceType.name,
+            'hls': _currentStream?.isHls,
+          });
+        }
       }
     } finally {
-      if (gen == _playGeneration && _loadingTrack) {
-        _loadingTrack = false;
-        notifyListeners();
+      if (gen == _playGeneration) {
+        if (!fadedIn) {
+          // Never leave the player muted after a failed load.
+          ++_volumeRampId;
+          unawaited(_player.setVolume(1).catchError((_) {}));
+        }
+        if (_loadingTrack) {
+          _loadingTrack = false;
+          notifyListeners();
+        }
       }
     }
+  }
+
+  Future<void> _playWithFadeIn(int gen) async {
+    try {
+      ++_volumeRampId;
+      await _player.setVolume(0);
+    } catch (_) {}
+    unawaited(_audioHandler.play());
+    if (gen != _playGeneration) return;
+    await _rampVolume(1, const Duration(milliseconds: 520));
+  }
+
+  static bool _isNetworkError(Object e) {
+    final msg = e.toString();
+    return e is SocketException ||
+        e is TimeoutException ||
+        msg.contains('SocketException') ||
+        msg.contains('Failed host lookup') ||
+        msg.contains('ClientException') ||
+        msg.contains('HandshakeException') ||
+        msg.contains('Connection refused') ||
+        msg.contains('Network is unreachable');
   }
 
   /// Retries loading and playing the current track from where it left off.
@@ -566,6 +746,7 @@ class PlayerController extends ChangeNotifier {
   /// any queue items so a profile never plays tracks saved in another profile.
   Future<void> onProfileSwitched() async {
     ++_playGeneration;
+    sleepTimer.cancel();
     _loadingTrack = false;
     _error = null;
     _queue = [];
@@ -584,6 +765,8 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _cancelStallWatchdog();
+    sleepTimer.dispose();
+    equalizer.dispose();
     for (final s in _subs) {
       s.cancel();
     }

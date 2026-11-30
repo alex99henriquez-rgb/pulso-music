@@ -8,6 +8,7 @@ import '../../controller/lyrics_controller.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/lyrics_dto.dart';
 import '../../dto/track_dto.dart';
+import 'community_lyrics_banner.dart';
 
 /// Modal sheet that lets the user paste or write custom lyrics (including
 /// `[Verso]` / `[Coro]` sections), interactively tap-to-sync each line to
@@ -223,6 +224,13 @@ class _CustomLyricsEditorSheetState extends State<CustomLyricsEditorSheet> {
         }
       }
 
+      // Offer the community only songs that no lyrics provider covers.
+      final noOtherLyrics = widget.lyrics.lyricsSet.sources.every(
+        (src) =>
+            src.provider == LyricsProvider.custom ||
+            src.provider == LyricsProvider.community,
+      );
+
       final customDto = LyricsDto(
         lines: dtoLines,
         sync: hasAnyTimestamp ? LyricsSyncType.line : LyricsSyncType.none,
@@ -238,7 +246,17 @@ class _CustomLyricsEditorSheetState extends State<CustomLyricsEditorSheet> {
         unawaited(widget.downloads!.downloadTrack(widget.track));
       }
 
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      final rootContext = Navigator.of(context, rootNavigator: true).context;
+      Navigator.of(context).pop();
+      if (noOtherLyrics && rootContext.mounted) {
+        await shareLyricsWithCommunity(
+          rootContext,
+          widget.lyrics,
+          widget.track,
+          customDto,
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {

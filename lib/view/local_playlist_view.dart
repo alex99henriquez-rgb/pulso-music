@@ -55,8 +55,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
           );
         }
 
-        final coverThumbs =
-            pl.tracks.isNotEmpty ? pl.tracks.first.thumbs : const [];
+        final coverThumbs = pl.coverThumbs;
 
         return CupertinoPageScaffold(
           navigationBar: CupertinoNavigationBar(
@@ -90,7 +89,7 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                         ),
                         child: coverThumbs.isNotEmpty
                             ? ArtworkImage(
-                                thumbs: pl.tracks.first.thumbs,
+                                thumbs: coverThumbs,
                                 size: 200,
                                 borderRadius: 14,
                                 cdnPx: 800,

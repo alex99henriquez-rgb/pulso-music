@@ -180,6 +180,7 @@ class OfflineAlbumView extends StatelessWidget {
                       localCoverPath: e.coverPath,
                       playerController: player,
                       downloadController: downloads,
+                      showDownloadedMark: false,
                       onTap: () => player.playQueue(
                         tracks,
                         startIndex: i,

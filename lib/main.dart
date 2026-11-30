@@ -6,6 +6,7 @@ import 'app/apple_music_theme.dart';
 import 'controller/download_controller.dart';
 import 'controller/home_controller.dart';
 import 'controller/lyrics_controller.dart';
+import 'controller/play_history_controller.dart';
 import 'controller/player_controller.dart';
 import 'controller/playlist_controller.dart';
 import 'controller/profile_controller.dart';
@@ -15,6 +16,7 @@ import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
 import 'dao/backup_dao.dart';
 import 'dao/download_dao.dart';
+import 'dao/error_report_dao.dart';
 import 'dao/home_widget_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
@@ -31,14 +33,17 @@ late final ApoloAudioHandler _globalAudioHandler;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorReportDao.install();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
 
   _globalAudioHandler = await AudioService.init(
     builder: () => ApoloAudioHandler(),
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'mx.com.softwarescobedo.apolo.channel.audio',
+      androidNotificationChannelId:
+          'mx.com.softwarescobedo.apolo.channel.audio',
       androidNotificationChannelName: 'Apolo',
-      androidNotificationChannelDescription: 'Controles de reproducción de Apolo',
+      androidNotificationChannelDescription:
+          'Controles de reproducción de Apolo',
       androidNotificationIcon: 'drawable/ic_stat_apolo',
       androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
@@ -83,6 +88,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final DownloadController _downloadController;
   late final PlaylistController _playlistController;
   late final ProfileController _profileController;
+  late final PlayHistoryController _historyController;
   late final Future<void> _initFuture;
 
   @override
@@ -119,11 +125,22 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _playerController,
       _playlistController,
     );
+    _historyController = PlayHistoryController(
+      _playerController,
+      _profileController,
+    );
     _telemetryDao = TelemetryDao(
       _playerController,
       _profileController,
       _downloadController,
     );
+
+    ErrorReportDao.userName = () => _profileController.activeProfile.name;
+    _lyricsController.userName = () => _profileController.activeProfile.name;
+    ErrorReportDao.currentSong = () {
+      final t = _playerController.currentTrack;
+      return t == null ? null : '${t.title} - ${t.artistLine} (${t.id})';
+    };
 
     _initFuture = _initAppData();
   }
@@ -136,6 +153,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await StorageAccessDao.waitUntilResolved();
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
+    await _historyController.init();
     _telemetryDao.start();
     _homeController.refreshRecommendations(
       profileName: _profileController.activeProfile.name,
@@ -161,6 +179,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _downloadController.dispose();
     _playlistController.dispose();
     _profileController.dispose();
+    _historyController.dispose();
     // Do not dispose _audioProxyDao while background playback may still be streaming.
     if (!_audioHandler.player.playing) {
       _audioProxyDao.dispose();
@@ -184,6 +203,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
           lyricsController: _lyricsController,
           downloadController: _downloadController,
           profileController: _profileController,
+          historyController: _historyController,
           initFuture: _initFuture,
           onPromoPlay: _telemetryDao.trackPromoPlay,
         ),

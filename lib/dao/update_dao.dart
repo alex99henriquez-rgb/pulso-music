@@ -44,7 +44,7 @@ class AppUpdateInfo {
 /// Updates are signed with the same permanent key, so they never conflict.
 class UpdateDao {
   /// Fallback only; the real installed version comes from the platform.
-  static const String _fallbackVersion = '0.0.4';
+  static const String _fallbackVersion = '0.0.5';
   static const String latestEndpoint =
       'https://softwarescobedo.com.mx/api_validacion/apolo_latest.php';
   static const MethodChannel _channel = MethodChannel('apolo/updater');
@@ -56,6 +56,9 @@ class UpdateDao {
 
   static String get currentVersion => _currentVersion;
 
+  /// "Manufacturer Model" on Android (null elsewhere or before loading).
+  static String? deviceModel;
+
   static Future<void> loadInstalledVersion() async {
     if (_versionLoaded) return;
     try {
@@ -63,6 +66,7 @@ class UpdateDao {
       if (info != null) {
         _currentVersion = (info['versionName'] as String?) ?? _fallbackVersion;
         _currentVersionCode = (info['versionCode'] as num?)?.toInt() ?? 0;
+        deviceModel = (info['model'] as String?)?.trim();
       }
     } catch (_) {}
     _versionLoaded = true;

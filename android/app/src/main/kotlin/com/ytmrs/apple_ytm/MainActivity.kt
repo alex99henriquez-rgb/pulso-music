@@ -21,6 +21,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        NativeCrashRecorder.install(this)
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
@@ -68,7 +69,8 @@ class MainActivity : AudioServiceActivity() {
                         mapOf(
                             "versionName" to info.versionName,
                             "versionCode" to code,
-                            "sdkInt" to Build.VERSION.SDK_INT
+                            "sdkInt" to Build.VERSION.SDK_INT,
+                            "model" to "${Build.MANUFACTURER} ${Build.MODEL}"
                         )
                     )
                 }

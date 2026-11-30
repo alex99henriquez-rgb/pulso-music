@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
@@ -10,7 +11,14 @@ import '../dto/track_dto.dart';
 /// and renders the native Apple Music-style media controls on the lock screen
 /// and notification shade (artwork, scrubber, previous / play-pause / next).
 class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
-  final AudioPlayer player = AudioPlayer();
+  /// System equalizer attached to the player (Android only).
+  final AndroidEqualizer equalizer = AndroidEqualizer();
+
+  late final AudioPlayer player = AudioPlayer(
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: Platform.isAndroid ? [equalizer] : const [],
+    ),
+  );
 
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;

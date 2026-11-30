@@ -50,6 +50,48 @@ class PlaylistDao {
     return pl;
   }
 
+  /// Creates or updates the local copy of a downloaded YouTube Music
+  /// playlist (matched by [sourceId]) with its name, cover and song order.
+  Future<LocalPlaylistDto> saveDownloadedCollection({
+    required String sourceId,
+    required String name,
+    required List<ThumbDto> thumbs,
+    required List<TrackDto> tracks,
+  }) async {
+    await init();
+    final idx = _playlists.indexWhere((p) => p.sourceId == sourceId);
+    final LocalPlaylistDto pl;
+    if (idx >= 0) {
+      pl = _playlists[idx].copyWith(
+        name: name.trim().isEmpty ? null : name.trim(),
+        tracks: tracks,
+        thumbs: thumbs.isEmpty ? null : thumbs,
+      );
+      _playlists.removeAt(idx);
+    } else {
+      final now = DateTime.now();
+      pl = LocalPlaylistDto(
+        id: 'pl_dl_${now.millisecondsSinceEpoch}',
+        name: name.trim().isEmpty ? 'Playlist' : name.trim(),
+        tracks: tracks,
+        createdAt: now,
+        updatedAt: now,
+        sourceId: sourceId,
+        thumbs: thumbs,
+      );
+    }
+    _playlists.insert(0, pl);
+    await _save();
+    return pl;
+  }
+
+  LocalPlaylistDto? bySource(String sourceId) {
+    for (final p in _playlists) {
+      if (p.sourceId == sourceId) return p;
+    }
+    return null;
+  }
+
   /// Fixed id of the per-profile "Favoritos" playlist (star button in Now Playing).
   static const String favoritesId = 'pl_favorites';
   static const String favoritesName = 'Favoritos';

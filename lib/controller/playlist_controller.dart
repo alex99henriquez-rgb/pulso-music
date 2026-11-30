@@ -37,6 +37,25 @@ class PlaylistController extends ChangeNotifier {
 
   bool isFavorite(String trackId) => _dao.isFavorite(trackId);
 
+  LocalPlaylistDto? bySource(String sourceId) => _dao.bySource(sourceId);
+
+  /// Saves a downloaded YouTube Music playlist as a local playlist.
+  Future<LocalPlaylistDto> saveDownloadedCollection({
+    required String sourceId,
+    required String name,
+    required List<ThumbDto> thumbs,
+    required List<TrackDto> tracks,
+  }) async {
+    final pl = await _dao.saveDownloadedCollection(
+      sourceId: sourceId,
+      name: name,
+      thumbs: thumbs,
+      tracks: tracks,
+    );
+    notifyListeners();
+    return pl;
+  }
+
   /// Toggles [track] in the "Favoritos" playlist. Returns the new favorite state.
   Future<bool> toggleFavorite(TrackDto track) async {
     final fav = await _dao.toggleFavorite(track);
