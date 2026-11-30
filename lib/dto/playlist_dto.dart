@@ -25,7 +25,12 @@ class LocalPlaylistDto {
     this.thumbs = const [],
   });
 
-  bool get isDownloadedCollection => sourceId != null;
+  /// `sourceId` prefix of playlists imported from Spotify.
+  static const String spotifySourcePrefix = 'spotify:playlist:';
+
+  bool get isSpotifyImport => sourceId?.startsWith(spotifySourcePrefix) ?? false;
+
+  bool get isDownloadedCollection => sourceId != null && !isSpotifyImport;
 
   /// Cover to show: the playlist's own, else its first song's.
   List<ThumbDto> get coverThumbs =>

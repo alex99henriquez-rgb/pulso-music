@@ -16,6 +16,9 @@ class ResolvedAudioDto {
   final bool isOpus;
   final int? itag;
 
+  /// InnerTube client that resolved this stream (VISIONOS, IOS, ANDROID_VR).
+  final String? client;
+
   const ResolvedAudioDto({
     required this.sourceType,
     required this.urlOrPath,
@@ -25,6 +28,7 @@ class ResolvedAudioDto {
     this.loudnessDb,
     this.isOpus = false,
     this.itag,
+    this.client,
   });
 
   bool get isLocal => sourceType == AudioSourceType.localFile;
@@ -36,6 +40,10 @@ class StreamRefusedException implements Exception {
   final String reason;
 
   const StreamRefusedException(this.status, this.reason);
+
+  /// YouTube's "Sign in to confirm you're not a bot" check. Usually tied to
+  /// the client + visitorData pair, so another client often still works.
+  bool get isBotCheck => status == 'LOGIN_REQUIRED';
 
   @override
   String toString() => '$status: $reason';

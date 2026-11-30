@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -29,6 +30,10 @@ class LyricsController extends ChangeNotifier {
   /// source had lyrics).
   CommunityLyricsDto? _community;
   bool _voting = false;
+
+  /// The user's own submission for the current song, when the lyrics on
+  /// screen are their custom ones (so they can see it was sent and its status).
+  CommunityLyricsDto? _mySubmission;
 
   String? _currentVideoId;
   LyricsSetDto _lyricsSet = const LyricsSetDto();
@@ -96,10 +101,19 @@ class LyricsController extends ChangeNotifier {
   bool get canShareActiveLyrics {
     final l = activeLyrics;
     if (l == null || l.provider != LyricsProvider.custom) return false;
-    return _lyricsSet.sources.every(
-      (s) => s.provider == LyricsProvider.custom || s.provider == LyricsProvider.community,
-    );
+    // Already sent: show its status instead (re-sending is allowed if rejected).
+    final mine = _mySubmission;
+    if (mine != null && mine.status != 'rechazada') return false;
+    return _onlyOwnLyrics;
   }
+
+  bool get _onlyOwnLyrics => _lyricsSet.sources.every(
+        (s) => s.provider == LyricsProvider.custom || s.provider == LyricsProvider.community,
+      );
+
+  /// The user's submission for this song while their custom lyrics are shown.
+  CommunityLyricsDto? get mySubmission =>
+      activeLyrics?.provider == LyricsProvider.custom ? _mySubmission : null;
   bool get loading => _loading;
   bool get translating => _translating;
   bool get showTranslation => _showTranslation;
@@ -145,6 +159,7 @@ class LyricsController extends ChangeNotifier {
     _extras = null;
     _showTranslation = false;
     _community = null;
+    _mySubmission = null;
     notifyListeners();
 
     try {
@@ -155,6 +170,7 @@ class LyricsController extends ChangeNotifier {
         _selectedProvider = offline.sources.first.provider;
         _loading = false;
         notifyListeners();
+        if (_onlyOwnLyrics) unawaited(_loadMySubmission(track));
         return;
       }
 
@@ -205,6 +221,17 @@ class LyricsController extends ChangeNotifier {
     }
   }
 
+  /// Looks up whether the user already sent lyrics for [track] (the server
+  /// returns the user's own pending/rejected entry in `buscar`).
+  Future<void> _loadMySubmission(TrackDto track) async {
+    try {
+      final found = await _communityDao.find(track);
+      if (_currentVideoId != track.id) return;
+      _mySubmission = (found != null && found.isMine) ? found : null;
+      notifyListeners();
+    } catch (_) {}
+  }
+
   /// Votes for the community lyrics on screen. Tapping the same vote again
   /// removes it. Updates the counters right away and reverts on failure.
   Future<String?> voteCommunity(int vote) async {
@@ -233,14 +260,20 @@ class LyricsController extends ChangeNotifier {
 
   /// Uploads [lyrics] for [track] to the community (pending review).
   /// Returns the server's message; throws [CommunityLyricsException] on error.
-  Future<String> shareWithCommunity(TrackDto track, LyricsDto lyrics) {
+  Future<String> shareWithCommunity(TrackDto track, LyricsDto lyrics) async {
     final lrc = LyricsDao.toLrc(lyrics);
+    if (lrc.trim().isEmpty) {
+      throw const CommunityLyricsException('La letra está vacía.');
+    }
     final name = userName?.call().trim() ?? '';
-    return _communityDao.upload(
+    final msg = await _communityDao.upload(
       track,
       lrc,
       userName: name.isEmpty ? 'Usuario de Apolo' : name,
     );
+    // Show "Pendiente de revisión" right away so the user knows it was sent.
+    if (_currentVideoId == track.id) await _loadMySubmission(track);
+    return msg;
   }
 
   void selectProvider(LyricsProvider provider) {

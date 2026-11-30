@@ -23,6 +23,32 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
 
+  /// True while the app swaps one song for the next. The player is briefly
+  /// paused/idle then, but we keep telling Android we're playing: with
+  /// `androidStopForegroundOnPause` a reported pause drops the foreground
+  /// service, and with the screen locked Android won't let the app start it
+  /// again (nor reach the network reliably), so the next song never started
+  /// until the user pressed play.
+  bool _transitioning = false;
+
+  /// Bumps on every pause request (notification, headphones, app button),
+  /// so a song still loading knows not to start on its own.
+  int pauseCount = 0;
+
+  /// Keeps the media session "playing" while the next song loads.
+  void beginTransition() {
+    if (_transitioning) return;
+    _transitioning = true;
+    _broadcastState(player.playbackEvent);
+  }
+
+  /// Ends [beginTransition]; the real player state is reported again.
+  void endTransition() {
+    if (!_transitioning) return;
+    _transitioning = false;
+    _broadcastState(player.playbackEvent);
+  }
+
   ApoloAudioHandler() {
     player.playbackEventStream.listen(_broadcastState);
     player.playerStateStream.listen((_) => _broadcastState(player.playbackEvent));
@@ -60,14 +86,17 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   void _broadcastState(PlaybackEvent event) {
     try {
-      final playing = player.playing;
-      final procState = const {
+      final playing = player.playing || _transitioning;
+      var procState = const {
         ProcessingState.idle: AudioProcessingState.idle,
         ProcessingState.loading: AudioProcessingState.loading,
         ProcessingState.buffering: AudioProcessingState.buffering,
         ProcessingState.ready: AudioProcessingState.ready,
         ProcessingState.completed: AudioProcessingState.completed,
       }[player.processingState] ?? AudioProcessingState.idle;
+      if (_transitioning && procState != AudioProcessingState.ready) {
+        procState = AudioProcessingState.buffering;
+      }
 
       playbackState.add(
         playbackState.value.copyWith(
@@ -102,7 +131,11 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() {
+    pauseCount++;
+    _transitioning = false;
+    return player.pause();
+  }
 
   @override
   Future<void> seek(Duration position) => player.seek(position);
@@ -123,6 +156,7 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    _transitioning = false;
     await player.stop();
     await super.stop();
   }

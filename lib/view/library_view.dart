@@ -5,12 +5,14 @@ import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
+import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
 import 'about_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
 import 'settings_view.dart';
+import 'spotify_import_view.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/download_indicator.dart';
 import 'widgets/profile_switcher_sheet.dart';
@@ -23,12 +25,14 @@ class LibraryView extends StatefulWidget {
   final DownloadController downloads;
   final PlayerController player;
   final ProfileController profiles;
+  final YtmDao ytmDao;
 
   const LibraryView({
     super.key,
     required this.downloads,
     required this.player,
     required this.profiles,
+    required this.ytmDao,
   });
 
   @override
@@ -249,7 +253,7 @@ class _LibraryViewState extends State<LibraryView> {
                                 color: AppleMusicTheme.surface(context),
                                 borderRadius: BorderRadius.circular(14),
                                 onPressed: () =>
-                                    _showCreatePlaylistDialog(context, playlistCtrl),
+                                    _showNewPlaylistOptions(context, playlistCtrl),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -333,7 +337,9 @@ class _LibraryViewState extends State<LibraryView> {
                                         Text(
                                           pl.isDownloadedCollection
                                               ? '${pl.tracks.where((t) => downloads.isDownloaded(t.id)).length} de ${pl.tracks.length} descargadas'
-                                              : '${pl.tracks.length} canciones',
+                                              : pl.isSpotifyImport
+                                                  ? 'De Spotify · ${pl.tracks.length}'
+                                                  : '${pl.tracks.length} canciones',
                                           style: TextStyle(
                                             color: AppleMusicTheme.labelSecondary(context),
                                             fontSize: 11.5,
@@ -692,6 +698,53 @@ class _LibraryViewState extends State<LibraryView> {
             ],
           );
         },
+      ),
+    );
+  }
+
+  void _showNewPlaylistOptions(
+    BuildContext context,
+    PlaylistController playlistCtrl,
+  ) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _showCreatePlaylistDialog(context, playlistCtrl);
+            },
+            child: const Text('Nueva playlist'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) => SpotifyImportView(
+                    ytmDao: widget.ytmDao,
+                    playlists: playlistCtrl,
+                    player: widget.player,
+                    downloads: widget.downloads,
+                  ),
+                ),
+              );
+            },
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('Importar playlist de Spotify'),
+                SizedBox(width: 8),
+                BetaBadge(),
+              ],
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
       ),
     );
   }

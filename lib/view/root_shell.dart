@@ -226,6 +226,7 @@ class _RootShellState extends State<RootShell> {
                     downloads: widget.downloadController,
                     player: widget.playerController,
                     profiles: widget.profileController,
+                    ytmDao: widget.ytmDao,
                   ),
                 _ => SearchView(
                     controller: widget.searchController,

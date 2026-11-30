@@ -40,6 +40,8 @@ class ArtworkImage extends StatelessWidget {
       );
     } else {
       final url = ArtDao.bestCoverUrl(thumbs, px: cdnPx);
+      final decodePx = (size * MediaQuery.devicePixelRatioOf(context)).round();
+      final wide = thumbs.isNotEmpty && thumbs.last.aspectRatio > 1.05;
       if (url == null || url.isEmpty) {
         child = _placeholder();
       } else {
@@ -48,6 +50,10 @@ class ArtworkImage extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.cover,
+          // Decode at on-screen size instead of the full CDN image (saves RAM).
+          // Constrain the short side so BoxFit.cover never upscales.
+          memCacheWidth: wide ? null : decodePx,
+          memCacheHeight: wide ? decodePx : null,
           placeholder: (_, _) => _placeholder(),
           errorWidget: (_, _, _) => _placeholder(),
         );

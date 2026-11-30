@@ -319,3 +319,37 @@ class CommunityLyricsDto {
     );
   }
 }
+
+/// A status change of one of the user's community lyrics, to notify them.
+class CommunityLyricsNoticeDto {
+  final int id;
+  final String videoId;
+  final String title;
+  final String? artist;
+  final int? durationSeconds;
+
+  /// aprobada | rechazada | en_revision
+  final String status;
+  final String? rejectReason;
+
+  const CommunityLyricsNoticeDto({
+    required this.id,
+    required this.videoId,
+    required this.title,
+    this.artist,
+    this.durationSeconds,
+    required this.status,
+    this.rejectReason,
+  });
+
+  factory CommunityLyricsNoticeDto.fromJson(Map<String, dynamic> json) =>
+      CommunityLyricsNoticeDto(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        videoId: (json['video_id'] as String?) ?? '',
+        title: (json['titulo'] as String?) ?? '',
+        artist: json['artista'] as String?,
+        durationSeconds: (json['duracion_s'] as num?)?.toInt(),
+        status: (json['estado'] as String?) ?? '',
+        rejectReason: json['motivo'] as String?,
+      );
+}

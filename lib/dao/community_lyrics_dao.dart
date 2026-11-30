@@ -27,10 +27,20 @@ class CommunityLyricsDao {
           },
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 10));
-    final data = jsonDecode(resp.body);
+        .timeout(const Duration(seconds: 20));
+    Object? data;
+    try {
+      data = jsonDecode(resp.body);
+    } catch (_) {
+      data = null;
+    }
     if (data is! Map<String, dynamic>) {
-      throw const FormatException('Respuesta inválida');
+      // Server answered with HTML/empty body (PHP error, proxy, 413...).
+      throw CommunityLyricsServerException(
+        'El servidor respondió HTTP ${resp.statusCode} sin datos válidos.',
+        statusCode: resp.statusCode,
+        body: resp.body.length > 300 ? resp.body.substring(0, 300) : resp.body,
+      );
     }
     if (resp.statusCode != 200 || data['status'] != 'ok') {
       throw CommunityLyricsException(
@@ -73,6 +83,31 @@ class CommunityLyricsDao {
         'Gracias. Tu letra quedó pendiente de revisión.';
   }
 
+  /// The user's lyrics whose status changed (approved / rejected /
+  /// withdrawn) and that they haven't been told about yet.
+  Future<List<CommunityLyricsNoticeDto>> notices() async {
+    final data = await _post({
+      'accion': 'novedades',
+      'client_id': await TelemetryDao.loadOrCreateClientId(),
+    });
+    return (data['letras'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((m) => CommunityLyricsNoticeDto.fromJson(m.cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Confirms these notices were shown so the server doesn't send them again.
+  Future<void> markNoticesSeen(List<CommunityLyricsNoticeDto> seen) async {
+    if (seen.isEmpty) return;
+    await _post({
+      'accion': 'novedades_vistas',
+      'client_id': await TelemetryDao.loadOrCreateClientId(),
+      'letras': [
+        for (final n in seen) {'id': n.id, 'estado': n.status},
+      ],
+    });
+  }
+
   /// Sends a vote (1, -1, or 0 to remove). Returns (up, down, myVote).
   Future<(int, int, int)> vote(int lyricsId, int vote) async {
     final data = await _post({
@@ -94,4 +129,18 @@ class CommunityLyricsException implements Exception {
   const CommunityLyricsException(this.message);
   @override
   String toString() => message;
+}
+
+/// The server's answer wasn't the expected JSON: a bug on the server side,
+/// worth reporting (unlike a validation message from the API).
+class CommunityLyricsServerException extends CommunityLyricsException {
+  final int statusCode;
+  final String body;
+  const CommunityLyricsServerException(
+    super.message, {
+    required this.statusCode,
+    required this.body,
+  });
+  @override
+  String toString() => 'CommunityLyricsServerException($statusCode): $message $body';
 }

@@ -1,3 +1,35 @@
+APOLO MUSIC - VERSION 0.0.6
+Correcciones y mejoras
+===============================
+
+REPRODUCCION
+------------
+- Corregido: con el celular bloqueado, al terminar una canción ya no empezaba
+  la siguiente hasta que tocabas play. Ahora la playlist sigue sola.
+- Si una canción no se puede reproducir mientras la playlist avanza sola, Apolo
+  pasa a la siguiente en lugar de detenerse.
+- Menos errores de "confirma que no eres un bot": si YouTube rechaza una
+  canción, Apolo la intenta por otra vía automáticamente.
+- Si una canción descargada está dañada, se reproduce en línea.
+- Si una canción falla al cargar, Apolo reintenta con otra fuente de audio
+  antes de mostrar el error.
+
+LETRAS DE LA COMUNIDAD
+----------------------
+- Te llega una notificación cuando tu letra se aprueba, se rechaza (con el
+  motivo) o se retira para revisión. Al tocarla se reproduce esa canción.
+- Después de compartir una letra ves su estado ("Pendiente de revisión") en
+  lugar de la invitación a compartirla otra vez.
+- Mensajes de error más claros al compartir una letra.
+
+IMPORTAR DE SPOTIFY (BETA)
+--------------------------
+- En Biblioteca: pega el enlace de una playlist pública de Spotify y Apolo
+  busca cada canción y la guarda como playlist en tu Biblioteca.
+- Puedes revisar las canciones dudosas, cambiarlas o quitarlas antes de
+  guardar. Si importas la misma playlist otra vez, se actualiza.
+
+
 APOLO MUSIC - VERSION 0.0.5
 Lista de mejoras y correcciones
 ===============================

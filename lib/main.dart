@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import 'app/apple_music_theme.dart';
+import 'controller/community_notice_controller.dart';
 import 'controller/download_controller.dart';
 import 'controller/home_controller.dart';
 import 'controller/lyrics_controller.dart';
@@ -89,6 +92,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final PlaylistController _playlistController;
   late final ProfileController _profileController;
   late final PlayHistoryController _historyController;
+  late final CommunityNoticeController _noticeController;
   late final Future<void> _initFuture;
 
   @override
@@ -135,6 +139,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _downloadController,
     );
 
+    _noticeController = CommunityNoticeController(_playerController);
+
     ErrorReportDao.userName = () => _profileController.activeProfile.name;
     _lyricsController.userName = () => _profileController.activeProfile.name;
     ErrorReportDao.currentSong = () {
@@ -155,6 +161,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await _profileController.init();
     await _historyController.init();
     _telemetryDao.start();
+    unawaited(_noticeController.start());
     _homeController.refreshRecommendations(
       profileName: _profileController.activeProfile.name,
       profileDownloads: _downloadController.downloads,
@@ -166,12 +173,14 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _telemetryDao.setAppForeground(state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) _noticeController.onAppResumed();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _telemetryDao.dispose();
+    _noticeController.dispose();
     _homeController.dispose();
     _searchController.dispose();
     _playerController.dispose();

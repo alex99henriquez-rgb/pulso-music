@@ -1,0 +1,230 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../dao/spotify_import_dao.dart';
+import '../dto/playlist_dto.dart';
+import '../dto/spotify_import_dto.dart';
+import '../dto/track_dto.dart';
+import 'playlist_controller.dart';
+
+enum SpotifyImportPhase { idle, loading, matching, ready, saving, error }
+
+/// Drives "Importar playlist de Spotify (Beta)".
+///
+/// Gentle on weak devices: at most [_parallel] searches in flight, a short
+/// pause between searches, and UI updates coalesced to ~5 per second instead
+/// of one rebuild per song.
+class SpotifyImportController extends ChangeNotifier {
+  static const int _parallel = 2;
+  static const Duration _pause = Duration(milliseconds: 150);
+  static const Duration _notifyEvery = Duration(milliseconds: 200);
+
+  final SpotifyImportDao _dao;
+
+  SpotifyImportController(this._dao);
+
+  SpotifyImportPhase phase = SpotifyImportPhase.idle;
+  String? error;
+  SpotifyPlaylistDto? playlist;
+  List<ImportItemDto> items = const [];
+
+  int _generation = 0;
+  Timer? _notifyTimer;
+  bool _disposed = false;
+
+  int get total => items.length;
+  int get processed =>
+      items.where((i) => i.status != ImportMatchStatus.pending).length;
+  int get matchedCount =>
+      items.where((i) => i.status == ImportMatchStatus.matched).length;
+  int get reviewCount =>
+      items.where((i) => i.status == ImportMatchStatus.review).length;
+  int get notFoundCount =>
+      items.where((i) => i.status == ImportMatchStatus.notFound).length;
+  int get selectedCount => items.where((i) => i.chosen != null).length;
+  double get progress => total == 0 ? 0 : processed / total;
+  bool get isBusy =>
+      phase == SpotifyImportPhase.loading ||
+      phase == SpotifyImportPhase.matching ||
+      phase == SpotifyImportPhase.saving;
+
+  Future<void> start(String input) async {
+    final id = SpotifyImportDao.parsePlaylistId(input);
+    if (id == null) {
+      _fail('Ese no parece un link de playlist de Spotify.');
+      return;
+    }
+    final gen = ++_generation;
+    phase = SpotifyImportPhase.loading;
+    error = null;
+    playlist = null;
+    items = const [];
+    _notifyNow();
+
+    try {
+      final pl = await _dao.fetchPlaylist(id);
+      if (gen != _generation) return;
+      playlist = pl;
+      items = [for (final t in pl.tracks) ImportItemDto(spotify: t)];
+      phase = SpotifyImportPhase.matching;
+      _notifyNow();
+      await _matchAll(gen);
+    } on SpotifyImportException catch (e) {
+      if (gen == _generation) _fail(e.message);
+    } catch (_) {
+      if (gen == _generation) {
+        _fail('No hay conexión o Spotify no respondió. Intenta de nuevo.');
+      }
+    }
+  }
+
+  Future<void> _matchAll(int gen) async {
+    var next = 0;
+
+    Future<void> worker() async {
+      while (gen == _generation) {
+        final i = next++;
+        if (i >= items.length) return;
+        final sp = items[i].spotify;
+
+        final cached = await _dao.cachedMatch(sp.id);
+        if (gen != _generation) return;
+        if (cached != null) {
+          _set(i, items[i].copyWith(
+            status: ImportMatchStatus.matched,
+            candidates: [cached],
+            chosen: cached,
+            score: 1,
+            fromCache: true,
+          ));
+          continue; // no network, no pause
+        }
+
+        ImportItemDto result;
+        try {
+          result = await _dao.match(sp);
+        } catch (_) {
+          result = items[i].copyWith(status: ImportMatchStatus.notFound);
+        }
+        if (gen != _generation) return;
+        _set(i, result);
+        if (result.status == ImportMatchStatus.matched) {
+          await _dao.remember(sp.id, result.chosen);
+        }
+        await Future<void>.delayed(_pause);
+      }
+    }
+
+    await Future.wait([for (var w = 0; w < _parallel; w++) worker()]);
+    if (gen != _generation) return;
+    await _dao.flushCache();
+    phase = SpotifyImportPhase.ready;
+    _notifyNow();
+  }
+
+  /// User picked [track] for row [index] (null = leave the song out).
+  void choose(int index, TrackDto? track) {
+    if (index < 0 || index >= items.length) return;
+    final item = items[index];
+    _set(
+      index,
+      track == null
+          ? item.copyWith(clearChosen: true, status: ImportMatchStatus.notFound)
+          : item.copyWith(chosen: track, status: ImportMatchStatus.matched, score: 1),
+    );
+    unawaited(_dao.remember(item.spotify.id, track));
+    _notifyNow();
+  }
+
+  /// Saves the chosen songs as a library playlist. Importing the same Spotify
+  /// playlist again updates that playlist instead of making a copy.
+  Future<LocalPlaylistDto?> save(PlaylistController playlists) async {
+    final pl = playlist;
+    if (pl == null || phase != SpotifyImportPhase.ready) return null;
+    final tracks = <TrackDto>[];
+    final seen = <String>{};
+    for (final i in items) {
+      final t = i.chosen;
+      if (t != null && seen.add(t.id)) tracks.add(t);
+    }
+    if (tracks.isEmpty) return null;
+
+    phase = SpotifyImportPhase.saving;
+    _notifyNow();
+    try {
+      final saved = await playlists.saveDownloadedCollection(
+        sourceId: '${LocalPlaylistDto.spotifySourcePrefix}${pl.id}',
+        name: pl.name,
+        thumbs: [
+          if (pl.coverUrl != null) ThumbDto(url: pl.coverUrl!, width: 300, height: 300),
+        ],
+        tracks: tracks,
+      );
+      await _dao.flushCache();
+      phase = SpotifyImportPhase.ready;
+      _notifyNow();
+      return saved;
+    } catch (_) {
+      phase = SpotifyImportPhase.ready;
+      error = 'No se pudo guardar la playlist.';
+      _notifyNow();
+      return null;
+    }
+  }
+
+  void cancel() {
+    _generation++;
+    if (phase == SpotifyImportPhase.matching) {
+      unawaited(_dao.flushCache());
+      phase = SpotifyImportPhase.ready; // keep what was found so far
+    } else if (phase == SpotifyImportPhase.loading) {
+      phase = SpotifyImportPhase.idle;
+    }
+    _notifyNow();
+  }
+
+  void reset() {
+    _generation++;
+    phase = SpotifyImportPhase.idle;
+    error = null;
+    playlist = null;
+    items = const [];
+    _notifyNow();
+  }
+
+  void _set(int index, ImportItemDto item) {
+    items[index] = item; // in place: no list copy per song
+    _scheduleNotify();
+  }
+
+  void _fail(String message) {
+    phase = SpotifyImportPhase.error;
+    error = message;
+    _notifyNow();
+  }
+
+  void _scheduleNotify() {
+    if (_notifyTimer != null || _disposed) return;
+    _notifyTimer = Timer(_notifyEvery, () {
+      _notifyTimer = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  void _notifyNow() {
+    _notifyTimer?.cancel();
+    _notifyTimer = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    _notifyTimer?.cancel();
+    unawaited(_dao.flushCache());
+    _dao.dispose();
+    super.dispose();
+  }
+}

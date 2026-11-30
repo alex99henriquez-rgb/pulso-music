@@ -18,6 +18,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : AudioServiceActivity() {
     private var volumeReceiver: BroadcastReceiver? = null
     private var pendingStorageResult: MethodChannel.Result? = null
+    private var pendingNotifPermResult: MethodChannel.Result? = null
+    private var notificationsChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -114,6 +116,37 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        // Community-lyrics notifications (approved / rejected / withdrawn).
+        notificationsChannel = MethodChannel(messenger, NOTIFICATIONS_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> result.success(CommunityNotifier.hasPermission(this@MainActivity))
+                    "requestPermission" -> {
+                        if (CommunityNotifier.requestPermission(this@MainActivity)) {
+                            pendingNotifPermResult?.success(false)
+                            pendingNotifPermResult = result
+                        } else {
+                            result.success(CommunityNotifier.hasPermission(this@MainActivity))
+                        }
+                    }
+                    "show" -> result.success(
+                        CommunityNotifier.show(
+                            applicationContext,
+                            call.argument<Int>("id") ?: 0,
+                            call.argument<String>("title") ?: "Apolo",
+                            call.argument<String>("body") ?: "",
+                            call.argument<String>("videoId"),
+                            call.argument<String>("songTitle"),
+                            call.argument<String>("artist"),
+                            call.argument<Int>("durationSeconds")
+                        )
+                    )
+                    "takeLaunchPayload" -> result.success(CommunityNotifier.takePayload(intent))
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
         // Pushes hardware-button / system volume changes back to Flutter.
         EventChannel(messenger, VOLUME_EVENTS_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -204,6 +237,19 @@ class MainActivity : AudioServiceActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == STORAGE_REQUEST_CODE) completeStorageRequest()
+        if (requestCode == CommunityNotifier.PERMISSION_REQUEST_CODE) {
+            pendingNotifPermResult?.success(CommunityNotifier.hasPermission(this))
+            pendingNotifPermResult = null
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Notification tapped while Apolo was already open.
+        CommunityNotifier.takePayload(intent)?.let {
+            notificationsChannel?.invokeMethod("onTap", it)
+        }
     }
 
     override fun onPause() {
@@ -245,6 +291,7 @@ class MainActivity : AudioServiceActivity() {
         private const val STORAGE_CHANNEL = "apolo/storage"
         private const val UPDATER_CHANNEL = "apolo/updater"
         private const val WIDGET_CHANNEL = "apolo/widget"
+        private const val NOTIFICATIONS_CHANNEL = "apolo/notifications"
         private const val STORAGE_REQUEST_CODE = 4711
         private const val VOLUME_EVENTS_CHANNEL = "apolo/volume_events"
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"

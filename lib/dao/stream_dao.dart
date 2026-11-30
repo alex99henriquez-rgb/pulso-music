@@ -19,33 +19,73 @@ class StreamDao {
   StreamDao(this._api, {http.Client? client})
       : _http = client ?? _api.httpClient;
 
+  /// InnerTube clients tried in order. VISIONOS is the main one (also gives
+  /// HLS); IOS and ANDROID_VR return plain URLs too and are used when YouTube
+  /// answers VISIONOS with "Sign in to confirm you're not a bot".
+  static const List<_YtClient> _clients = [
+    _YtClient(
+      name: 'VISIONOS',
+      id: '101',
+      version: '1.02',
+      userAgent: visionOsUa,
+      extra: {
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
+        'osName': 'visionOS',
+        'osVersion': '26.5.23O471',
+      },
+    ),
+    _YtClient(
+      name: 'IOS',
+      id: '5',
+      version: '20.10.4',
+      userAgent:
+          'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+      extra: {
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+      },
+    ),
+    _YtClient(
+      name: 'ANDROID_VR',
+      id: '28',
+      version: '1.62.27',
+      userAgent:
+          'com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      extra: {
+        'deviceMake': 'Oculus',
+        'deviceModel': 'Quest 3',
+        'androidSdkVersion': 32,
+        'osName': 'Android',
+        'osVersion': '12L',
+      },
+    ),
+  ];
+
   /// Resolves the highest-quality audio stream for [videoId].
   /// Prefers 256k AAC (141) -> 160k Opus (251) -> 128k AAC (140) when streaming,
   /// and 256k AAC (141) -> 128k AAC (140) -> 160k Opus (251) for `.m4a` downloads.
   /// Avoids low-bitrate 48k HE-AAC (139) unless no higher-quality stream exists.
+  ///
+  /// [skipClients] lets a caller retry with a different client than the one
+  /// whose stream just failed to play.
   Future<ResolvedAudioDto> resolveAudio(
     String videoId, {
     bool preferOpus = false,
     bool preferHls = false,
+    Set<String> skipClients = const {},
   }) async {
-    Map<String, dynamic> resp;
-    try {
-      final vd = await _api.getVisitorData();
-      resp = await _player(videoId, vd);
-    } on StreamRefusedException {
-      rethrow;
-    } catch (_) {
-      // Retry once with a fresh visitorData (as ytm-rs does).
-      final vd = await _api.getVisitorData(fresh: true);
-      resp = await _player(videoId, vd);
-    }
+    final (resp, client) = await _playerWithFallback(videoId, skipClients);
 
     if (preferHls) {
-      final hls = await _extractHlsAudio(resp);
+      final hls = await _extractHlsAudio(resp, client);
       if (hls != null) return hls;
     }
 
-    final progressive = _extractProgressiveAudio(resp, preferOpus: preferOpus);
+    final progressive =
+        _extractProgressiveAudio(resp, client, preferOpus: preferOpus);
     if (progressive != null) {
       // Quick probe of first 16 KiB to ensure googlevideo doesn't return 403 on this network
       if (await probeProgressive(progressive)) {
@@ -53,7 +93,7 @@ class StreamDao {
       }
     }
 
-    final hlsFallback = await _extractHlsAudio(resp);
+    final hlsFallback = await _extractHlsAudio(resp, client);
     if (hlsFallback != null) return hlsFallback;
 
     if (progressive != null) return progressive;
@@ -63,13 +103,62 @@ class StreamDao {
   /// Resolves specifically the HLS audio rendition (itag 234, AAC-LC) when a network
   /// throttles or cuts progressive googlevideo URLs at 1 MiB.
   Future<ResolvedAudioDto> resolveHlsAudio(String videoId) async {
-    final vd = await _api.getVisitorData();
-    final resp = await _player(videoId, vd);
-    final hls = await _extractHlsAudio(resp);
+    // Only VISIONOS and IOS return an HLS manifest.
+    final (resp, client) =
+        await _playerWithFallback(videoId, const {'ANDROID_VR'});
+    final hls = await _extractHlsAudio(resp, client);
     if (hls == null) {
       throw Exception('No hay manifiesto HLS disponible para $videoId');
     }
     return hls;
+  }
+
+  /// Calls `/player` with each client in turn until one returns a playable
+  /// response. A refusal (bot check, region block...) moves to the next
+  /// client; a transport error is retried once with fresh visitorData.
+  Future<(Map<String, dynamic>, _YtClient)> _playerWithFallback(
+    String videoId,
+    Set<String> skipClients,
+  ) async {
+    final clients =
+        _clients.where((c) => !skipClients.contains(c.name)).toList();
+    if (clients.isEmpty) clients.add(_clients.first);
+
+    Object? firstError;
+    StackTrace? firstStack;
+    var freshTried = false;
+    for (final client in clients) {
+      try {
+        final vd = await _api.getVisitorData();
+        return (await _player(videoId, vd, client), client);
+      } on StreamRefusedException catch (e, st) {
+        firstError ??= e;
+        firstStack ??= st;
+      } catch (e, st) {
+        firstError ??= e;
+        firstStack ??= st;
+        if (!freshTried) {
+          // Retry once with a fresh visitorData (as ytm-rs does).
+          freshTried = true;
+          try {
+            final vd = await _api.getVisitorData(fresh: true);
+            return (await _player(videoId, vd, client), client);
+          } catch (_) {}
+        }
+      }
+    }
+
+    // Every client refused with the bot check: a new visitorData sometimes
+    // clears it.
+    if (!freshTried &&
+        firstError is StreamRefusedException &&
+        firstError.isBotCheck) {
+      try {
+        final vd = await _api.getVisitorData(fresh: true);
+        return (await _player(videoId, vd, clients.first), clients.first);
+      } catch (_) {}
+    }
+    Error.throwWithStackTrace(firstError!, firstStack!);
   }
 
   /// Verifies that a progressive googlevideo URL accepts `&range=0-16383`.
@@ -134,17 +223,15 @@ class StreamDao {
   Future<Map<String, dynamic>> _player(
     String videoId,
     String visitorData,
+    _YtClient client,
   ) async {
     final body = {
       'context': {
         'client': {
-          'clientName': 'VISIONOS',
-          'clientVersion': '1.02',
-          'deviceMake': 'Apple',
-          'deviceModel': 'RealityDevice17,1',
-          'userAgent': visionOsUa,
-          'osName': 'visionOS',
-          'osVersion': '26.5.23O471',
+          'clientName': client.name,
+          'clientVersion': client.version,
+          ...client.extra,
+          'userAgent': client.userAgent,
           'hl': 'en',
           'gl': 'US',
           'visitorData': visitorData,
@@ -159,9 +246,9 @@ class StreamDao {
         .post(
           Uri.parse('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
           headers: {
-            'User-Agent': visionOsUa,
-            'X-YouTube-Client-Name': '101',
-            'X-YouTube-Client-Version': '1.02',
+            'User-Agent': client.userAgent,
+            'X-YouTube-Client-Name': client.id,
+            'X-YouTube-Client-Version': client.version,
             'X-Goog-Visitor-Id': visitorData,
             'Origin': 'https://www.youtube.com',
             'Content-Type': 'application/json',
@@ -185,7 +272,8 @@ class StreamDao {
   }
 
   ResolvedAudioDto? _extractProgressiveAudio(
-    Map<String, dynamic> resp, {
+    Map<String, dynamic> resp,
+    _YtClient client, {
     required bool preferOpus,
   }) {
     final streaming = resp['streamingData'] as Map<String, dynamic>?;
@@ -234,12 +322,13 @@ class StreamDao {
       return ResolvedAudioDto(
         sourceType: AudioSourceType.visionOsProgressive,
         urlOrPath: url,
-        headers: const {'User-Agent': visionOsUa},
+        headers: {'User-Agent': client.userAgent},
         sizeBytes: size,
         durationMs: durMs,
         loudnessDb: _extractLoudness(resp, f),
         isOpus: wanted == 251 || wanted == 250,
         itag: wanted,
+        client: client.name,
       );
     }
 
@@ -259,22 +348,26 @@ class StreamDao {
     return ResolvedAudioDto(
       sourceType: AudioSourceType.visionOsProgressive,
       urlOrPath: best['url'] as String,
-      headers: const {'User-Agent': visionOsUa},
+      headers: {'User-Agent': client.userAgent},
       sizeBytes: int.tryParse('${best['contentLength'] ?? ''}') ?? 0,
       durationMs: int.tryParse('${best['approxDurationMs'] ?? ''}') ?? 0,
       loudnessDb: _extractLoudness(resp, best),
       isOpus: mime.contains('opus') || mime.contains('webm'),
       itag: bestItag,
+      client: client.name,
     );
   }
 
-  Future<ResolvedAudioDto?> _extractHlsAudio(Map<String, dynamic> resp) async {
+  Future<ResolvedAudioDto?> _extractHlsAudio(
+    Map<String, dynamic> resp,
+    _YtClient client,
+  ) async {
     final streaming = resp['streamingData'] as Map<String, dynamic>?;
     final masterUrl = streaming?['hlsManifestUrl'] as String?;
     if (masterUrl == null || masterUrl.isEmpty) return null;
 
     final masterResp = await _http
-        .get(Uri.parse(masterUrl), headers: const {'User-Agent': visionOsUa})
+        .get(Uri.parse(masterUrl), headers: {'User-Agent': client.userAgent})
         .timeout(const Duration(seconds: 8));
     if (masterResp.statusCode < 200 || masterResp.statusCode >= 300) {
       return null;
@@ -293,11 +386,12 @@ class StreamDao {
     return ResolvedAudioDto(
       sourceType: AudioSourceType.visionOsHls,
       urlOrPath: mediaUrl,
-      headers: const {'User-Agent': visionOsUa},
+      headers: {'User-Agent': client.userAgent},
       durationMs: durMs,
       loudnessDb: _extractLoudness(resp, aac),
       isOpus: false,
       itag: 234,
+      client: client.name,
     );
   }
 
@@ -357,4 +451,20 @@ class StreamDao {
     if (nextHost == uri.host) return null;
     return uri.replace(host: nextHost).toString();
   }
+}
+
+class _YtClient {
+  final String name;
+  final String id;
+  final String version;
+  final String userAgent;
+  final Map<String, Object> extra;
+
+  const _YtClient({
+    required this.name,
+    required this.id,
+    required this.version,
+    required this.userAgent,
+    this.extra = const {},
+  });
 }

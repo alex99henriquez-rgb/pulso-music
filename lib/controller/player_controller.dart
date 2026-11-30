@@ -63,6 +63,12 @@ class PlayerController extends ChangeNotifier {
   Duration _lastKnownPosition = Duration.zero;
   Timer? _stallWatchdog;
 
+  /// True when the next load comes from a song ending on its own (not a tap).
+  bool _autoAdvance = false;
+
+  /// Songs skipped in a row because they failed to load during auto-advance.
+  int _autoSkipFailures = 0;
+
   /// Direction of the last track change: 1 = forward (next / finished),
   /// -1 = back (previous), 0 = a new selection. The UI uses it to slide the
   /// artwork the right way.
@@ -139,6 +145,10 @@ class PlayerController extends ChangeNotifier {
         if (state.processingState == ProcessingState.ready) {
           _statusHint = null;
           _autoRecoveryAttempts = 0;
+          if (state.playing && !_loadingTrack) {
+            _autoSkipFailures = 0;
+            _audioHandler.endTransition();
+          }
         }
       }
 
@@ -433,6 +443,7 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     if (_currentIndex + 1 < _queue.length || _repeat == PlaybackRepeatMode.all || _shuffle) {
+      _autoAdvance = true;
       await skipNext();
     }
   }
@@ -496,13 +507,26 @@ class PlayerController extends ChangeNotifier {
     return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
   }
 
+  /// Loads and plays the current song.
+  ///
+  /// [skipOffline] ignores a downloaded file (used when it failed to play),
+  /// [skipClients] avoids InnerTube clients whose stream already failed, and
+  /// [altRetried] marks the one retry with an alternate source.
   Future<void> _loadAndPlayCurrent({
     Duration? resumeAt,
     bool forceHls = false,
+    bool skipOffline = false,
+    Set<String> skipClients = const {},
+    bool altRetried = false,
+    int? pauseMark,
   }) async {
+    final pauses = pauseMark ?? _audioHandler.pauseCount;
     final track = currentTrack;
     if (track == null) return;
+    final automatic = _autoAdvance;
+    _autoAdvance = false;
     final gen = ++_playGeneration;
+    ResolvedAudioDto? attempted;
     _cancelStallWatchdog();
     _pickShuffleNext();
     var fadedIn = false;
@@ -522,6 +546,10 @@ class PlayerController extends ChangeNotifier {
     _duration = Duration(seconds: track.durationSeconds ?? 0);
     notifyListeners();
 
+    // Keep Android's media session (and its foreground service) "playing"
+    // while the song loads, so it survives a locked screen.
+    _audioHandler.beginTransition();
+
     // Update lock screen / notification MediaItem right away
     _publishMediaItem(track);
 
@@ -534,7 +562,9 @@ class PlayerController extends ChangeNotifier {
       // A short fade-out keeps track changes from cutting off abruptly.
       try {
         if (_player.playing) {
-          if (resumeAt == null) {
+          // A song that just finished has nothing left to fade.
+          if (resumeAt == null &&
+              _player.processingState != ProcessingState.completed) {
             await _rampVolume(0, const Duration(milliseconds: 180));
             if (gen != _playGeneration) return;
           }
@@ -545,9 +575,9 @@ class PlayerController extends ChangeNotifier {
 
       // 1. Offline downloaded file takes priority
       await _downloadDao.init();
-      final offline = _downloadDao.getEntry(track.id);
+      final offline = skipOffline ? null : _downloadDao.getEntry(track.id);
       if (offline != null) {
-        _currentStream = ResolvedAudioDto(
+        _currentStream = attempted = ResolvedAudioDto(
           sourceType: AudioSourceType.localFile,
           urlOrPath: offline.audioPath,
           durationMs: offline.durationMs,
@@ -562,7 +592,7 @@ class PlayerController extends ChangeNotifier {
         _statusHint = null;
         notifyListeners();
         fadedIn = true;
-        unawaited(_playWithFadeIn(gen));
+        unawaited(_playWithFadeIn(gen, pauses));
         return;
       }
 
@@ -572,9 +602,10 @@ class PlayerController extends ChangeNotifier {
         track.id,
         preferOpus: true,
         preferHls: forceHls,
+        skipClients: skipClients,
       );
       if (gen != _playGeneration) return;
-      _currentStream = resolved;
+      _currentStream = attempted = resolved;
 
       try {
         if (resolved.isHls) {
@@ -594,7 +625,7 @@ class PlayerController extends ChangeNotifier {
         if (!resolved.isHls) {
           final hls = await _streamDao.resolveHlsAudio(track.id);
           if (gen != _playGeneration) return;
-          _currentStream = hls;
+          _currentStream = attempted = hls;
           await _player.setAudioSource(
             AudioSource.uri(Uri.parse(hls.urlOrPath), headers: hls.headers),
           );
@@ -613,20 +644,59 @@ class PlayerController extends ChangeNotifier {
       _statusHint = null;
       notifyListeners();
       fadedIn = true;
-      unawaited(_playWithFadeIn(gen));
+      unawaited(_playWithFadeIn(gen, pauses));
     } on PlayerInterruptedException {
       // Normal when user or playlist rapidly switches tracks; ignore cleanly.
     } catch (e, st) {
       if (gen == _playGeneration) {
-        _statusHint = null;
-        _error = _friendlyError(e);
-        if (!_isNetworkError(e)) {
+        final network = _isNetworkError(e);
+
+        // One more try with a different source before giving up: a broken
+        // download falls back to streaming; a stream that ExoPlayer couldn't
+        // open/decode switches progressive <-> HLS and InnerTube client.
+        if (!network && !altRetried) {
+          final local = attempted?.isLocal == true;
+          final client = attempted?.client;
+          _autoAdvance = automatic;
+          unawaited(_loadAndPlayCurrent(
+            resumeAt: resumeAt,
+            forceHls: local ? forceHls : attempted?.isHls != true,
+            skipOffline: skipOffline || local,
+            skipClients: {
+              ...skipClients,
+              if (!local && client != null && attempted?.isHls != true) client,
+            },
+            altRetried: !local,
+            pauseMark: pauses,
+          ));
+          return;
+        }
+
+        if (!network) {
           ErrorReportDao.report(e, st, tipo: 'reproduccion', extra: {
             'video_id': track.id,
-            'fuente': _currentStream?.sourceType.name,
-            'hls': _currentStream?.isHls,
+            'fuente': attempted?.sourceType.name,
+            'hls': attempted?.isHls,
+            'cliente': attempted?.client,
+            'itag': attempted?.itag,
+            'reintento_alterno': altRetried,
+            'automatico': automatic,
           });
         }
+
+        // In the background (song ended on its own) don't stall the whole
+        // playlist on one bad song: move on to the next one.
+        if (automatic && !network && _autoSkipFailures < 3 && peekNext != null) {
+          _autoSkipFailures++;
+          _statusHint = 'No se pudo reproducir "${track.title}". Pasando a la siguiente...';
+          notifyListeners();
+          _autoAdvance = true;
+          unawaited(skipNext());
+          return;
+        }
+
+        _statusHint = null;
+        _error = _friendlyError(e);
       }
     } finally {
       if (gen == _playGeneration) {
@@ -634,6 +704,7 @@ class PlayerController extends ChangeNotifier {
           // Never leave the player muted after a failed load.
           ++_volumeRampId;
           unawaited(_player.setVolume(1).catchError((_) {}));
+          _audioHandler.endTransition();
         }
         if (_loadingTrack) {
           _loadingTrack = false;
@@ -643,7 +714,16 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _playWithFadeIn(int gen) async {
+  Future<void> _playWithFadeIn(int gen, int pauseMark) async {
+    // The user paused (notification / headphones) while the song loaded.
+    if (_audioHandler.pauseCount != pauseMark) {
+      _audioHandler.endTransition();
+      ++_volumeRampId;
+      try {
+        await _player.setVolume(1);
+      } catch (_) {}
+      return;
+    }
     try {
       ++_volumeRampId;
       await _player.setVolume(0);

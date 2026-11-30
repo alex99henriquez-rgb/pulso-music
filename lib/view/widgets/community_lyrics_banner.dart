@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../../app/apple_music_theme.dart';
 import '../../controller/lyrics_controller.dart';
 import '../../dao/community_lyrics_dao.dart';
+import '../../dao/error_report_dao.dart';
+import '../../dao/notification_dao.dart';
 import '../../dto/lyrics_dto.dart';
 import '../../dto/track_dto.dart';
 
@@ -18,7 +20,7 @@ class CommunityLyricsBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = lyrics.community;
+    final c = lyrics.community ?? lyrics.mySubmission;
     if (c != null) return _communityCard(context, c);
     final active = lyrics.activeLyrics;
     if (lyrics.canShareActiveLyrics && track != null && active != null) {
@@ -189,20 +191,42 @@ Future<void> shareLyricsWithCommunity(
   if (ok != true || !context.mounted) return;
   try {
     final msg = await lyrics.shareWithCommunity(track, l);
-    if (context.mounted) _alert(context, '¡Gracias! 🎶', msg);
-  } catch (e) {
+    if (!context.mounted) return;
+    final askNotif = !await NotificationDao.hasPermission();
+    if (!context.mounted) return;
+    await _alert(
+      context,
+      '¡Gracias! 🎶',
+      askNotif ? '$msg\n\nPermite las notificaciones y te avisaremos cuando la revisemos.' : msg,
+    );
+    // Ask right after sharing, when the reason for it is obvious.
+    if (askNotif) await NotificationDao.requestPermission();
+  } catch (e, st) {
+    final validation =
+        e is CommunityLyricsException && e is! CommunityLyricsServerException;
+    if (!validation) {
+      ErrorReportDao.report(e, st, tipo: 'letras_comunidad', extra: {
+        'video_id': track.id,
+        'lineas': l.lines.length,
+        'sincronizada': l.sync.name,
+      });
+    }
     if (context.mounted) {
       _alert(
         context,
         'No se pudo compartir',
-        e is CommunityLyricsException ? e.message : 'Revisa tu conexión e intenta de nuevo.',
+        e is CommunityLyricsServerException
+            ? 'El servidor tuvo un problema. Ya nos llegó el reporte; intenta más tarde.'
+            : e is CommunityLyricsException
+                ? e.message
+                : 'Revisa tu conexión e intenta de nuevo.',
       );
     }
   }
 }
 
-void _alert(BuildContext context, String title, String message) {
-  showCupertinoDialog<void>(
+Future<void> _alert(BuildContext context, String title, String message) {
+  return showCupertinoDialog<void>(
     context: context,
     builder: (ctx) => CupertinoAlertDialog(
       title: Text(title),
