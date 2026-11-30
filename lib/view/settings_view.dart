@@ -8,6 +8,7 @@ import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/backup_dao.dart';
+import '../dao/update_dao.dart';
 import 'about_view.dart';
 
 /// Apple Music-style Settings screen allowing the user to update their profile
@@ -475,6 +476,17 @@ class _SettingsViewState extends State<SettingsView> {
                   onTap: () => AboutView.open(context),
                 ),
               ),
+              const SizedBox(height: 16),
+              Center(
+                child: Text(
+                  'Apolo Music · Versión ${UpdateDao.currentVersion}',
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelSecondary(context),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
             ],
           );
         },

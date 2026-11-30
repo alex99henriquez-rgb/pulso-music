@@ -71,6 +71,10 @@ class _RootShellState extends State<RootShell> {
   AutoUpdater? _autoUpdater;
   bool _promoModalOpen = false;
 
+  /// Last tab the user was on, tracked here because CupertinoTabScaffold
+  /// updates the controller before calling tabBar.onTap.
+  int _lastTabIndex = 0;
+
   NavigatorState? get _activeTabNavigator =>
       _tabNavKeys[_tabController.index.clamp(0, _tabNavKeys.length - 1)]
           .currentState;
@@ -109,6 +113,17 @@ class _RootShellState extends State<RootShell> {
         playerChanges: widget.playerController,
       )..start();
     });
+  }
+
+  /// Apple Music behavior: switching tabs keeps each tab where you left it,
+  /// and tapping the tab you're already on (e.g. Biblioteca while inside an
+  /// album opened from it) goes back to that tab's main screen.
+  void _onTabTapped(int index) {
+    final reTap = index == _lastTabIndex;
+    _lastTabIndex = index;
+    if (reTap) {
+      _tabNavKeys[index].currentState?.popUntil((route) => route.isFirst);
+    }
   }
 
   void _scheduleNextAuthorPromo({bool initial = false}) {
@@ -162,6 +177,7 @@ class _RootShellState extends State<RootShell> {
         CupertinoTabScaffold(
           controller: _tabController,
           tabBar: CupertinoTabBar(
+            onTap: _onTabTapped,
             activeColor: AppleMusicTheme.accent,
             inactiveColor: AppleMusicTheme.labelSecondary(context),
             backgroundColor: AppleMusicTheme.tabBarBg(context),
@@ -299,6 +315,7 @@ class _RootShellState extends State<RootShell> {
     } else {
       // If channel has no dedicated Artist page, switch to Search tab for that artist
       _tabController.index = 2;
+      _lastTabIndex = 2;
       widget.searchController.submitSearch(artist.name);
     }
   }

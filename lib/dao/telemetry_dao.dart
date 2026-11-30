@@ -11,6 +11,7 @@ import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dto/track_dto.dart';
+import 'update_dao.dart';
 
 /// Anonymous, lightweight telemetry client for Apolo Music.
 /// Sends periodic usage & playback duration heartbeats to Software Escobedo's
@@ -20,7 +21,6 @@ class TelemetryDao {
   static const String endpointUrl =
       'https://softwarescobedo.com.mx/api_validacion/telemetria_apolo.php';
   static const String _apiKey = 'APOLO_MUSIC_2026_TEL_#5E2B9D4A7C1F';
-  static const String _appVersion = '0.0.2';
 
   final http.Client _http;
   final PlayerController _player;
@@ -168,7 +168,7 @@ class TelemetryDao {
       'plataforma': Platform.operatingSystem,
       'os_version': Platform.operatingSystemVersion,
       'dispositivo': _deviceLabel(),
-      'app_version': _appVersion,
+      'app_version': UpdateDao.currentVersion,
       'perfil_activo': activeProfile.name,
       'perfiles_count': _profiles.profiles.length,
       'total_descargas': _downloads.downloads.length,

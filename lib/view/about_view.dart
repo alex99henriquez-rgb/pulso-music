@@ -128,9 +128,9 @@ class _AboutViewState extends State<AboutView> {
                     width: 0.8,
                   ),
                 ),
-                child: const Text(
-                  'Versión 0.0.2',
-                  style: TextStyle(
+                child: Text(
+                  'Versión ${UpdateDao.currentVersion}',
+                  style: const TextStyle(
                     color: AppleMusicTheme.accent,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
