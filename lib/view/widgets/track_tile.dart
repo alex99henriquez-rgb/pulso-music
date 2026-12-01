@@ -137,7 +137,9 @@ class TrackTile extends StatelessWidget {
                     children: [
                       if (downloaded) ...[
                         Icon(
-                          CupertinoIcons.arrow_down_circle_fill,
+                          track.isLocal
+                              ? CupertinoIcons.folder_fill
+                              : CupertinoIcons.arrow_down_circle_fill,
                           size: 13,
                           color: AppleMusicTheme.labelSecondary(context),
                         ),
@@ -161,7 +163,7 @@ class TrackTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (task != null || (downloaded && showDownloadedMark))
+            if (task != null || (downloaded && showDownloadedMark && !track.isLocal))
               Padding(
                 padding: const EdgeInsets.only(left: 6, right: 4),
                 child: TrackDownloadStatus(

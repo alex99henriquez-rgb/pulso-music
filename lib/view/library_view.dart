@@ -1,14 +1,18 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
+import '../dao/link_song_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
 import 'about_view.dart';
+import 'link_song_sheet.dart';
+import 'local_music_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
 import 'settings_view.dart';
@@ -209,6 +213,46 @@ class _LibraryViewState extends State<LibraryView> {
                           ),
                         ],
                       ),
+                    ),
+                  ),
+                ),
+              ),
+              // Música local + Canción de un TikTok
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppleMusicTheme.surface(context),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      children: [
+                        _LibraryShortcut(
+                          icon: CupertinoIcons.folder_fill,
+                          title: 'Música local',
+                          subtitle: 'Las canciones que ya tienes en tu teléfono',
+                          onTap: () => Navigator.of(context).push(
+                            CupertinoPageRoute<void>(
+                              builder: (_) => LocalMusicView(
+                                player: player,
+                                downloads: downloads,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          margin: const EdgeInsets.only(left: 58),
+                          height: 0.5,
+                          color: AppleMusicTheme.separator(context),
+                        ),
+                        _LibraryShortcut(
+                          icon: CupertinoIcons.link,
+                          title: 'Canción de un TikTok',
+                          subtitle: 'Copia el link del video y toca aquí',
+                          onTap: () => _openTikTokFromClipboard(context),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -702,6 +746,41 @@ class _LibraryViewState extends State<LibraryView> {
     );
   }
 
+  Future<void> _openTikTokFromClipboard(BuildContext context) async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!context.mounted) return;
+    if (LinkSongDao.isTikTokLink(text)) {
+      await LinkSongSheet.show(
+        context,
+        text: text,
+        ytmDao: widget.ytmDao,
+        player: widget.player,
+        downloads: widget.downloads,
+      );
+      return;
+    }
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Canción de un TikTok'),
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'En TikTok toca Compartir → Copiar enlace y vuelve a tocar aquí. '
+            'También puedes elegir Compartir → Apolo, o pegar el link en Buscar.',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showNewPlaylistOptions(
     BuildContext context,
     PlaylistController playlistCtrl,
@@ -913,3 +992,66 @@ class _LibraryViewState extends State<LibraryView> {
   }
 }
 
+/// Row of the shortcuts card at the top of the Library.
+class _LibraryShortcut extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _LibraryShortcut({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: AppleMusicTheme.accentSoft,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 18, color: AppleMusicTheme.accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: AppleMusicTheme.labelPrimary(context),
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: AppleMusicTheme.labelSecondary(context),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(CupertinoIcons.chevron_right,
+                size: 15, color: AppleMusicTheme.labelTertiary(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}

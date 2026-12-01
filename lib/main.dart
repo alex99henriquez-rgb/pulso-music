@@ -145,7 +145,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _lyricsController.userName = () => _profileController.activeProfile.name;
     ErrorReportDao.currentSong = () {
       final t = _playerController.currentTrack;
-      return t == null ? null : '${t.title} - ${t.artistLine} (${t.id})';
+      if (t == null) return null;
+      return '${t.title} - ${t.artistLine} (${t.isLocal ? 'local' : t.id})';
     };
 
     _initFuture = _initAppData();

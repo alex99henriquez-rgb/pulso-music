@@ -29,6 +29,9 @@ class SpotifyImportController extends ChangeNotifier {
   SpotifyPlaylistDto? playlist;
   List<ImportItemDto> items = const [];
 
+  /// Rows the user unchecked (kept matched, but left out of the playlist).
+  final Set<int> _excluded = {};
+
   int _generation = 0;
   Timer? _notifyTimer;
   bool _disposed = false;
@@ -42,7 +45,47 @@ class SpotifyImportController extends ChangeNotifier {
       items.where((i) => i.status == ImportMatchStatus.review).length;
   int get notFoundCount =>
       items.where((i) => i.status == ImportMatchStatus.notFound).length;
-  int get selectedCount => items.where((i) => i.chosen != null).length;
+  int get selectedCount {
+    var n = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].chosen != null && !_excluded.contains(i)) n++;
+    }
+    return n;
+  }
+
+  /// Rows that have a song to include (checkbox enabled).
+  int get selectableCount => items.where((i) => i.chosen != null).length;
+
+  bool isIncluded(int index) =>
+      items[index].chosen != null && !_excluded.contains(index);
+
+  void toggleIncluded(int index) {
+    if (index < 0 || index >= items.length || items[index].chosen == null) return;
+    if (!_excluded.remove(index)) _excluded.add(index);
+    _notifyNow();
+  }
+
+  /// Checks (or unchecks) every row that has a song.
+  void setAllIncluded(bool included) {
+    _excluded.clear();
+    if (!included) {
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].chosen != null) _excluded.add(i);
+      }
+    }
+    _notifyNow();
+  }
+
+  /// Songs that will go into the playlist, in Spotify order, without repeats.
+  List<TrackDto> get includedTracks {
+    final tracks = <TrackDto>[];
+    final seen = <String>{};
+    for (var i = 0; i < items.length; i++) {
+      final t = items[i].chosen;
+      if (t != null && !_excluded.contains(i) && seen.add(t.id)) tracks.add(t);
+    }
+    return tracks;
+  }
   double get progress => total == 0 ? 0 : processed / total;
   bool get isBusy =>
       phase == SpotifyImportPhase.loading ||
@@ -60,6 +103,7 @@ class SpotifyImportController extends ChangeNotifier {
     error = null;
     playlist = null;
     items = const [];
+    _excluded.clear();
     _notifyNow();
 
     try {
@@ -127,6 +171,7 @@ class SpotifyImportController extends ChangeNotifier {
   void choose(int index, TrackDto? track) {
     if (index < 0 || index >= items.length) return;
     final item = items[index];
+    if (track != null) _excluded.remove(index);
     _set(
       index,
       track == null
@@ -142,12 +187,7 @@ class SpotifyImportController extends ChangeNotifier {
   Future<LocalPlaylistDto?> save(PlaylistController playlists) async {
     final pl = playlist;
     if (pl == null || phase != SpotifyImportPhase.ready) return null;
-    final tracks = <TrackDto>[];
-    final seen = <String>{};
-    for (final i in items) {
-      final t = i.chosen;
-      if (t != null && seen.add(t.id)) tracks.add(t);
-    }
+    final tracks = includedTracks;
     if (tracks.isEmpty) return null;
 
     phase = SpotifyImportPhase.saving;
@@ -190,6 +230,7 @@ class SpotifyImportController extends ChangeNotifier {
     error = null;
     playlist = null;
     items = const [];
+    _excluded.clear();
     _notifyNow();
   }
 

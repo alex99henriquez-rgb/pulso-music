@@ -78,6 +78,43 @@ class SpotifyImportDao {
     return playlist;
   }
 
+  /// Reads one public Spotify song (title, artists, length) from its embed
+  /// page. Returns null when Spotify doesn't answer or changed the page.
+  Future<SpotifyTrackDto?> fetchTrack(String trackId) async {
+    try {
+      final resp = await _http.get(
+        Uri.parse('https://open.spotify.com/embed/track/$trackId'),
+        headers: {'User-Agent': _ua, 'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8'},
+      ).timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) return null;
+      final html = resp.body;
+      const marker = '<script id="__NEXT_DATA__" type="application/json">';
+      final start = html.indexOf(marker);
+      if (start < 0) return null;
+      final end = html.indexOf('</script>', start + marker.length);
+      if (end < 0) return null;
+      final root = jsonDecode(html.substring(start + marker.length, end));
+      final e = root['props']?['pageProps']?['state']?['data']?['entity'];
+      if (e is! Map) return null;
+      final title = ((e['name'] ?? e['title']) as String? ?? '').trim();
+      if (title.isEmpty) return null;
+      final artists = <String>[
+        for (final a in (e['artists'] as List? ?? const []))
+          if (a is Map && (a['name'] as String? ?? '').trim().isNotEmpty)
+            (a['name'] as String).trim(),
+      ];
+      return SpotifyTrackDto(
+        id: trackId,
+        title: title,
+        artists: artists,
+        durationMs: (e['duration'] as num?)?.toInt() ?? 0,
+        explicit: e['isExplicit'] == true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Runs inside an isolate: pulls `__NEXT_DATA__` out of the embed page.
   static SpotifyPlaylistDto? _parseEmbed(String html, String playlistId) {
     const marker = '<script id="__NEXT_DATA__" type="application/json">';

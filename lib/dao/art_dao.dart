@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
@@ -76,6 +77,18 @@ class ArtDao {
     final smallUrl = sizedUrl(url, 120);
     final cached = _paletteCache[smallUrl];
     if (cached != null) return cached;
+
+    if (url.startsWith('file://')) {
+      try {
+        final palette = extractPaletteFromBytes(
+          await File(Uri.parse(url).toFilePath()).readAsBytes(),
+        );
+        _paletteCache[smallUrl] = palette;
+        return palette;
+      } catch (_) {
+        return ArtPaletteDto.fallback;
+      }
+    }
 
     try {
       final resp = await _http

@@ -13,12 +13,15 @@ import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
 import '../dao/author_promo_dao.dart';
 import '../dao/error_report_dao.dart';
+import '../dao/link_song_dao.dart';
+import '../dao/share_intent_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
 import 'home_view.dart';
+import 'link_song_sheet.dart';
 import 'library_view.dart';
 import 'now_playing_sheet.dart';
 import 'search_view.dart';
@@ -26,6 +29,7 @@ import 'widgets/author_promo_banner.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/recover_songs_prompt.dart';
 import 'widgets/storage_access_sheet.dart';
+import 'widgets/update_progress_pill.dart';
 import 'widgets/user_onboarding_dialog.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
@@ -89,6 +93,7 @@ class _RootShellState extends State<RootShell> {
   void initState() {
     super.initState();
     _promoDao = AuthorPromoDao();
+    ShareIntentDao.onShared = _handleShared;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Ask for shared-storage access FIRST: app data init (backup restore,
       // music folder resolution) waits on this so a reinstall can read the
@@ -109,6 +114,10 @@ class _RootShellState extends State<RootShell> {
         profiles: widget.profileController,
       );
       if (!mounted) return;
+      // Apolo opened from "Compartir" (e.g. a TikTok link).
+      final shared = await ShareIntentDao.takeSharedText();
+      if (shared != null && mounted) _handleShared(shared);
+      if (!mounted) return;
       await RecoverSongsPrompt.maybeShow(context, widget.downloadController);
       _scheduleNextAuthorPromo(initial: true);
       if (!mounted) return;
@@ -119,6 +128,32 @@ class _RootShellState extends State<RootShell> {
         playerChanges: widget.playerController,
       )..start();
     });
+  }
+
+  /// Text shared to Apolo: a TikTok link opens "Canción del TikTok"; any
+  /// other text is searched in Buscar.
+  void _handleShared(String text) {
+    if (!mounted) return;
+    void search(String q) {
+      _tabController.index = 2;
+      _lastTabIndex = 2;
+      widget.searchController.submitSearch(q);
+    }
+
+    if (LinkSongDao.isTikTokLink(text)) {
+      final ctx = _activeTabNavigator?.context ?? context;
+      LinkSongSheet.show(
+        ctx,
+        text: text,
+        ytmDao: widget.ytmDao,
+        player: widget.playerController,
+        downloads: widget.downloadController,
+        onSearch: search,
+      );
+      return;
+    }
+    final q = text.trim();
+    if (q.isNotEmpty) search(q.length > 120 ? q.substring(0, 120) : q);
   }
 
   /// Apple Music behavior: switching tabs keeps each tab where you left it,
@@ -170,6 +205,7 @@ class _RootShellState extends State<RootShell> {
   @override
   void dispose() {
     _promoTimer?.cancel();
+    ShareIntentDao.onShared = null;
     _autoUpdater?.dispose();
     _tabController.dispose();
     super.dispose();
@@ -249,6 +285,13 @@ class _RootShellState extends State<RootShell> {
               onOpenNowPlaying: () => _openNowPlaying(context),
             ),
           ),
+        ),
+        // Manual update downloading: small pill instead of a blocking dialog.
+        Positioned(
+          left: 16,
+          right: 16,
+          top: MediaQuery.of(context).padding.top + 6,
+          child: const Center(child: UpdateProgressPill()),
         ),
       ],
     );

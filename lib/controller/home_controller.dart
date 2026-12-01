@@ -129,7 +129,8 @@ class HomeController extends ChangeNotifier {
     final uniqueTracks = <TrackDto>[];
     final seenSeed = <String>{};
     for (final t in profileTracks) {
-      if (seenSeed.add(t.id)) uniqueTracks.add(t);
+      // Local files can't seed a YouTube Music radio (their id is a path).
+      if (!t.isLocal && seenSeed.add(t.id)) uniqueTracks.add(t);
     }
     uniqueTracks.shuffle(rng);
     final seeds = uniqueTracks.take(2).toList();

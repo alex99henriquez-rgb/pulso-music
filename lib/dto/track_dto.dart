@@ -72,6 +72,15 @@ class TrackDto {
     this.standsFor,
   });
 
+  /// Prefix of songs from "Música local" (`local:/storage/…/song.mp3`).
+  static const String localPrefix = 'local:';
+
+  /// True for a file from the user's own music folders (not YouTube Music).
+  bool get isLocal => id.startsWith(localPrefix);
+
+  /// Absolute path of a local song, or null.
+  String? get localPath => isLocal ? id.substring(localPrefix.length) : null;
+
   String get artistLine => artists.map((a) => a.name).join(', ');
   String? get firstArtistId =>
       artists.where((a) => a.id != null && a.id!.isNotEmpty).firstOrNull?.id;

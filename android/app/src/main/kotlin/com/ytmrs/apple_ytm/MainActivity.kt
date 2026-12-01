@@ -20,6 +20,8 @@ class MainActivity : AudioServiceActivity() {
     private var pendingStorageResult: MethodChannel.Result? = null
     private var pendingNotifPermResult: MethodChannel.Result? = null
     private var notificationsChannel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
+    private var pendingFolderResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -147,6 +149,69 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        // Download / update progress in the notification shade (see ProgressNotifier).
+        ProgressNotifier.channel = MethodChannel(messenger, PROGRESS_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                val title = call.argument<String>("title") ?: "Apolo"
+                val text = call.argument<String>("text") ?: ""
+                val progress = call.argument<Double>("progress")
+                when (call.method) {
+                    "downloadProgress" -> {
+                        ProgressNotifier.downloadProgress(applicationContext, title, text, progress)
+                        result.success(null)
+                    }
+                    "downloadDone" -> {
+                        ProgressNotifier.downloadDone(
+                            applicationContext,
+                            call.argument<String>("title"),
+                            call.argument<String>("text")
+                        )
+                        result.success(null)
+                    }
+                    "updateProgress" -> {
+                        ProgressNotifier.updateProgress(applicationContext, title, text, progress)
+                        result.success(null)
+                    }
+                    "updateDone" -> {
+                        ProgressNotifier.updateDone(applicationContext)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // "Música local": folder picker + scan (see LocalMusicScanner).
+        MethodChannel(messenger, LOCAL_MUSIC_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickFolder" -> pickFolder(result)
+                "scan" -> {
+                    val folders = call.argument<List<String>>("folders") ?: emptyList()
+                    val artDir = java.io.File(filesDir, "local_art")
+                    Thread {
+                        try {
+                            val list = LocalMusicScanner.scan(applicationContext, folders, artDir)
+                            runOnUiThread { result.success(list) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("SCAN", e.message, null) }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Links shared to Apolo (TikTok "Compartir" → Apolo).
+        shareChannel = MethodChannel(messenger, SHARE_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "takeSharedText") {
+                    result.success(takeSharedText(intent))
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+
         // Pushes hardware-button / system volume changes back to Flutter.
         EventChannel(messenger, VOLUME_EVENTS_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -219,6 +284,27 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun pickFolder(result: MethodChannel.Result) {
+        pendingFolderResult?.success(null)
+        pendingFolderResult = result
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER_REQUEST_CODE)
+        } catch (_: Exception) {
+            pendingFolderResult = null
+            result.success(null)
+        }
+    }
+
+    /** Text shared to Apolo via ACTION_SEND, or null. Clears it from [intent]. */
+    private fun takeSharedText(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        intent.action = null
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        return text?.takeIf { it.isNotBlank() }
+    }
+
     private fun completeStorageRequest() {
         pendingStorageResult?.success(hasStorageAccess())
         pendingStorageResult = null
@@ -228,6 +314,11 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == STORAGE_REQUEST_CODE) completeStorageRequest()
+        if (requestCode == FOLDER_REQUEST_CODE) {
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            pendingFolderResult?.success(uri?.let { LocalMusicScanner.treeUriToPath(it) })
+            pendingFolderResult = null
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -250,6 +341,8 @@ class MainActivity : AudioServiceActivity() {
         CommunityNotifier.takePayload(intent)?.let {
             notificationsChannel?.invokeMethod("onTap", it)
         }
+        // Link shared while Apolo was already open.
+        takeSharedText(intent)?.let { shareChannel?.invokeMethod("onShared", it) }
     }
 
     override fun onPause() {
@@ -292,7 +385,11 @@ class MainActivity : AudioServiceActivity() {
         private const val UPDATER_CHANNEL = "apolo/updater"
         private const val WIDGET_CHANNEL = "apolo/widget"
         private const val NOTIFICATIONS_CHANNEL = "apolo/notifications"
+        private const val PROGRESS_CHANNEL = "apolo/progress"
+        private const val LOCAL_MUSIC_CHANNEL = "apolo/local_music"
+        private const val SHARE_CHANNEL = "apolo/share"
         private const val STORAGE_REQUEST_CODE = 4711
+        private const val FOLDER_REQUEST_CODE = 4713
         private const val VOLUME_EVENTS_CHANNEL = "apolo/volume_events"
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"

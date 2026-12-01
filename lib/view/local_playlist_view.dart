@@ -5,6 +5,7 @@ import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
+import 'widgets/track_selection_sheet.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/track_context_menu.dart';
 import 'widgets/track_tile.dart';
@@ -386,12 +387,52 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
     );
   }
 
+  Future<void> _downloadSongs(BuildContext context) async {
+    final pl = widget.playlists.byId(widget.playlistId);
+    if (pl == null) return;
+    final remote = pl.tracks.where((t) => !t.isLocal).toList();
+    final picked = await TrackSelectionSheet.show(
+      context,
+      title: pl.name,
+      tracks: remote,
+      downloads: widget.downloads,
+    );
+    if (picked == null || picked.isEmpty) return;
+    await widget.downloads.downloadCollection(
+      id: 'playlist:${pl.id}',
+      title: pl.name,
+      tracks: picked,
+    );
+  }
+
   void _showPlaylistOptions(BuildContext context, String currentName) {
+    final pl = widget.playlists.byId(widget.playlistId);
+    final missing = pl == null
+        ? 0
+        : pl.tracks.where((t) => !widget.downloads.isDownloaded(t.id)).length;
+    final job = widget.downloads.jobFor('playlist:${widget.playlistId}');
     showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
         title: Text(currentName),
         actions: [
+          if (job != null)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.downloads.cancelCollection('playlist:${widget.playlistId}');
+              },
+              child: Text('Detener descarga (${job.finished} de ${job.total})'),
+            )
+          else if (missing > 0)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _downloadSongs(context);
+              },
+              child: Text('Descargar canciones… ($missing sin descargar)'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.pop(ctx);

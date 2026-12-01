@@ -309,7 +309,9 @@ class PlayerController extends ChangeNotifier {
     await _loadAndPlayCurrent();
 
     // Seed radio automatically if playing a single track
-    if ((contextQueue == null || contextQueue.length <= 1) && _autoplayRadio) {
+    if ((contextQueue == null || contextQueue.length <= 1) &&
+        _autoplayRadio &&
+        !track.isLocal) {
       _appendRadio(track.id);
     }
   }
@@ -573,6 +575,32 @@ class PlayerController extends ChangeNotifier {
       } catch (_) {}
       if (gen != _playGeneration) return;
 
+      // 0. "Música local": a file of the user's own; never goes online.
+      final localPath = track.localPath;
+      if (localPath != null) {
+        if (!File(localPath).existsSync()) {
+          _statusHint = null;
+          _error = 'Este archivo ya no está en tu teléfono.';
+          return;
+        }
+        _currentStream = attempted = ResolvedAudioDto(
+          sourceType: AudioSourceType.localFile,
+          urlOrPath: localPath,
+          durationMs: (track.durationSeconds ?? 0) * 1000,
+        );
+        await _player.setFilePath(localPath);
+        if (gen != _playGeneration) return;
+        if (resumeAt != null && resumeAt > Duration.zero) {
+          await _player.seek(resumeAt);
+        }
+        _loadingTrack = false;
+        _statusHint = null;
+        notifyListeners();
+        fadedIn = true;
+        unawaited(_playWithFadeIn(gen, pauses));
+        return;
+      }
+
       // 1. Offline downloaded file takes priority
       await _downloadDao.init();
       final offline = skipOffline ? null : _downloadDao.getEntry(track.id);
@@ -648,6 +676,19 @@ class PlayerController extends ChangeNotifier {
     } on PlayerInterruptedException {
       // Normal when user or playlist rapidly switches tracks; ignore cleanly.
     } catch (e, st) {
+      if (track.isLocal) {
+        // A local file has no online fallback (and its id is a file path).
+        if (gen == _playGeneration) {
+          _statusHint = null;
+          _error = 'No se pudo reproducir este archivo de tu música local.';
+          if (automatic && _autoSkipFailures < 3 && peekNext != null) {
+            _autoSkipFailures++;
+            _autoAdvance = true;
+            unawaited(skipNext());
+          }
+        }
+        return;
+      }
       if (gen == _playGeneration) {
         final network = _isNetworkError(e);
 

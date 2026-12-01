@@ -10,6 +10,19 @@ import 'package:path_provider/path_provider.dart';
 
 import '../app/apple_music_theme.dart';
 import 'backup_dao.dart';
+import 'progress_notification_dao.dart';
+
+enum UpdateDownloadPhase { downloading, installing, failed }
+
+/// State of a manual update download, shown as a pill at the top of the app
+/// (see UpdateProgressPill) and in the notification shade.
+class UpdateDownloadState {
+  final AppUpdateInfo info;
+  final UpdateDownloadPhase phase;
+  final double progress;
+
+  const UpdateDownloadState(this.info, this.phase, [this.progress = 0]);
+}
 
 class AppUpdateInfo {
   final String version;
@@ -112,11 +125,36 @@ class UpdateDao {
     }
   }
 
+  static Future<File?>? _inFlight;
+  static String? _inFlightVersion;
+  static final List<void Function(double)> _progressListeners = [];
+
   /// Downloads (or reuses an already verified download of) the update APK.
+  /// A second caller for the same version (manual tap while the automatic
+  /// download runs) joins the download already in progress.
   static Future<File?> downloadUpdate(
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
-  }) async {
+  }) {
+    if (onProgress != null) _progressListeners.add(onProgress);
+    final running = _inFlight;
+    if (running != null && _inFlightVersion == info.version) return running;
+    _inFlightVersion = info.version;
+    return _inFlight = _downloadUpdate(info, (p) {
+      for (final l in List.of(_progressListeners)) {
+        l(p);
+      }
+    }).whenComplete(() {
+      _inFlight = null;
+      _inFlightVersion = null;
+      _progressListeners.clear();
+    });
+  }
+
+  static Future<File?> _downloadUpdate(
+    AppUpdateInfo info,
+    void Function(double progress) onProgress,
+  ) async {
     final dir = Directory('${(await getApplicationSupportDirectory()).path}/updates');
     await dir.create(recursive: true);
     final apk = File('${dir.path}/apolo-${info.version}.apk');
@@ -146,7 +184,7 @@ class UpdateDao {
         await for (final chunk in resp.stream.timeout(const Duration(seconds: 60))) {
           sink.add(chunk);
           received += chunk.length;
-          if (total > 0) onProgress?.call(received / total);
+          if (total > 0) onProgress(received / total);
         }
       } finally {
         await sink.close();
@@ -225,7 +263,57 @@ class UpdateDao {
     );
   }
 
-  /// Manual check from About: download + install right away with progress.
+  /// Manual update in progress (null when idle). Drives the top pill.
+  static final ValueNotifier<UpdateDownloadState?> download = ValueNotifier(null);
+
+  /// Downloads [info] in the background (pill + notification, the app stays
+  /// usable) and installs it as soon as it's verified.
+  static Future<void> startManualDownload(AppUpdateInfo info) async {
+    final current = download.value;
+    if (current != null && current.phase != UpdateDownloadPhase.failed) return;
+    download.value = UpdateDownloadState(info, UpdateDownloadPhase.downloading);
+    var lastPct = -1;
+    final apk = await downloadUpdate(info, onProgress: (p) {
+      final pct = (p * 100).floor();
+      if (pct == lastPct) return; // one update per percent is enough
+      lastPct = pct;
+      download.value = UpdateDownloadState(info, UpdateDownloadPhase.downloading, p);
+      unawaited(ProgressNotificationDao.updateProgress(
+        title: 'Actualizando Apolo a v${info.version}',
+        text: '$pct %',
+        progress: p,
+      ));
+    });
+    if (apk == null) {
+      download.value = UpdateDownloadState(info, UpdateDownloadPhase.failed);
+      await ProgressNotificationDao.updateDone();
+      return;
+    }
+    download.value = UpdateDownloadState(info, UpdateDownloadPhase.installing, 1);
+    await ProgressNotificationDao.updateProgress(
+      title: 'Instalando Apolo v${info.version}',
+      text: 'La app se reiniciará en unos segundos',
+    );
+    final ok = await install(apk);
+    if (!ok) {
+      download.value = UpdateDownloadState(info, UpdateDownloadPhase.failed);
+      await ProgressNotificationDao.updateDone();
+      return;
+    }
+    // Normally the app restarts into the new version. If the user declined
+    // the system prompt (Android < 12), don't leave the pill stuck.
+    await Future<void>.delayed(const Duration(seconds: 90));
+    if (download.value?.phase == UpdateDownloadPhase.installing) {
+      download.value = null;
+      await ProgressNotificationDao.updateDone();
+    }
+  }
+
+  static void dismissDownload() {
+    if (download.value?.phase == UpdateDownloadPhase.failed) download.value = null;
+  }
+
+  /// Manual check from About: asks, then downloads in the background.
   static Future<void> showUpdateDialog(
     BuildContext context,
     AppUpdateInfo info,
@@ -259,42 +347,8 @@ class UpdateDao {
         ],
       ),
     );
-    if (go != true || !context.mounted) return;
-
-    final progress = ValueNotifier<double>(0);
-    showCupertinoDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Descargando actualización'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: ValueListenableBuilder<double>(
-            valueListenable: progress,
-            builder: (_, p, _) => Text('${(p * 100).toStringAsFixed(0)} %'),
-          ),
-        ),
-      ),
-    );
-    final apk = await downloadUpdate(info, onProgress: (p) => progress.value = p);
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-    if (apk != null) {
-      await install(apk);
-    } else if (context.mounted) {
-      await showCupertinoDialog<void>(
-        context: context,
-        builder: (ctx) => CupertinoAlertDialog(
-          title: const Text('No se pudo descargar'),
-          content: const Text('Revisa tu conexión e inténtalo de nuevo.'),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-    }
+    if (go != true) return;
+    unawaited(startManualDownload(info));
   }
 
   static Future<String> _sha256Of(File f) async =>

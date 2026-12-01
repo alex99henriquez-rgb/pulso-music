@@ -4,10 +4,12 @@ import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/search_controller.dart';
+import '../dao/link_song_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
+import 'link_song_sheet.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/track_tile.dart';
 
@@ -35,6 +37,29 @@ class _SearchViewState extends State<SearchView> {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+
+  String? _lastLinkOpened;
+
+  /// A TikTok link in the search box opens "Canción del TikTok" instead of
+  /// a regular search. Returns true when it did.
+  bool _maybeOpenLink(String text) {
+    final url = LinkSongDao.extractTikTokUrl(text);
+    if (url == null) return false;
+    _dismissKeyboard();
+    _lastLinkOpened = url;
+    LinkSongSheet.show(
+      context,
+      text: text,
+      ytmDao: widget.ytmDao,
+      player: widget.player,
+      downloads: widget.downloads,
+      onSearch: (q) {
+        _textController.text = q;
+        widget.controller.submitSearch(q);
+      },
+    );
+    return true;
+  }
 
   void _dismissKeyboard() {
     if (_searchFocusNode.hasFocus) {
@@ -79,9 +104,18 @@ class _SearchViewState extends State<SearchView> {
                   child: CupertinoSearchTextField(
                     controller: _textController,
                     focusNode: _searchFocusNode,
-                    placeholder: 'Artistas, canciones, letras y más',
-                    onChanged: widget.controller.onQueryChanged,
+                    placeholder: 'Canciones, artistas o link de TikTok',
+                    onChanged: (q) {
+                      // Pasting a TikTok link opens it right away.
+                      final url = LinkSongDao.extractTikTokUrl(q);
+                      if (url != null && url != _lastLinkOpened) {
+                        _maybeOpenLink(q);
+                        return;
+                      }
+                      if (url == null) widget.controller.onQueryChanged(q);
+                    },
                     onSubmitted: (q) {
+                      if (_maybeOpenLink(q)) return;
                       _dismissKeyboard();
                       widget.controller.submitSearch(q);
                     },

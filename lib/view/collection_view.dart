@@ -8,6 +8,7 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
+import 'widgets/track_selection_sheet.dart';
 import 'widgets/download_indicator.dart' show DownloadProgressRing;
 import 'widgets/artwork_image.dart';
 import 'widgets/track_tile.dart';
@@ -59,19 +60,31 @@ class _CollectionViewState extends State<CollectionView> {
   /// album automatically.
   Future<void> _downloadAll(CollectionDto col) async {
     HapticFeedback.mediumImpact();
+    // Let the user pick which songs to download.
+    final picked = await TrackSelectionSheet.show(
+      context,
+      title: _titleOf(col),
+      tracks: col.tracks,
+      downloads: widget.downloads,
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
     if (!col.isAlbum) {
+      // The library copy keeps the chosen songs plus the ones already saved.
+      final keep = picked.map((t) => t.id).toSet();
       final playlists = PlaylistScope.maybeOf(context);
       await playlists?.saveDownloadedCollection(
         sourceId: widget.browseId,
         name: _titleOf(col),
         thumbs: col.thumbs,
-        tracks: col.tracks,
+        tracks: col.tracks
+            .where((t) => keep.contains(t.id) || widget.downloads.isDownloaded(t.id))
+            .toList(),
       );
     }
     await widget.downloads.downloadCollection(
       id: widget.browseId,
       title: _titleOf(col),
-      tracks: col.tracks,
+      tracks: picked,
     );
   }
 

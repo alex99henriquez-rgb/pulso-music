@@ -52,6 +52,8 @@ class CommunityLyricsDao {
 
   /// Best approved lyrics for [track], or the user's own pending/rejected one.
   Future<CommunityLyricsDto?> find(TrackDto track) async {
+    // Community lyrics are keyed by YouTube id; local files have none.
+    if (track.isLocal) return null;
     final data = await _post({
       'accion': 'buscar',
       'video_id': track.id,
@@ -68,6 +70,9 @@ class CommunityLyricsDao {
 
   /// Uploads lyrics in LRC format; they stay pending until approved.
   Future<String> upload(TrackDto track, String lrc, {required String userName}) async {
+    if (track.isLocal) {
+      throw Exception('Compartir letras no está disponible para tu música local.');
+    }
     final data = await _post({
       'accion': 'subir',
       'video_id': track.id,

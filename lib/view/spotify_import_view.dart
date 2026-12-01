@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -60,10 +62,18 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
     _ctrl.start(_link.text);
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool download = false}) async {
+    final tracks = _ctrl.includedTracks;
     final saved = await _ctrl.save(widget.playlists);
     if (!mounted || saved == null) return;
     HapticFeedback.mediumImpact();
+    if (download) {
+      unawaited(widget.downloads.downloadCollection(
+        id: 'playlist:${saved.id}',
+        title: saved.name,
+        tracks: tracks,
+      ));
+    }
     Navigator.of(context).pushReplacement(
       CupertinoPageRoute<void>(
         builder: (_) => LocalPlaylistView(
@@ -114,6 +124,13 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                     itemCount: c.items.length,
                     itemBuilder: (context, i) => _ImportRow(
                       item: c.items[i],
+                      included: c.isIncluded(i),
+                      selectable: c.phase != SpotifyImportPhase.matching &&
+                          c.items[i].chosen != null,
+                      onToggle: () {
+                        HapticFeedback.selectionClick();
+                        c.toggleIncluded(i);
+                      },
                       onTap: c.items[i].status == ImportMatchStatus.pending
                           ? null
                           : () => _openPicker(i),
@@ -317,7 +334,29 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
             Text('Toca una canción para cambiarla o quitarla.', style: secondary.copyWith(fontSize: 12)),
           ],
           if (c.phase == SpotifyImportPhase.ready || c.phase == SpotifyImportPhase.saving) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Marca las canciones que quieres guardar (${c.selectedCount} de ${c.selectableCount}).',
+                    style: secondary.copyWith(fontSize: 12),
+                  ),
+                ),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  onPressed: c.selectableCount == 0
+                      ? null
+                      : () => c.setAllIncluded(c.selectedCount < c.selectableCount),
+                  child: Text(
+                    c.selectedCount < c.selectableCount ? 'Todas' : 'Ninguna',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: CupertinoButton.filled(
@@ -327,6 +366,25 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                     : Text(widget.playlists.bySource('${LocalPlaylistDto.spotifySourcePrefix}${c.playlist!.id}') != null
                         ? 'Actualizar playlist (${c.selectedCount})'
                         : 'Guardar en Biblioteca (${c.selectedCount})'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: CupertinoButton(
+                color: AppleMusicTheme.surface(context),
+                onPressed: c.selectedCount == 0 || c.phase == SpotifyImportPhase.saving
+                    ? null
+                    : () => _save(download: true),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(CupertinoIcons.arrow_down_circle, size: 18, color: AppleMusicTheme.accent),
+                    const SizedBox(width: 6),
+                    Text('Guardar y descargar (${c.selectedCount})',
+                        style: const TextStyle(color: AppleMusicTheme.accent)),
+                  ],
+                ),
               ),
             ),
           ],
@@ -413,9 +471,18 @@ class BetaBadge extends StatelessWidget {
 
 class _ImportRow extends StatelessWidget {
   final ImportItemDto item;
+  final bool included;
+  final bool selectable;
+  final VoidCallback onToggle;
   final VoidCallback? onTap;
 
-  const _ImportRow({required this.item, this.onTap});
+  const _ImportRow({
+    required this.item,
+    required this.included,
+    required this.selectable,
+    required this.onToggle,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -437,9 +504,22 @@ class _ImportRow extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: EdgeInsets.fromLTRB(selectable ? 4 : 16, 6, 16, 6),
         child: Row(
           children: [
+            if (selectable)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 10, 10, 10),
+                  child: Icon(
+                    included ? CupertinoIcons.checkmark_square_fill : CupertinoIcons.square,
+                    size: 22,
+                    color: included ? AppleMusicTheme.accent : AppleMusicTheme.labelTertiary(context),
+                  ),
+                ),
+              ),
             // Only matched rows load artwork, and at thumbnail size.
             chosen != null
                 ? ArtworkImage(thumbs: chosen.thumbs, size: 44, borderRadius: 6, cdnPx: 120)
@@ -463,7 +543,7 @@ class _ImportRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: item.status == ImportMatchStatus.notFound
+                        color: item.status == ImportMatchStatus.notFound || (selectable && !included)
                             ? AppleMusicTheme.labelTertiary(context)
                             : AppleMusicTheme.labelPrimary(context),
                         fontSize: 15,

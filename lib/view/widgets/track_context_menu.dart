@@ -159,8 +159,10 @@ Future<void> showTrackContextMenu(
                                 },
                               ),
                             ],
-                            _divider(),
-                            if (!downloaded)
+                            if (!track.isLocal) _divider(),
+                            if (track.isLocal)
+                              const SizedBox.shrink()
+                            else if (!downloaded)
                               _ContextActionRow(
                                 label: 'Descargar para escuchar offline',
                                 icon: CupertinoIcons.arrow_down_circle,

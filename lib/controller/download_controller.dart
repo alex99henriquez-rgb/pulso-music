@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../dao/download_dao.dart';
+import '../dao/notification_dao.dart';
+import '../dao/progress_notification_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/track_dto.dart';
 
@@ -27,7 +32,25 @@ class DownloadController extends ChangeNotifier {
   List<DownloadEntryDto> _downloads = const [];
   bool _ready = false;
 
-  DownloadController(this._downloadDao);
+  // Notification-shade progress for everything downloading right now
+  // ("session" = from the first queued song until nothing is left).
+  final Set<String> _sessionIds = {};
+  int _sessionDone = 0;
+  int _sessionFailed = 0;
+  bool _sessionCancelled = false;
+  bool _notificationShown = false;
+  bool _askedNotificationPermission = false;
+  Timer? _notificationTimer;
+
+  DownloadController(this._downloadDao) {
+    ProgressNotificationDao.onCancelDownloads = cancelAll;
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _scheduleNotification();
+  }
 
   bool get ready => _ready;
   List<DownloadEntryDto> get downloads => _downloads;
@@ -52,7 +75,9 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool isDownloaded(String videoId) => _downloadDao.isDownloaded(videoId);
+  /// Local-music songs already live on the phone, so they count as downloaded.
+  bool isDownloaded(String videoId) =>
+      videoId.startsWith(TrackDto.localPrefix) || _downloadDao.isDownloaded(videoId);
 
   DownloadTaskDto? taskFor(String videoId) => _activeTasks[videoId];
 
@@ -82,7 +107,9 @@ class DownloadController extends ChangeNotifier {
 
     final job = CollectionDownloadJob(id: id, title: title, total: pending.length);
     _jobs[id] = job;
+    _startSession();
     for (final t in pending) {
+      _sessionIds.add(t.id);
       _activeTasks.putIfAbsent(
         t.id,
         () => DownloadTaskDto(track: t, status: DownloadStatus.queued),
@@ -104,11 +131,16 @@ class DownloadController extends ChangeNotifier {
     } finally {
       if (job.cancelled) {
         // Drop songs that were still waiting; finished ones stay.
-        _activeTasks.removeWhere(
-          (_, task) =>
-              task.status == DownloadStatus.queued &&
-              pending.any((t) => t.id == task.track.id),
-        );
+        final dropped = _activeTasks.entries
+            .where((e) =>
+                e.value.status == DownloadStatus.queued &&
+                pending.any((t) => t.id == e.key))
+            .map((e) => e.key)
+            .toList();
+        for (final videoId in dropped) {
+          _activeTasks.remove(videoId);
+          _sessionIds.remove(videoId);
+        }
       }
       _jobs.remove(id);
       notifyListeners();
@@ -123,12 +155,35 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stops every download: queued songs are dropped right away and the song
+  /// downloading now is the last one ("Detener" in the notification).
+  void cancelAll() {
+    for (final job in _jobs.values) {
+      job.cancelled = true;
+    }
+    final queued = _activeTasks.entries
+        .where((e) => e.value.status == DownloadStatus.queued)
+        .map((e) => e.key)
+        .toList();
+    for (final id in queued) {
+      _activeTasks.remove(id);
+      _sessionIds.remove(id);
+    }
+    _sessionCancelled = true;
+    notifyListeners();
+  }
+
   Future<void> downloadTrack(TrackDto track) async {
+    if (track.isLocal) return; // already a file on the phone
     if (_downloadDao.isDownloaded(track.id)) {
-      _activeTasks.remove(track.id);
+      if (_activeTasks.remove(track.id) != null && _sessionIds.contains(track.id)) {
+        _sessionDone++;
+      }
       return;
     }
     if (_activeTasks[track.id]?.status == DownloadStatus.downloading) return;
+    _startSession();
+    _sessionIds.add(track.id);
 
     _activeTasks[track.id] = DownloadTaskDto(
       track: track,
@@ -151,14 +206,110 @@ class DownloadController extends ChangeNotifier {
       );
       _activeTasks.remove(track.id);
       _downloads = _downloadDao.allDownloads;
+      _sessionDone++;
     } catch (e) {
       _activeTasks[track.id] = DownloadTaskDto(
         track: track,
         status: DownloadStatus.failed,
         error: e.toString(),
       );
+      _sessionFailed++;
     }
     notifyListeners();
+  }
+
+  // ------------------------------------------------- Notification progress
+
+  void _startSession() {
+    if (_askedNotificationPermission) return;
+    _askedNotificationPermission = true;
+    // Android 13+: the progress bar needs notification permission.
+    unawaited(() async {
+      if (!await NotificationDao.hasPermission()) {
+        await NotificationDao.requestPermission();
+      }
+    }());
+  }
+
+  void _scheduleNotification() {
+    if (_notificationTimer != null) return;
+    // Android drops updates faster than ~5/s; twice a second is plenty.
+    _notificationTimer = Timer(const Duration(milliseconds: 500), () {
+      _notificationTimer = null;
+      _syncNotification();
+    });
+  }
+
+  void _syncNotification() {
+    final running = _activeTasks.values
+        .where((t) =>
+            t.status == DownloadStatus.downloading ||
+            t.status == DownloadStatus.queued)
+        .toList();
+
+    if (running.isEmpty) {
+      if (_notificationShown) {
+        final done = _sessionDone;
+        final failed = _sessionFailed;
+        String? title;
+        String? text;
+        if (!_sessionCancelled && done + failed > 0) {
+          if (done + failed == 1) {
+            title = done == 1 ? 'Canción descargada' : 'No se pudo descargar';
+            text = _lastTitle;
+          } else {
+            title = 'Descarga completa';
+            text = '$done ${done == 1 ? 'canción lista' : 'canciones listas'} para escuchar sin conexión'
+                '${failed > 0 ? ' · $failed con error' : ''}';
+          }
+        }
+        unawaited(ProgressNotificationDao.downloadDone(title: title, text: text));
+      }
+      _notificationShown = false;
+      _sessionIds.clear();
+      _sessionDone = 0;
+      _sessionFailed = 0;
+      _sessionCancelled = false;
+      return;
+    }
+
+    final current = running.firstWhere(
+      (t) => t.status == DownloadStatus.downloading,
+      orElse: () => running.first,
+    );
+    _lastTitle = current.track.title;
+    final total = math.max(_sessionIds.length, 1);
+    final finished = math.min(_sessionDone + _sessionFailed, total);
+    final partial =
+        current.status == DownloadStatus.downloading ? current.progress : 0.0;
+    final progress = ((finished + partial) / total).clamp(0.0, 1.0);
+    final job = _jobs.values.where((j) => !j.cancelled).firstOrNull;
+
+    final String title;
+    final String text;
+    if (total == 1) {
+      title = 'Descargando "${current.track.title}"';
+      text = current.track.artistLine;
+    } else {
+      title = 'Descargando ${math.min(finished + 1, total)} de $total';
+      text = job != null
+          ? '${job.title} · ${current.track.title}'
+          : current.track.title;
+    }
+    _notificationShown = true;
+    unawaited(ProgressNotificationDao.downloadProgress(
+      title: _sessionCancelled ? 'Deteniendo descargas…' : title,
+      text: text,
+      progress: progress,
+    ));
+  }
+
+  String? _lastTitle;
+
+  @override
+  void dispose() {
+    _notificationTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> downloadMany(List<TrackDto> tracks) async {

@@ -44,6 +44,16 @@ class ArtworkImage extends StatelessWidget {
       final wide = thumbs.isNotEmpty && thumbs.last.aspectRatio > 1.05;
       if (url == null || url.isEmpty) {
         child = _placeholder();
+      } else if (url.startsWith('file://')) {
+        // "Música local" covers extracted to the app's storage.
+        child = Image.file(
+          File(Uri.parse(url).toFilePath()),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          cacheWidth: decodePx,
+          errorBuilder: (_, _, _) => _placeholder(),
+        );
       } else {
         child = CachedNetworkImage(
           imageUrl: url,

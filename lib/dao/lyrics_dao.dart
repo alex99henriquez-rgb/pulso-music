@@ -37,7 +37,8 @@ class LyricsDao {
 
     final results = await Future.wait<List<LyricsDto>>([
       _fetchUnison(
-        videoId: track.id,
+        // A local song's id is a file path: never send it anywhere.
+        videoId: track.isLocal ? '' : track.id,
         song: track.title,
         artist: track.artistLine,
         album: track.album?.name,
@@ -48,7 +49,10 @@ class LyricsDao {
         mainArtist: mainArtist,
         durationSec: durationSec,
       ).catchError((_) => <LyricsDto>[]),
-      _fetchYoutubePlain(track.id).catchError((_) => <LyricsDto>[]),
+      if (track.isLocal)
+        Future.value(<LyricsDto>[])
+      else
+        _fetchYoutubePlain(track.id).catchError((_) => <LyricsDto>[]),
     ]);
 
     final all = <LyricsDto>[
