@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dto/spotify_import_dto.dart';
 import '../dto/track_dto.dart';
+import 'apple_music_import_dao.dart';
 import 'spotify_matcher.dart';
 import 'ytm_dao.dart';
 
@@ -50,6 +51,47 @@ class SpotifyImportDao {
     return null;
   }
 
+  static final RegExp _shortLink = RegExp(
+      r'https?://(?:spotify\.link|spotify\.app\.link)/[A-Za-z0-9_-]+',
+      caseSensitive: false);
+
+  /// Short share links (`spotify.link/…`) that some phones' share sheet
+  /// produces instead of `open.spotify.com/playlist/…`.
+  static bool isShortLink(String input) => _shortLink.hasMatch(input);
+
+  /// "Tus me gusta" (`open.spotify.com/collection/tracks`) isn't a playlist.
+  static bool isLikedSongsLink(String input) =>
+      input.contains('collection/tracks') || input.contains(':collection');
+
+  /// Follows a short link to the playlist id it points to.
+  Future<String?> expandShortLink(String input) async {
+    final m = _shortLink.firstMatch(input);
+    if (m == null) return null;
+    var url = Uri.parse(m.group(0)!);
+    for (var hop = 0; hop < 6; hop++) {
+      final req = http.Request('GET', url)
+        ..followRedirects = false
+        ..headers['User-Agent'] = _ua;
+      final resp = await _http.send(req).timeout(const Duration(seconds: 10));
+      final location = resp.headers['location'];
+      if (location != null && location.isNotEmpty) {
+        await resp.stream.drain<void>();
+        final id = parsePlaylistId(location);
+        if (id != null) return id;
+        url = url.resolve(location);
+        continue;
+      }
+      // Branch.io answers 200 with the destination inside the HTML.
+      final body = await resp.stream.bytesToString();
+      return parsePlaylistId(body);
+    }
+    return null;
+  }
+
+  /// Public Apple Music playlist; its songs match like Spotify's.
+  Future<SpotifyPlaylistDto> fetchApplePlaylist(String storefront, String playlistId) =>
+      AppleMusicImportDao(_http).fetchPlaylist(storefront, playlistId);
+
   Future<SpotifyPlaylistDto> fetchPlaylist(String playlistId) async {
     final uri = Uri.parse('https://open.spotify.com/embed/playlist/$playlistId');
     final resp = await _http.get(uri, headers: {
@@ -59,7 +101,10 @@ class SpotifyImportDao {
 
     if (resp.statusCode == 404) {
       throw const SpotifyImportException(
-          'No encontramos esa playlist. ¿Es pública?');
+          'No encontramos esa playlist. Revisa que sea pública en Spotify. '
+          'Las listas que arma Spotify para ti, como '
+          'Daily Mix o Descubrimiento semanal, no se pueden importar: '
+          'agrégalas primero a una playlist tuya.');
     }
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw SpotifyImportException(
@@ -73,7 +118,7 @@ class SpotifyImportDao {
           'No pudimos leer la playlist. Spotify pudo haber cambiado su página.');
     }
     if (playlist.tracks.isEmpty) {
-      throw const SpotifyImportException('La playlist está vacía o es privada.');
+      throw const SpotifyImportException('La playlist está vacía o es privada. Revisa que sea pública en Spotify.');
     }
     return playlist;
   }

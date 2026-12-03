@@ -9,21 +9,27 @@ import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/spotify_import_controller.dart';
+import '../dao/apple_music_import_dao.dart';
 import '../dao/spotify_import_dao.dart';
 import '../dao/ytm_dao.dart';
-import '../dto/playlist_dto.dart';
 import '../dto/spotify_import_dto.dart';
 import '../dto/track_dto.dart';
 import 'local_playlist_view.dart';
 import 'widgets/artwork_image.dart';
 
-/// "Importar de Spotify (Beta)": paste a public playlist link, Apolo finds
-/// every song on YouTube Music and saves it as a library playlist.
+/// "Importar de Spotify / Apple Music (Beta)": paste a public playlist link,
+/// Apolo finds every song on YouTube Music and saves it as a library playlist.
 class SpotifyImportView extends StatefulWidget {
   final YtmDao ytmDao;
   final PlaylistController playlists;
   final PlayerController player;
   final DownloadController downloads;
+
+  /// Which service the screen explains (any supported link still works).
+  final ImportSource source;
+
+  /// Link to start with (e.g. shared to Apolo).
+  final String? initialLink;
 
   const SpotifyImportView({
     super.key,
@@ -31,6 +37,8 @@ class SpotifyImportView extends StatefulWidget {
     required this.playlists,
     required this.player,
     required this.downloads,
+    this.source = ImportSource.spotify,
+    this.initialLink,
   });
 
   @override
@@ -41,6 +49,25 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
   late final SpotifyImportController _ctrl =
       SpotifyImportController(SpotifyImportDao(widget.ytmDao));
   final TextEditingController _link = TextEditingController();
+
+  bool get _isApple => widget.source == ImportSource.appleMusic;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialLink?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      _link.text = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _start();
+      });
+    }
+  }
+
+  static bool _looksImportable(String text) =>
+      SpotifyImportDao.parsePlaylistId(text) != null ||
+      SpotifyImportDao.isShortLink(text) ||
+      AppleMusicImportDao.parsePlaylist(text) != null;
 
   @override
   void dispose() {
@@ -54,7 +81,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
     final text = data?.text?.trim() ?? '';
     if (text.isEmpty) return;
     _link.text = text;
-    if (SpotifyImportDao.parsePlaylistId(text) != null) _start();
+    if (_looksImportable(text)) _start();
   }
 
   void _start() {
@@ -81,6 +108,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
           playlists: widget.playlists,
           player: widget.player,
           downloads: widget.downloads,
+          ytmDao: widget.ytmDao,
         ),
       ),
     );
@@ -93,7 +121,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
         middle: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Importar de Spotify'),
+            Text('Importar de ${widget.source.label}'),
             const SizedBox(width: 6),
             const BetaBadge(),
           ],
@@ -209,13 +237,20 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                 fontWeight: FontWeight.w700,
               )),
           const SizedBox(height: 8),
-          Text('1. En Spotify abre la playlist → ••• → Compartir → Copiar enlace.', style: style),
+          Text(
+              _isApple
+                  ? '1. En Apple Music abre la playlist → ••• → Compartir → Copiar.'
+                  : '1. En Spotify abre la playlist → ••• → Compartir → Copiar enlace.',
+              style: style),
           Text('2. Pégalo aquí. Apolo busca cada canción en su catálogo.', style: style),
           Text('3. Revisa las dudosas y guárdala en tu Biblioteca.', style: style),
           const SizedBox(height: 12),
           Text(
-            'Función en prueba: la playlist debe ser pública y por ahora se importan '
-            'hasta 100 canciones. Algunas pueden no encontrarse.',
+            _isApple
+                ? 'Función en prueba: la playlist debe estar compartida (pública). '
+                    'Apple Music muestra hasta 100 canciones por playlist. Algunas pueden no encontrarse.'
+                : 'Función en prueba: la playlist debe ser pública y por ahora se importan '
+                    'hasta 100 canciones. Algunas pueden no encontrarse.',
             style: style.copyWith(fontSize: 12.5, color: AppleMusicTheme.labelTertiary(context)),
           ),
         ],
@@ -326,7 +361,9 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
           ),
           if (c.playlist!.maybeTruncated) ...[
             const SizedBox(height: 6),
-            Text('Spotify solo mostró las primeras 100 canciones de esta playlist.',
+            Text(
+                '${c.playlist!.source.label} solo mostró las primeras ${c.playlist!.tracks.length} '
+                'canciones de esta playlist${c.playlist!.totalTracks != null ? ' (tiene ${c.playlist!.totalTracks})' : ''}.',
                 style: secondary.copyWith(fontSize: 12)),
           ],
           if (c.reviewCount > 0 && !matching) ...[
@@ -363,7 +400,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                 onPressed: c.selectedCount == 0 || c.phase == SpotifyImportPhase.saving ? null : _save,
                 child: c.phase == SpotifyImportPhase.saving
                     ? const CupertinoActivityIndicator(color: CupertinoColors.white)
-                    : Text(widget.playlists.bySource('${LocalPlaylistDto.spotifySourcePrefix}${c.playlist!.id}') != null
+                    : Text(widget.playlists.bySource(c.playlist!.sourceId) != null
                         ? 'Actualizar playlist (${c.selectedCount})'
                         : 'Guardar en Biblioteca (${c.selectedCount})'),
               ),
@@ -410,7 +447,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
         title: Text('${item.spotify.title} — ${item.spotify.artistLine}'),
         message: Text(item.candidates.isEmpty
             ? 'No encontramos esta canción en el catálogo.'
-            : 'Elige la versión correcta (Spotify: ${_fmt(item.spotify.durationSeconds)})'),
+            : 'Elige la versión correcta (${_ctrl.playlist?.source.label ?? 'original'}: ${_fmt(item.spotify.durationSeconds)})'),
         actions: [
           for (final t in item.candidates)
             CupertinoActionSheetAction(

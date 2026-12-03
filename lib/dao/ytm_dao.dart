@@ -437,6 +437,9 @@ class YtmDao {
       }
     }
 
+    // Long playlists come in pages of 100: follow the continuation tokens.
+    if (!isAlbum) await _appendPlaylistPages(trackItems);
+
     final title = _text(header['title']) ?? '';
     final subtitle = _text(header['subtitle']) ?? '';
     final description = _text(header['description']?['musicDescriptionShelfRenderer']?['description']) ??
@@ -477,6 +480,30 @@ class YtmDao {
       tracks: tracks,
       count: tracks.length,
     );
+  }
+
+  /// Replaces a trailing `continuationItemRenderer` in [items] with the
+  /// following pages (up to [maxPages], ~100 songs each).
+  Future<void> _appendPlaylistPages(List<dynamic> items, {int maxPages = 30}) async {
+    for (var page = 0; page < maxPages && items.isNotEmpty; page++) {
+      final last = _map(items.last);
+      final token = last['continuationItemRenderer']?['continuationEndpoint']
+          ?['continuationCommand']?['token'] as String?;
+      if (token == null) return;
+      items.removeLast();
+      try {
+        final resp = await _api.call('browse', {'continuation': token});
+        final actions = _list(resp['onResponseReceivedActions']);
+        final more = actions.isNotEmpty
+            ? _list(actions[0]['appendContinuationItemsAction']?['continuationItems'])
+            : _list(resp['continuationContents']?['musicPlaylistShelfContinuation']
+                ?['contents']);
+        if (more.isEmpty) return;
+        items.addAll(more);
+      } catch (_) {
+        return; // keep what we already have
+      }
+    }
   }
 
   // ------------------------------------------------------------------ Artist
@@ -638,6 +665,94 @@ class YtmDao {
       }
     }
     return tracks;
+  }
+
+  /// Songs of a YouTube Mix (`RD…` list, e.g. `RD<videoId>`), the seed song
+  /// first. Mixes aren't browsable playlists, so they're read from the
+  /// watch queue and its continuations (up to [limit] songs).
+  Future<List<TrackDto>> fetchMix(String playlistId, {String? videoId, int limit = 100}) async {
+    final tracks = <TrackDto>[];
+    final seen = <String>{};
+
+    void addAll(List<dynamic> items) {
+      for (final raw in items) {
+        var r = _map(raw['playlistPanelVideoRenderer']);
+        if (r.isEmpty) {
+          r = _map(
+            raw['playlistPanelVideoWrapperRenderer']?['primaryRenderer']
+                ?['playlistPanelVideoRenderer'],
+          );
+        }
+        final t = _parsePanelItem(r);
+        if (t != null && seen.add(t.id) && tracks.length < limit) tracks.add(t);
+      }
+    }
+
+    String? tokenOf(Map<String, dynamic> panel) {
+      final conts = _list(panel['continuations']);
+      if (conts.isEmpty) return null;
+      final c = _map(conts.first);
+      return (c['nextRadioContinuationData']?['continuation'] ??
+          c['nextContinuationData']?['continuation']) as String?;
+    }
+
+    final resp = await _api.call('next', {
+      'playlistId': playlistId,
+      'videoId': ?videoId,
+      'enablePersistentPlaylistPanel': true,
+      'isAudioOnly': true,
+    });
+    var panel = _map(
+      resp['contents']?['singleColumnMusicWatchNextResultsRenderer']?['tabbedRenderer']
+          ?['watchNextTabbedResultsRenderer']?['tabs']?[0]?['tabRenderer']?['content']
+          ?['musicQueueRenderer']?['content']?['playlistPanelRenderer'],
+    );
+    addAll(_list(panel['contents']));
+
+    for (var page = 0; page < 3 && tracks.length < limit; page++) {
+      final token = tokenOf(panel);
+      if (token == null) break;
+      try {
+        final more = await _api.call('next', {
+          'playlistId': playlistId,
+          'continuation': token,
+          'enablePersistentPlaylistPanel': true,
+          'isAudioOnly': true,
+        });
+        panel = _map(more['continuationContents']?['playlistPanelContinuation']);
+        final before = tracks.length;
+        addAll(_list(panel['contents']));
+        if (tracks.length == before) break;
+      } catch (_) {
+        break; // keep what we already have
+      }
+    }
+    return tracks;
+  }
+
+  /// Title, artists and artwork of one video (for a shared YouTube link).
+  Future<TrackDto?> fetchTrack(String videoId) async {
+    final resp = await _api.call('next', {
+      'videoId': videoId,
+      'isAudioOnly': true,
+    });
+    final panel = _map(
+      resp['contents']?['singleColumnMusicWatchNextResultsRenderer']?['tabbedRenderer']
+          ?['watchNextTabbedResultsRenderer']?['tabs']?[0]?['tabRenderer']?['content']
+          ?['musicQueueRenderer']?['content']?['playlistPanelRenderer'],
+    );
+    for (final raw in _list(panel['contents'])) {
+      var r = _map(raw['playlistPanelVideoRenderer']);
+      if (r.isEmpty) {
+        r = _map(
+          raw['playlistPanelVideoWrapperRenderer']?['primaryRenderer']
+              ?['playlistPanelVideoRenderer'],
+        );
+      }
+      final t = _parsePanelItem(r);
+      if (t != null && t.id == videoId) return t;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------ YTM Lyrics Tab
@@ -976,7 +1091,10 @@ class YtmDao {
     final out = <MediaLinkDto>[];
     for (final run in _list(_map(obj)['runs'])) {
       final txt = (run['text'] as String?)?.trim() ?? '';
-      if (txt.isEmpty || txt == '•' || txt == '&' || txt == ',' || _isKindLabel(txt)) {
+      // Separators between artists ("A, B y C", "A & B", "A and B").
+      if (txt.isEmpty ||
+          const {'•', '&', ',', 'y', 'and', 'e', 'x'}.contains(txt.toLowerCase()) ||
+          _isKindLabel(txt)) {
         continue;
       }
       final bid = run['navigationEndpoint']?['browseEndpoint']?['browseId'] as String?;

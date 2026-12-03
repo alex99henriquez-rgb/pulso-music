@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../dao/apple_music_import_dao.dart';
 import '../dao/spotify_import_dao.dart';
 import '../dto/playlist_dto.dart';
 import '../dto/spotify_import_dto.dart';
@@ -10,7 +11,7 @@ import 'playlist_controller.dart';
 
 enum SpotifyImportPhase { idle, loading, matching, ready, saving, error }
 
-/// Drives "Importar playlist de Spotify (Beta)".
+/// Drives "Importar playlist de Spotify / Apple Music (Beta)".
 ///
 /// Gentle on weak devices: at most [_parallel] searches in flight, a short
 /// pause between searches, and UI updates coalesced to ~5 per second instead
@@ -93,11 +94,46 @@ class SpotifyImportController extends ChangeNotifier {
       phase == SpotifyImportPhase.saving;
 
   Future<void> start(String input) async {
-    final id = SpotifyImportDao.parsePlaylistId(input);
-    if (id == null) {
-      _fail('Ese no parece un link de playlist de Spotify.');
+    if (AppleMusicImportDao.isAppleMusicLink(input)) {
+      final apple = AppleMusicImportDao.parsePlaylist(input);
+      if (apple == null) {
+        _fail(input.contains('/album/') || input.contains('/song/')
+            ? 'Por ahora solo se pueden importar playlists, no álbumes ni canciones sueltas.'
+            : input.contains('/library/')
+                ? 'Ese link es de tu biblioteca privada. En Apple Music abre la playlist, '
+                    'toca ••• › Compartir › Copiar y pega ese link.'
+                : 'Ese no parece un link de playlist de Apple Music.');
+        return;
+      }
+      await _load(() => _dao.fetchApplePlaylist(apple.$1, apple.$2), 'Apple Music');
       return;
     }
+    if (SpotifyImportDao.isLikedSongsLink(input)) {
+      _fail('"Tus me gusta" no se puede importar directo. En Spotify, '
+          'selecciona tus canciones, agrégalas a una playlist pública y '
+          'comparte el link de esa playlist.');
+      return;
+    }
+    var id = SpotifyImportDao.parsePlaylistId(input);
+    if (id == null && SpotifyImportDao.isShortLink(input)) {
+      phase = SpotifyImportPhase.loading;
+      error = null;
+      _notifyNow();
+      try {
+        id = await _dao.expandShortLink(input);
+      } catch (_) {}
+    }
+    if (id == null) {
+      _fail(input.contains('/album/') || input.contains('/track/')
+          ? 'Por ahora solo se pueden importar playlists, no álbumes ni canciones sueltas.'
+          : 'Ese no parece un link de playlist de Spotify.');
+      return;
+    }
+    final playlistId = id;
+    await _load(() => _dao.fetchPlaylist(playlistId), 'Spotify');
+  }
+
+  Future<void> _load(Future<SpotifyPlaylistDto> Function() fetch, String service) async {
     final gen = ++_generation;
     phase = SpotifyImportPhase.loading;
     error = null;
@@ -107,7 +143,7 @@ class SpotifyImportController extends ChangeNotifier {
     _notifyNow();
 
     try {
-      final pl = await _dao.fetchPlaylist(id);
+      final pl = await fetch();
       if (gen != _generation) return;
       playlist = pl;
       items = [for (final t in pl.tracks) ImportItemDto(spotify: t)];
@@ -118,7 +154,7 @@ class SpotifyImportController extends ChangeNotifier {
       if (gen == _generation) _fail(e.message);
     } catch (_) {
       if (gen == _generation) {
-        _fail('No hay conexión o Spotify no respondió. Intenta de nuevo.');
+        _fail('No hay conexión o $service no respondió. Intenta de nuevo.');
       }
     }
   }
@@ -194,7 +230,7 @@ class SpotifyImportController extends ChangeNotifier {
     _notifyNow();
     try {
       final saved = await playlists.saveDownloadedCollection(
-        sourceId: '${LocalPlaylistDto.spotifySourcePrefix}${pl.id}',
+        sourceId: pl.sourceId,
         name: pl.name,
         thumbs: [
           if (pl.coverUrl != null) ThumbDto(url: pl.coverUrl!, width: 300, height: 300),

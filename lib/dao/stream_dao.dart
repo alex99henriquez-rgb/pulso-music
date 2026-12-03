@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../dto/stream_dto.dart';
+import '../dto/track_dto.dart';
 import 'innertube_dao.dart';
 
 /// Direct InnerTube `/player` DAO using VISIONOS client (ported from ytm-rs/src/innertube.rs).
@@ -18,6 +19,10 @@ class StreamDao {
 
   StreamDao(this._api, {http.Client? client})
       : _http = client ?? _api.httpClient;
+
+  /// Song search used to find another upload of an age-restricted track
+  /// (wired to `YtmDao.searchTracks` in main).
+  Future<List<TrackDto>> Function(String query)? substituteSearch;
 
   /// InnerTube clients tried in order. VISIONOS is the main one (also gives
   /// HLS); IOS and ANDROID_VR return plain URLs too and are used when YouTube
@@ -71,11 +76,94 @@ class StreamDao {
   ///
   /// [skipClients] lets a caller retry with a different client than the one
   /// whose stream just failed to play.
+  ///
+  /// When YouTube asks to confirm the age (no anonymous client can play it)
+  /// and [track] is given, another upload of the same song is looked up and
+  /// its audio is returned instead.
   Future<ResolvedAudioDto> resolveAudio(
     String videoId, {
     bool preferOpus = false,
     bool preferHls = false,
     Set<String> skipClients = const {},
+    TrackDto? track,
+    StreamQuality quality = StreamQuality.high,
+  }) async {
+    try {
+      return await _resolveAudio(videoId,
+          preferOpus: preferOpus,
+          preferHls: preferHls,
+          skipClients: skipClients,
+          quality: quality);
+    } on StreamRefusedException catch (e, st) {
+      if (!e.isAgeGate || track == null) rethrow;
+      final sub = await _resolveSubstitute(track,
+          preferOpus: preferOpus, preferHls: preferHls, quality: quality);
+      if (sub == null) Error.throwWithStackTrace(e, st);
+      return sub;
+    }
+  }
+
+  /// Tries up to three other uploads of [track] (same title and artist,
+  /// similar length) and returns the first one that resolves.
+  Future<ResolvedAudioDto?> _resolveSubstitute(
+    TrackDto track, {
+    required bool preferOpus,
+    required bool preferHls,
+    StreamQuality quality = StreamQuality.high,
+  }) async {
+    final search = substituteSearch;
+    if (search == null) return null;
+    final artist = track.artists.isNotEmpty ? track.artists.first.name : '';
+    List<TrackDto> found;
+    try {
+      found = await search('${track.title} $artist'.trim());
+    } catch (_) {
+      return null;
+    }
+    final wantTitle = _norm(track.title);
+    final wantArtist = _norm(artist);
+    if (wantTitle.isEmpty) return null;
+    final candidates = found.where((t) {
+      if (t.id == track.id || t.isLocal) return false;
+      final title = _norm(t.title);
+      if (!(title.contains(wantTitle) || wantTitle.contains(title))) {
+        return false;
+      }
+      if (wantArtist.isNotEmpty &&
+          !t.artists.any((a) {
+            final n = _norm(a.name);
+            return n.contains(wantArtist) || wantArtist.contains(n);
+          })) {
+        return false;
+      }
+      final a = track.durationSeconds, b = t.durationSeconds;
+      if (a != null && a > 0 && b != null && b > 0 && (a - b).abs() > 10) {
+        return false;
+      }
+      return true;
+    }).take(3);
+
+    for (final c in candidates) {
+      try {
+        return await _resolveAudio(c.id,
+            preferOpus: preferOpus, preferHls: preferHls, quality: quality);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static String _norm(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), '')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
+
+  Future<ResolvedAudioDto> _resolveAudio(
+    String videoId, {
+    required bool preferOpus,
+    required bool preferHls,
+    Set<String> skipClients = const {},
+    StreamQuality quality = StreamQuality.high,
   }) async {
     final (resp, client) = await _playerWithFallback(videoId, skipClients);
 
@@ -85,7 +173,8 @@ class StreamDao {
     }
 
     final progressive =
-        _extractProgressiveAudio(resp, client, preferOpus: preferOpus);
+        _extractProgressiveAudio(resp, client,
+            preferOpus: preferOpus, quality: quality);
     if (progressive != null) {
       // Quick probe of first 16 KiB to ensure googlevideo doesn't return 403 on this network
       if (await probeProgressive(progressive)) {
@@ -275,6 +364,7 @@ class StreamDao {
     Map<String, dynamic> resp,
     _YtClient client, {
     required bool preferOpus,
+    StreamQuality quality = StreamQuality.high,
   }) {
     final streaming = resp['streamingData'] as Map<String, dynamic>?;
     final formats = (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
@@ -291,9 +381,16 @@ class StreamDao {
     // Prefer highest-quality bitrates first:
     // 141 = 256kbps AAC-LC, 251 = 160kbps Opus, 140 = 128kbps AAC-LC,
     // 250 = 70kbps Opus, 139 = 48kbps HE-AAC (last resort only).
-    final itags = preferOpus
-        ? const [141, 251, 140, 250, 139]
-        : const [141, 140, 251, 250, 139];
+    // Data saver: 249/250 = ~50/70 kbps Opus, 139 = 48 kbps HE-AAC.
+    final itags = switch (quality) {
+      StreamQuality.saver => const [250, 249, 139, 140, 251, 141],
+      StreamQuality.normal => preferOpus
+          ? const [140, 251, 250, 141, 139]
+          : const [140, 141, 251, 250, 139],
+      StreamQuality.high => preferOpus
+          ? const [141, 251, 140, 250, 139]
+          : const [141, 140, 251, 250, 139],
+    };
 
     for (final wanted in itags) {
       final matches = formats

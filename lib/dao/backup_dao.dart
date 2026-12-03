@@ -19,6 +19,23 @@ class BackupStatusInfo {
   });
 }
 
+/// A place the user can choose to keep downloaded music in.
+class MusicStorageOption {
+  final String label;
+  final String path;
+  final bool removable;
+
+  /// App-specific folder on the SD card: Android deletes it on uninstall.
+  final bool wipedOnUninstall;
+
+  const MusicStorageOption({
+    required this.label,
+    required this.path,
+    this.removable = false,
+    this.wipedOnUninstall = false,
+  });
+}
+
 /// Manages persistent storage paths for downloaded music and automatic/pre-update
 /// backups of the local database and user configuration so app updates or
 /// reinstalls never lose songs, profiles, playlists, or settings.
@@ -37,6 +54,7 @@ class BackupDao {
     'apolo_search_history.json',
     'apolo_lyrics_style.txt',
     'apolo_equalizer.json',
+    'apolo_playback.json',
     'apolo_client_id.txt',
     'whatsapp_invite_seen.flag',
     _userSetupFlag,
@@ -52,17 +70,80 @@ class BackupDao {
   /// Once a writable path is chosen, it is saved in `apolo_storage_config.json`
   /// (both internally and in the backup directory) so future updates conserve
   /// the exact same route.
+  /// App-private folders on the phone's own storage are wiped on uninstall,
+  /// so they're never kept as the music folder. The SD card's app folder is
+  /// allowed when the user picks it explicitly.
   static bool _isAppPrivateAndroidPath(String path) =>
-      path.contains('/Android/data/') || path.contains('/data/user/');
+      (path.contains('/Android/data/') && path.startsWith('/storage/emulated/')) ||
+      path.contains('/data/user/');
+
+  static const String _preferredKey = 'musicBasePathPreferred';
+
+  /// Folders the user can pick for downloads: the phone's Music folder and,
+  /// when an SD card is inserted, a folder on it.
+  static Future<List<MusicStorageOption>> musicStorageOptions() async {
+    final options = <MusicStorageOption>[];
+    if (!Platform.isAndroid) return options;
+    final internal = Directory(_androidPublicMusic);
+    if (await _ensureWritable(internal)) {
+      options.add(const MusicStorageOption(
+          label: 'Teléfono', path: _androidPublicMusic));
+    }
+    List<Directory> appDirs = const [];
+    try {
+      appDirs = await getExternalStorageDirectories() ?? const [];
+    } catch (_) {}
+    for (final appDir in appDirs) {
+      // /storage/<volume>/Android/data/<pkg>/files
+      final path = appDir.path;
+      if (path.startsWith('/storage/emulated/')) continue;
+      final cut = path.indexOf('/Android/data/');
+      if (cut <= 0) continue;
+      final volume = path.substring(0, cut);
+      final public = Directory('$volume/Music/Apolo');
+      if (await _ensureWritable(public)) {
+        options.add(MusicStorageOption(
+            label: 'Tarjeta SD', path: public.path, removable: true));
+        continue;
+      }
+      final private = Directory('$path/ApoloMusic');
+      if (await _ensureWritable(private)) {
+        options.add(MusicStorageOption(
+          label: 'Tarjeta SD',
+          path: private.path,
+          removable: true,
+          wipedOnUninstall: true,
+        ));
+      }
+    }
+    return options;
+  }
+
+  /// Saves [path] as the music folder the user chose. It's kept even while
+  /// the SD card is out, so the songs show up again once it's back.
+  static Future<void> setPreferredMusicBase(String path) async {
+    final appDir = await getApplicationDocumentsDirectory();
+    await _saveStorageConfig(appDir, musicBasePath: path, preferredPath: path);
+  }
 
   static Future<Directory> resolveMusicBaseDir() async {
     final appDir = await getApplicationDocumentsDirectory();
 
-    // 1. Check if a persistent (non-sandboxed) music path was already saved.
     final saved = await _readSavedStorageConfig(appDir);
+
+    // 0. A folder the user picked (e.g. the SD card). While it's missing
+    //    (card removed) fall back below without forgetting the choice.
+    final preferred = saved[_preferredKey] as String?;
+    if (preferred != null && preferred.isNotEmpty) {
+      final dir = Directory(preferred);
+      if (await _ensureWritable(dir)) return dir;
+    }
+
+    // 1. Check if a persistent (non-sandboxed) music path was already saved.
     final savedMusicPath = saved['musicBasePath'] as String?;
     if (savedMusicPath != null &&
         savedMusicPath.isNotEmpty &&
+        savedMusicPath != preferred &&
         (!Platform.isAndroid || !_isAppPrivateAndroidPath(savedMusicPath))) {
       final dir = Directory(savedMusicPath);
       if (await _ensureWritable(dir)) {
@@ -480,11 +561,14 @@ class BackupDao {
     Directory appDir, {
     required String musicBasePath,
     String? backupPath,
+    String? preferredPath,
   }) async {
     final existing = await _readSavedStorageConfig(appDir);
+    final preferred = preferredPath ?? existing[_preferredKey];
     final payload = jsonEncode({
       'musicBasePath': musicBasePath,
       'backupPath': backupPath ?? existing['backupPath'],
+      _preferredKey: ?preferred,
       'updatedAt': DateTime.now().toIso8601String(),
     });
     try {

@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/equalizer_controller.dart';
+import '../controller/player_controller.dart';
+import '../dto/stream_dto.dart';
 import '../controller/profile_controller.dart';
 import '../dao/backup_dao.dart';
 import '../dao/update_dao.dart';
@@ -20,12 +22,14 @@ class SettingsView extends StatefulWidget {
   final ProfileController profiles;
   final DownloadController downloads;
   final EqualizerController? equalizer;
+  final PlayerController? player;
 
   const SettingsView({
     super.key,
     required this.profiles,
     required this.downloads,
     this.equalizer,
+    this.player,
   });
 
   static Future<void> open(
@@ -33,6 +37,7 @@ class SettingsView extends StatefulWidget {
     required ProfileController profiles,
     required DownloadController downloads,
     EqualizerController? equalizer,
+    PlayerController? player,
   }) {
     return Navigator.of(context).push(
       CupertinoPageRoute<void>(
@@ -40,6 +45,7 @@ class SettingsView extends StatefulWidget {
           profiles: profiles,
           downloads: downloads,
           equalizer: equalizer,
+          player: player,
         ),
       ),
     );
@@ -60,6 +66,7 @@ class _SettingsViewState extends State<SettingsView> {
   String? _profileMsg;
   String? _importMsg;
   String? _recoverMsg;
+  String? _storageMsg;
   BackupStatusInfo? _backupInfo;
 
   @override
@@ -80,6 +87,82 @@ class _SettingsViewState extends State<SettingsView> {
     if (mounted) {
       setState(() => _backupInfo = info);
     }
+  }
+
+  /// "Teléfono" or "Tarjeta SD" for the current music folder.
+  String get _storageLabel {
+    final path = _backupInfo?.musicBasePath ?? '';
+    final onSd = path.startsWith('/storage/') && !path.startsWith('/storage/emulated/');
+    return onSd ? 'Tarjeta SD' : 'Teléfono';
+  }
+
+  Future<void> _chooseStorage() async {
+    setState(() => _storageMsg = null);
+    final options = await BackupDao.musicStorageOptions();
+    if (!mounted) return;
+    final now = _backupInfo?.musicBasePath;
+    if (now != null &&
+        _storageLabel == 'Teléfono' &&
+        !options.any((o) => o.path == now)) {
+      options.insert(0, MusicStorageOption(label: 'Teléfono', path: now));
+    }
+    if (!options.any((o) => o.removable)) {
+      setState(() => _storageMsg =
+          'No detectamos una tarjeta SD. Insértala y vuelve a intentarlo.');
+      return;
+    }
+    final current = _backupInfo?.musicBasePath;
+    final picked = await showCupertinoModalPopup<MusicStorageOption>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('Guardar descargas en'),
+        message: const Text(
+            'Las canciones que ya descargaste se moverán a la nueva ubicación.'),
+        actions: [
+          for (final o in options)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(ctx, o),
+              child: Text(o.path == current ? '${o.label}  ✓' : o.label),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
+      ),
+    );
+    if (picked == null || picked.path == current || !mounted) return;
+
+    if (picked.wipedOnUninstall) {
+      final ok = await showCupertinoDialog<bool>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('Ojo con la tarjeta SD'),
+          content: const Text(
+              'Android solo deja a Apolo guardar en su carpeta de la tarjeta. '
+              'Si desinstalas la app, esas canciones se borran.'),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Usar SD'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    final error = await widget.downloads.moveMusicTo(picked.path);
+    await _loadBackupStatus();
+    if (!mounted) return;
+    setState(() => _storageMsg =
+        error ?? 'Listo: tus descargas ahora se guardan en ${picked.label}.');
   }
 
   Future<void> _pickAvatar() async {
@@ -367,6 +450,58 @@ class _SettingsViewState extends State<SettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (Platform.isAndroid) ...[
+                      ListenableBuilder(
+                        listenable: widget.downloads,
+                        builder: (context, _) {
+                          final d = widget.downloads;
+                          return CupertinoButton(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 12, horizontal: 14),
+                            color: const Color(0x22FFFFFF),
+                            borderRadius: BorderRadius.circular(11),
+                            onPressed: d.moving ? null : _chooseStorage,
+                            child: d.moving
+                                ? Text(
+                                    d.moveTotal > 0
+                                        ? 'Moviendo ${d.moveDone} de ${d.moveTotal} archivos...'
+                                        : 'Preparando...',
+                                    style: TextStyle(color: secondary, fontSize: 15),
+                                  )
+                                : Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Guardar descargas en',
+                                          style: TextStyle(
+                                            color: primary,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        _storageLabel,
+                                        style: TextStyle(color: secondary, fontSize: 15),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(CupertinoIcons.chevron_right,
+                                          size: 15, color: secondary),
+                                    ],
+                                  ),
+                          );
+                        },
+                      ),
+                      if (_storageMsg != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _storageMsg!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: secondary, fontSize: 13),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                    ],
                     CupertinoButton(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       color: const Color(0x22FFFFFF),
@@ -463,6 +598,20 @@ class _SettingsViewState extends State<SettingsView> {
                   ],
                 ),
               ),
+              if (widget.player != null) ...[
+                const SizedBox(height: 24),
+                Text(
+                  'REPRODUCCIÓN',
+                  style: TextStyle(
+                    color: secondary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _PlaybackSettingsCard(player: widget.player!, surface: surface),
+              ],
               if (widget.equalizer != null) ...[
                 const SizedBox(height: 24),
                 Container(
@@ -527,3 +676,133 @@ class _SettingsViewState extends State<SettingsView> {
   }
 }
 
+
+
+/// Crossfade, streaming quality per network and offline behavior.
+class _PlaybackSettingsCard extends StatelessWidget {
+  final PlayerController player;
+  final Color surface;
+
+  const _PlaybackSettingsCard({required this.player, required this.surface});
+
+  static const List<int> _fades = [0, 3, 5, 8, 12];
+
+  Future<T?> _pick<T>(
+    BuildContext context, {
+    required String title,
+    String? message,
+    required List<T> values,
+    required T current,
+    required String Function(T) label,
+  }) {
+    return showCupertinoModalPopup<T>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(title),
+        message: message == null ? null : Text(message),
+        actions: [
+          for (final v in values)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(ctx, v),
+              child: Text(v == current ? '${label(v)}  ✓' : label(v)),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
+      ),
+    );
+  }
+
+  static String _fadeLabel(int s) => s == 0 ? 'Apagado' : '$s segundos';
+
+  Future<void> _pickQuality(BuildContext context, {required bool mobile}) async {
+    final current =
+        mobile ? player.settings.mobileQuality : player.settings.wifiQuality;
+    final q = await _pick<StreamQuality>(
+      context,
+      title: mobile ? 'Calidad con datos móviles' : 'Calidad con Wi-Fi',
+      message: mobile
+          ? 'Ahorro de datos gasta cerca de una cuarta parte. Las descargas '
+              'siempre se guardan en la mejor calidad.'
+          : null,
+      values: StreamQuality.values,
+      current: current,
+      label: (q) => '${q.label} · ${q.detail}',
+    );
+    if (q == null) return;
+    mobile ? player.setMobileQuality(q) : player.setWifiQuality(q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppleMusicTheme.labelPrimary(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ListenableBuilder(
+        listenable: player,
+        builder: (context, _) {
+          final st = player.settings;
+          return Column(
+            children: [
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.waveform_path,
+                    color: AppleMusicTheme.accent),
+                title: Text('Fundido entre canciones',
+                    style: TextStyle(color: primary)),
+                additionalInfo: Text(_fadeLabel(st.crossfadeSeconds)),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () async {
+                  final v = await _pick<int>(
+                    context,
+                    title: 'Fundido entre canciones',
+                    message: 'La canción baja de volumen al final y la '
+                        'siguiente entra suave, sin silencios.',
+                    values: _fades,
+                    current: st.crossfadeSeconds,
+                    label: _fadeLabel,
+                  );
+                  if (v != null) player.setCrossfade(v);
+                },
+              ),
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.wifi,
+                    color: AppleMusicTheme.accent),
+                title: Text('Calidad con Wi-Fi', style: TextStyle(color: primary)),
+                additionalInfo: Text(st.wifiQuality.label),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () => _pickQuality(context, mobile: false),
+              ),
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.antenna_radiowaves_left_right,
+                    color: AppleMusicTheme.accent),
+                title: Text('Calidad con datos móviles',
+                    style: TextStyle(color: primary)),
+                additionalInfo: Text(st.mobileQuality.label),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () => _pickQuality(context, mobile: true),
+              ),
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.cloud_bolt,
+                    color: AppleMusicTheme.accent),
+                title: Text('Sin internet, saltar a descargas',
+                    style: TextStyle(color: primary)),
+                subtitle: const Text('Omite las canciones no descargadas'),
+                trailing: CupertinoSwitch(
+                  value: st.offlineSkip,
+                  activeTrackColor: AppleMusicTheme.accent,
+                  onChanged: player.setOfflineSkip,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

@@ -23,6 +23,19 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
 
+  /// Star button in the notification / lock screen: adds or removes the
+  /// current song from "Favoritos".
+  Future<void> Function()? onToggleFavorite;
+  static const String favoriteAction = 'favorite';
+  bool _favorite = false;
+
+  /// Shows the star filled or empty for the current song.
+  void setFavorite(bool value) {
+    if (_favorite == value) return;
+    _favorite = value;
+    _broadcastState(player.playbackEvent);
+  }
+
   /// True while the app swaps one song for the next. The player is briefly
   /// paused/idle then, but we keep telling Android we're playing: with
   /// `androidStopForegroundOnPause` a reported pause drops the foreground
@@ -104,6 +117,13 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
             MediaControl.skipToPrevious,
             playing ? MediaControl.pause : MediaControl.play,
             MediaControl.skipToNext,
+            MediaControl.custom(
+              androidIcon: _favorite
+                  ? 'drawable/ic_notif_star'
+                  : 'drawable/ic_notif_star_outline',
+              label: _favorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+              name: favoriteAction,
+            ),
           ],
           systemActions: const {
             MediaAction.seek,
@@ -159,6 +179,15 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     _transitioning = false;
     await player.stop();
     await super.stop();
+  }
+
+  @override
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    if (name == favoriteAction) {
+      await onToggleFavorite?.call();
+      return null;
+    }
+    return super.customAction(name, extras);
   }
 
   @override

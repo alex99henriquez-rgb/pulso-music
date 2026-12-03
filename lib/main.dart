@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app/apple_music_theme.dart';
 import 'controller/community_notice_controller.dart';
@@ -38,6 +40,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorReportDao.install();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+
+  // just_audio has no native Linux backend: route it through media_kit (libmpv).
+  if (Platform.isLinux) JustAudioMediaKit.ensureInitialized(linux: true);
+
+  // audio_service only has Android/iOS/macOS/web backends; on desktop the
+  // handler is used directly (no system notification).
+  if (!(Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+    _globalAudioHandler = ApoloAudioHandler();
+    runApp(AppleYtmApp(audioHandler: _globalAudioHandler));
+    return;
+  }
 
   _globalAudioHandler = await AudioService.init(
     builder: () => ApoloAudioHandler(),
@@ -102,7 +115,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _audioHandler = widget.audioHandler ?? ApoloAudioHandler();
     _innerTubeDao = InnerTubeDao();
     _ytmDao = YtmDao(_innerTubeDao);
-    _streamDao = StreamDao(_innerTubeDao);
+    _streamDao = StreamDao(_innerTubeDao)
+      ..substituteSearch = (q) => _ytmDao.searchTracks(q);
     _audioProxyDao = AudioProxyDao(_streamDao);
     _lyricsDao = LyricsDao(_ytmDao);
     _artDao = ArtDao();
@@ -141,6 +155,11 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
     _noticeController = CommunityNoticeController(_playerController);
 
+    // Star in the notification / lock screen.
+    _audioHandler.onToggleFavorite = _toggleFavoriteFromSystem;
+    _playerController.addListener(_syncFavoriteStar);
+    _playlistController.addListener(_syncFavoriteStar);
+
     ErrorReportDao.userName = () => _profileController.activeProfile.name;
     _lyricsController.userName = () => _profileController.activeProfile.name;
     ErrorReportDao.currentSong = () {
@@ -171,6 +190,23 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     BackupDao.scheduleBackup(reason: 'startup');
   }
 
+  Future<void> _toggleFavoriteFromSystem() async {
+    final track = _playerController.currentTrack;
+    if (track == null) return;
+    final nowFavorite = await _playlistController.toggleFavorite(track);
+    _syncFavoriteStar();
+    // Same as the star in the app: a favorite is also saved offline.
+    if (nowFavorite && !track.isLocal && !_downloadController.isDownloaded(track.id)) {
+      unawaited(_downloadController.downloadTrack(track));
+    }
+  }
+
+  void _syncFavoriteStar() {
+    final track = _playerController.currentTrack;
+    _audioHandler.setFavorite(
+        track != null && _playlistController.isFavorite(track.id));
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _telemetryDao.setAppForeground(state == AppLifecycleState.resumed);
@@ -182,6 +218,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _telemetryDao.dispose();
     _noticeController.dispose();
+    _playerController.removeListener(_syncFavoriteStar);
+    _playlistController.removeListener(_syncFavoriteStar);
     _homeController.dispose();
     _searchController.dispose();
     _playerController.dispose();

@@ -28,9 +28,17 @@ class LocalPlaylistDto {
   /// `sourceId` prefix of playlists imported from Spotify.
   static const String spotifySourcePrefix = 'spotify:playlist:';
 
+  /// `sourceId` prefix of playlists imported from Apple Music.
+  static const String appleMusicSourcePrefix = 'applemusic:playlist:';
+
   bool get isSpotifyImport => sourceId?.startsWith(spotifySourcePrefix) ?? false;
 
-  bool get isDownloadedCollection => sourceId != null && !isSpotifyImport;
+  bool get isAppleMusicImport => sourceId?.startsWith(appleMusicSourcePrefix) ?? false;
+
+  /// Imported from another service (its songs were matched on YouTube Music).
+  bool get isExternalImport => isSpotifyImport || isAppleMusicImport;
+
+  bool get isDownloadedCollection => sourceId != null && !isExternalImport;
 
   /// Cover to show: the playlist's own, else its first song's.
   List<ThumbDto> get coverThumbs =>

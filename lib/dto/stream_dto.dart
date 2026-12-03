@@ -35,6 +35,22 @@ class ResolvedAudioDto {
   bool get isHls => sourceType == AudioSourceType.visionOsHls;
 }
 
+/// Streaming quality the user picked for Wi-Fi or mobile data.
+enum StreamQuality {
+  /// 256k AAC / 160k Opus (best available).
+  high('Alta', 'Hasta 256 kbps'),
+
+  /// ~128 kbps.
+  normal('Normal', '128 kbps'),
+
+  /// ~50–70 kbps: about a quarter of the data.
+  saver('Ahorro de datos', '≈ 64 kbps');
+
+  final String label;
+  final String detail;
+  const StreamQuality(this.label, this.detail);
+}
+
 class StreamRefusedException implements Exception {
   final String status;
   final String reason;
@@ -43,7 +59,15 @@ class StreamRefusedException implements Exception {
 
   /// YouTube's "Sign in to confirm you're not a bot" check. Usually tied to
   /// the client + visitorData pair, so another client often still works.
-  bool get isBotCheck => status == 'LOGIN_REQUIRED';
+  bool get isBotCheck => status == 'LOGIN_REQUIRED' && !isAgeGate;
+
+  /// "Sign in to confirm your age": no anonymous client can play it, so the
+  /// caller has to look for another upload of the same song.
+  bool get isAgeGate =>
+      status.startsWith('AGE_') ||
+      RegExp(r'confirm your age|age[- ]restricted|inappropriate for some users',
+              caseSensitive: false)
+          .hasMatch(reason);
 
   @override
   String toString() => '$status: $reason';

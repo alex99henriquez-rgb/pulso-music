@@ -10,6 +10,8 @@ import '../dto/track_dto.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
 import 'link_song_sheet.dart';
+import 'youtube_link_opener.dart';
+import '../dao/youtube_link.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/track_tile.dart';
 
@@ -40,9 +42,20 @@ class _SearchViewState extends State<SearchView> {
 
   String? _lastLinkOpened;
 
-  /// A TikTok link in the search box opens "Canción del TikTok" instead of
+  /// A YouTube or TikTok link in the search box opens "Canción del TikTok" instead of
   /// a regular search. Returns true when it did.
   bool _maybeOpenLink(String text) {
+    if (YoutubeLink.isYoutubeLink(text)) {
+      _dismissKeyboard();
+      _lastLinkOpened = text.trim();
+      return YoutubeLinkOpener.open(
+        context,
+        text,
+        ytmDao: widget.ytmDao,
+        player: widget.player,
+        downloads: widget.downloads,
+      );
+    }
     final url = LinkSongDao.extractTikTokUrl(text);
     if (url == null) return false;
     _dismissKeyboard();
@@ -104,9 +117,13 @@ class _SearchViewState extends State<SearchView> {
                   child: CupertinoSearchTextField(
                     controller: _textController,
                     focusNode: _searchFocusNode,
-                    placeholder: 'Canciones, artistas o link de TikTok',
+                    placeholder: 'Canciones, artistas o un link',
                     onChanged: (q) {
-                      // Pasting a TikTok link opens it right away.
+                      // Pasting a YouTube or TikTok link opens it right away.
+                      if (YoutubeLink.isYoutubeLink(q)) {
+                        if (q.trim() != _lastLinkOpened) _maybeOpenLink(q);
+                        return;
+                      }
                       final url = LinkSongDao.extractTikTokUrl(q);
                       if (url != null && url != _lastLinkOpened) {
                         _maybeOpenLink(q);
@@ -437,7 +454,7 @@ class _SearchViewState extends State<SearchView> {
                   downloadController: widget.downloads,
                   onTap: () {
                     _dismissKeyboard();
-                    widget.player.playTrack(tracks[i], contextQueue: tracks);
+                    widget.player.playTrack(tracks[i]);
                   },
                 ),
                 childCount: tracks.length,
@@ -457,7 +474,7 @@ class _SearchViewState extends State<SearchView> {
                 downloadController: widget.downloads,
                 onTap: () {
                   _dismissKeyboard();
-                  widget.player.playTrack(list[i], contextQueue: list);
+                  widget.player.playTrack(list[i]);
                 },
               ),
               childCount: list.length,
@@ -476,7 +493,7 @@ class _SearchViewState extends State<SearchView> {
                 downloadController: widget.downloads,
                 onTap: () {
                   _dismissKeyboard();
-                  widget.player.playTrack(list[i], contextQueue: list);
+                  widget.player.playTrack(list[i]);
                 },
               ),
               childCount: list.length,

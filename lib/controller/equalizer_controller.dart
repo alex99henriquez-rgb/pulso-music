@@ -70,7 +70,7 @@ class EqualizerController extends ChangeNotifier {
   Future<void> init() async {
     await _load();
     if (!supported) return;
-    unawaited(_eq.setEnabled(_enabled));
+    unawaited(_safeEnable(_enabled));
     // Band info arrives once the player is active (first song loaded).
     unawaited(_eq.parameters.then((p) {
       _params = p;
@@ -82,7 +82,7 @@ class EqualizerController extends ChangeNotifier {
   Future<void> setEnabled(bool value) async {
     _enabled = value;
     notifyListeners();
-    if (supported) await _eq.setEnabled(value);
+    if (supported) await _safeEnable(value);
     _apply();
     _save();
   }
@@ -99,7 +99,7 @@ class EqualizerController extends ChangeNotifier {
     }
     if (!_enabled) {
       _enabled = true;
-      if (supported) unawaited(_eq.setEnabled(true));
+      if (supported) unawaited(_safeEnable(true));
     }
     notifyListeners();
     _apply();
@@ -116,7 +116,7 @@ class EqualizerController extends ChangeNotifier {
     _custom[index] = db.clamp(minDb, maxDb);
     if (!_enabled) {
       _enabled = true;
-      if (supported) unawaited(_eq.setEnabled(true));
+      if (supported) unawaited(_safeEnable(true));
     }
     notifyListeners();
     _apply();
@@ -139,6 +139,14 @@ class EqualizerController extends ChangeNotifier {
       }
     }
     return 0;
+  }
+
+  /// Some phones' AudioEffect throws "set/get parameter error" (busy or
+  /// unsupported session): never let that crash the app.
+  Future<void> _safeEnable(bool value) async {
+    try {
+      await _eq.setEnabled(value);
+    } catch (_) {}
   }
 
   void _apply() {

@@ -5,6 +5,8 @@ import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
+import '../dao/ytm_dao.dart';
+import 'widgets/add_songs_sheet.dart';
 import 'widgets/track_selection_sheet.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/track_context_menu.dart';
@@ -18,12 +20,16 @@ class LocalPlaylistView extends StatefulWidget {
   final PlayerController player;
   final DownloadController downloads;
 
+  /// Enables "Agregar canciones" (search inside the playlist).
+  final YtmDao? ytmDao;
+
   const LocalPlaylistView({
     super.key,
     required this.playlistId,
     required this.playlists,
     required this.player,
     required this.downloads,
+    this.ytmDao,
   });
 
   @override
@@ -184,6 +190,34 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                           ),
                         ],
                       ),
+                      if (widget.ytmDao != null) ...[
+                        SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: CupertinoButton(
+                            color: AppleMusicTheme.surface(context),
+                            borderRadius: BorderRadius.circular(12),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            onPressed: _addSongs,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(CupertinoIcons.add,
+                                    size: 18, color: AppleMusicTheme.accent),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Agregar canciones',
+                                  style: TextStyle(
+                                    color: AppleMusicTheme.accent,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       if (pl.tracks.isNotEmpty) ...[
                         SizedBox(height: 12),
                         Row(
@@ -230,7 +264,9 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
                     child: Padding(
                       padding: EdgeInsets.all(32),
                       child: Text(
-                        'Mantén presionada cualquier canción o toca "•••" para agregarla a esta playlist.',
+                        widget.ytmDao != null
+                            ? 'Toca "Agregar canciones" para buscar, o mantén presionada cualquier canción en la app.'
+                            : 'Mantén presionada cualquier canción o toca "•••" para agregarla a esta playlist.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppleMusicTheme.labelSecondary(context),
@@ -405,6 +441,18 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
     );
   }
 
+  void _addSongs() {
+    final ytm = widget.ytmDao;
+    if (ytm == null) return;
+    AddSongsSheet.show(
+      context,
+      playlistId: widget.playlistId,
+      playlists: widget.playlists,
+      downloads: widget.downloads,
+      ytmDao: ytm,
+    );
+  }
+
   void _showPlaylistOptions(BuildContext context, String currentName) {
     final pl = widget.playlists.byId(widget.playlistId);
     final missing = pl == null
@@ -416,6 +464,14 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
       builder: (ctx) => CupertinoActionSheet(
         title: Text(currentName),
         actions: [
+          if (widget.ytmDao != null)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _addSongs();
+              },
+              child: Text('Agregar canciones'),
+            ),
           if (job != null)
             CupertinoActionSheetAction(
               isDestructiveAction: true,

@@ -88,6 +88,37 @@ class _CollectionViewState extends State<CollectionView> {
     );
   }
 
+  /// Saves (or refreshes) the playlist in the Library without downloading.
+  Future<void> _saveToLibrary(CollectionDto col) async {
+    final playlists = PlaylistScope.maybeOf(context);
+    if (playlists == null) return;
+    HapticFeedback.mediumImpact();
+    final existed = playlists.bySource(widget.browseId) != null;
+    await playlists.saveDownloadedCollection(
+      sourceId: widget.browseId,
+      name: _titleOf(col),
+      thumbs: col.thumbs,
+      tracks: col.tracks,
+    );
+    if (!mounted) return;
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(existed ? 'Playlist actualizada' : 'Guardada en tu Biblioteca'),
+        content: Text(
+            '"${_titleOf(col)}" con ${col.tracks.length} canciones está en '
+            'Biblioteca › Playlists. Puedes descargarla cuando quieras.'),
+        actions: [
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _confirmCancel(BuildContext context) async {
     final job = widget.downloads.jobFor(widget.browseId);
     if (job == null) return;
@@ -335,6 +366,11 @@ class _CollectionViewState extends State<CollectionView> {
                           ),
                         ],
                       ),
+                      if (!col.isAlbum && col.tracks.isNotEmpty)
+                        _SaveToLibraryButton(
+                          browseId: widget.browseId,
+                          onSave: () => _saveToLibrary(col),
+                        ),
                     ],
                   ),
                 ),
@@ -537,6 +573,59 @@ class _CollectionDownloadBanner extends StatelessWidget {
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
       child: AnimatedSwitcher(duration: const Duration(milliseconds: 280), child: child),
+    );
+  }
+}
+
+
+/// "Guardar en Biblioteca" for a YouTube Music playlist; once saved it offers
+/// to refresh the library copy with the current songs.
+class _SaveToLibraryButton extends StatelessWidget {
+  final String browseId;
+  final VoidCallback onSave;
+
+  const _SaveToLibraryButton({required this.browseId, required this.onSave});
+
+  @override
+  Widget build(BuildContext context) {
+    final playlists = PlaylistScope.maybeOf(context);
+    if (playlists == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: playlists,
+      builder: (context, _) {
+        final saved = playlists.bySource(browseId) != null;
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: CupertinoButton(
+              color: AppleMusicTheme.surface(context),
+              borderRadius: BorderRadius.circular(12),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              onPressed: onSave,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    saved ? CupertinoIcons.arrow_clockwise : CupertinoIcons.add,
+                    size: 18,
+                    color: AppleMusicTheme.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    saved ? 'En tu Biblioteca · Actualizar' : 'Guardar en Biblioteca',
+                    style: const TextStyle(
+                      color: AppleMusicTheme.accent,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

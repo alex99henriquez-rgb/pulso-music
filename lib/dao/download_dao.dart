@@ -92,6 +92,84 @@ class DownloadDao {
     }
   }
 
+  /// Moves every profile's downloads from the current music folder to
+  /// [newBase] (e.g. the SD card) and makes it the music folder. Files are
+  /// copied first; the originals are deleted only once everything copied,
+  /// so a full card or a removed SD never loses songs.
+  Future<void> moveMusicTo(
+    String newBase, {
+    void Function(int done, int total)? onProgress,
+  }) async {
+    await init();
+    final oldBase = (await BackupDao.resolveMusicBaseDir()).path;
+    if (oldBase == newBase) return;
+
+    // <base>/<profile>/downloads/** for every profile.
+    final files = <File>[];
+    final oldDir = Directory(oldBase);
+    if (await oldDir.exists()) {
+      await for (final profile in oldDir.list(followLinks: false)) {
+        if (profile is! Directory) continue;
+        final dl = Directory('${profile.path}/downloads');
+        if (!await dl.exists()) continue;
+        await for (final f in dl.list(recursive: true, followLinks: false)) {
+          if (f is File && !f.path.endsWith('.apolo_write_probe')) files.add(f);
+        }
+      }
+    }
+
+    final copied = <File>[];
+    try {
+      for (var i = 0; i < files.length; i++) {
+        final src = files[i];
+        final rel = src.path.substring(oldBase.length);
+        final dst = File('$newBase$rel');
+        await dst.parent.create(recursive: true);
+        if (rel.endsWith('downloads.json')) {
+          // Point the index at the new folder.
+          final raw =
+              jsonDecode(await src.readAsString()) as Map<String, dynamic>;
+          Object? move(Object? p) => p is String && p.startsWith(oldBase)
+              ? '$newBase${p.substring(oldBase.length)}'
+              : p;
+          for (final e in raw.values) {
+            if (e is Map<String, dynamic>) {
+              for (final key in const ['audio_path', 'cover_path']) {
+                if (e.containsKey(key)) e[key] = move(e[key]);
+              }
+            }
+          }
+          await dst.writeAsString(jsonEncode(raw), flush: true);
+        } else {
+          await src.copy(dst.path);
+          if (await dst.length() != await src.length()) {
+            throw const FileSystemException('Copia incompleta');
+          }
+        }
+        copied.add(dst);
+        onProgress?.call(i + 1, files.length);
+      }
+    } catch (_) {
+      for (final f in copied) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+
+    await BackupDao.setPreferredMusicBase(newBase);
+    for (final f in files) {
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+
+    _initialized = false;
+    await init(profileId: _profileId);
+    await BackupDao.backupAll(reason: 'music_moved');
+  }
+
   /// Switches the active profile storage so downloads are 100% isolated per profile.
   Future<void> switchProfile(String profileId) async {
     final target = _safeFileName(profileId);
@@ -132,7 +210,8 @@ class DownloadDao {
     }
 
     // Downloads always take AAC (preferOpus: false) so the file is standard .m4a
-    final stream = await _streamDao.resolveAudio(track.id, preferOpus: false);
+    final stream = await _streamDao.resolveAudio(track.id,
+        preferOpus: false, track: track);
     if (stream.isHls) {
       throw Exception('Esta canción solo está disponible en HLS y no admite descarga directa .m4a');
     }

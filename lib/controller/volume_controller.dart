@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +30,11 @@ class DeviceVolumeController extends ChangeNotifier {
   bool get available => _available;
 
   void attach() {
+    // The volume channels only exist in the Android MainActivity.
+    if (!Platform.isAndroid) {
+      _available = false;
+      return;
+    }
     _attached++;
     if (_attached > 1) return;
     _refresh();

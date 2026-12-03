@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -28,6 +30,16 @@ class MainActivity : AudioServiceActivity() {
         NativeCrashRecorder.install(this)
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        // Connection state for streaming quality (Wi-Fi vs mobile data) and
+        // for skipping straight to downloads when offline.
+        MethodChannel(messenger, NETWORK_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "status") {
+                result.success(networkStatus())
+            } else {
+                result.notImplemented()
+            }
+        }
 
         // Device (STREAM_MUSIC) volume control for the Now Playing volume slider.
         MethodChannel(messenger, VOLUME_CHANNEL).setMethodCallHandler { call, result ->
@@ -243,6 +255,20 @@ class MainActivity : AudioServiceActivity() {
         )
     }
 
+    private fun networkStatus(): Map<String, Boolean> {
+        return try {
+            val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val connected = caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            mapOf("connected" to connected, "metered" to cm.isActiveNetworkMetered)
+        } catch (_: Exception) {
+            // Unknown: behave as before (online, unmetered).
+            mapOf("connected" to true, "metered" to false)
+        }
+    }
+
     private fun hasStorageAccess(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
@@ -380,6 +406,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     companion object {
+        private const val NETWORK_CHANNEL = "apolo/network"
         private const val VOLUME_CHANNEL = "apolo/volume"
         private const val STORAGE_CHANNEL = "apolo/storage"
         private const val UPDATER_CHANNEL = "apolo/updater"

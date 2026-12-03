@@ -4,27 +4,35 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 
 import '../app/apple_music_theme.dart';
+import '../app/platform_ui.dart';
 import '../controller/download_controller.dart';
 import '../controller/home_controller.dart';
 import '../controller/lyrics_controller.dart';
 import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
+import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../controller/search_controller.dart';
+import '../dao/apple_music_import_dao.dart';
 import '../dao/author_promo_dao.dart';
 import '../dao/error_report_dao.dart';
 import '../dao/link_song_dao.dart';
 import '../dao/share_intent_dao.dart';
+import '../dao/spotify_import_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
+import '../dto/spotify_import_dto.dart';
 import '../dto/track_dto.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
+import 'desktop/desktop_shell.dart';
 import 'home_view.dart';
 import 'link_song_sheet.dart';
 import 'library_view.dart';
 import 'now_playing_sheet.dart';
 import 'search_view.dart';
+import 'spotify_import_view.dart';
+import 'youtube_link_opener.dart';
 import 'widgets/author_promo_banner.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/recover_songs_prompt.dart';
@@ -130,8 +138,9 @@ class _RootShellState extends State<RootShell> {
     });
   }
 
-  /// Text shared to Apolo: a TikTok link opens "Canción del TikTok"; any
-  /// other text is searched in Buscar.
+  /// Text shared to Apolo: a YouTube link opens the playlist or plays the
+  /// song, a TikTok link opens "Canción del TikTok"; any other text is
+  /// searched in Buscar.
   void _handleShared(String text) {
     if (!mounted) return;
     void search(String q) {
@@ -140,6 +149,15 @@ class _RootShellState extends State<RootShell> {
       widget.searchController.submitSearch(q);
     }
 
+    if (YoutubeLinkOpener.open(
+      _activeTabNavigator?.context ?? context,
+      text,
+      ytmDao: widget.ytmDao,
+      player: widget.playerController,
+      downloads: widget.downloadController,
+    )) {
+      return;
+    }
     if (LinkSongDao.isTikTokLink(text)) {
       final ctx = _activeTabNavigator?.context ?? context;
       LinkSongSheet.show(
@@ -149,6 +167,28 @@ class _RootShellState extends State<RootShell> {
         player: widget.playerController,
         downloads: widget.downloadController,
         onSearch: search,
+      );
+      return;
+    }
+    // A Spotify / Apple Music playlist opens its importer.
+    final ctx = _activeTabNavigator?.context ?? context;
+    final playlists = PlaylistScope.maybeOf(ctx);
+    final apple = AppleMusicImportDao.parsePlaylist(text) != null;
+    if (playlists != null &&
+        (apple ||
+            SpotifyImportDao.parsePlaylistId(text) != null ||
+            SpotifyImportDao.isShortLink(text))) {
+      Navigator.of(ctx).push(
+        CupertinoPageRoute<void>(
+          builder: (_) => SpotifyImportView(
+            initialLink: text,
+            source: apple ? ImportSource.appleMusic : ImportSource.spotify,
+            ytmDao: widget.ytmDao,
+            playlists: playlists,
+            player: widget.playerController,
+            downloads: widget.downloadController,
+          ),
+        ),
       );
       return;
     }
@@ -211,8 +251,63 @@ class _RootShellState extends State<RootShell> {
     super.dispose();
   }
 
+  /// Root screen of each section (shared by the phone tabs and the
+  /// desktop sidebar).
+  Widget _buildTabPage(BuildContext context, int index) {
+    return switch (index) {
+      0 => HomeView(
+          controller: widget.homeController,
+          ytmDao: widget.ytmDao,
+          player: widget.playerController,
+          downloads: widget.downloadController,
+          profiles: widget.profileController,
+          history: widget.historyController,
+          onOpenNowPlaying: () => _openNowPlaying(context),
+        ),
+      1 => LibraryView(
+          downloads: widget.downloadController,
+          player: widget.playerController,
+          profiles: widget.profileController,
+          ytmDao: widget.ytmDao,
+        ),
+      _ => SearchView(
+          controller: widget.searchController,
+          ytmDao: widget.ytmDao,
+          player: widget.playerController,
+          downloads: widget.downloadController,
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (PlatformUi.useDesktopLayout(context)) {
+      return Stack(
+        children: [
+          DesktopShell(
+            tabController: _tabController,
+            navKeys: _tabNavKeys,
+            items: const [
+              DesktopNavItem(CupertinoIcons.house_fill, 'Inicio'),
+              DesktopNavItem(CupertinoIcons.music_albums_fill, 'Biblioteca'),
+              DesktopNavItem(CupertinoIcons.search, 'Buscar'),
+            ],
+            searchIndex: 2,
+            pageBuilder: _buildTabPage,
+            onSelect: _onTabTapped,
+            player: widget.playerController,
+            onOpenNowPlaying: () => _openNowPlaying(context),
+          ),
+          const Positioned(
+            left: 16,
+            right: 16,
+            top: 10,
+            child: Center(child: UpdateProgressPill()),
+          ),
+        ],
+      );
+    }
+
     final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return Stack(
@@ -248,29 +343,7 @@ class _RootShellState extends State<RootShell> {
           tabBuilder: (context, index) {
             return CupertinoTabView(
               navigatorKey: _tabNavKeys[index],
-              builder: (context) => switch (index) {
-                0 => HomeView(
-                    controller: widget.homeController,
-                    ytmDao: widget.ytmDao,
-                    player: widget.playerController,
-                    downloads: widget.downloadController,
-                    profiles: widget.profileController,
-                    history: widget.historyController,
-                    onOpenNowPlaying: () => _openNowPlaying(context),
-                  ),
-                1 => LibraryView(
-                    downloads: widget.downloadController,
-                    player: widget.playerController,
-                    profiles: widget.profileController,
-                    ytmDao: widget.ytmDao,
-                  ),
-                _ => SearchView(
-                    controller: widget.searchController,
-                    ytmDao: widget.ytmDao,
-                    player: widget.playerController,
-                    downloads: widget.downloadController,
-                  ),
-              },
+              builder: (context) => _buildTabPage(context, index),
             );
           },
         ),

@@ -7,6 +7,7 @@ import '../dao/download_dao.dart';
 import '../dao/notification_dao.dart';
 import '../dao/progress_notification_dao.dart';
 import '../dto/download_dto.dart';
+import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
 
 /// Progress of downloading a whole playlist or album.
@@ -61,6 +62,43 @@ class DownloadController extends ChangeNotifier {
     _downloads = _downloadDao.allDownloads;
     _ready = true;
     notifyListeners();
+  }
+
+  bool _moving = false;
+  int _moveDone = 0;
+  int _moveTotal = 0;
+  bool get moving => _moving;
+  int get moveDone => _moveDone;
+  int get moveTotal => _moveTotal;
+
+  /// Moves all downloaded music to [path] (phone or SD card). Returns an
+  /// error message, or null when it worked.
+  Future<String?> moveMusicTo(String path) async {
+    if (_moving) return null;
+    if (_activeTasks.values.any((t) =>
+        t.status == DownloadStatus.downloading ||
+        t.status == DownloadStatus.queued)) {
+      return 'Espera a que terminen las descargas en curso.';
+    }
+    _moving = true;
+    _moveDone = 0;
+    _moveTotal = 0;
+    notifyListeners();
+    try {
+      await _downloadDao.moveMusicTo(path, onProgress: (done, total) {
+        _moveDone = done;
+        _moveTotal = total;
+        notifyListeners();
+      });
+      _downloads = _downloadDao.allDownloads;
+      return null;
+    } catch (_) {
+      return 'No se pudieron mover las canciones (¿falta espacio o se retiró '
+          'la tarjeta?). Tus canciones siguen donde estaban.';
+    } finally {
+      _moving = false;
+      notifyListeners();
+    }
   }
 
   /// Switches the active profile's isolated download library.
@@ -211,11 +249,25 @@ class DownloadController extends ChangeNotifier {
       _activeTasks[track.id] = DownloadTaskDto(
         track: track,
         status: DownloadStatus.failed,
-        error: e.toString(),
+        error: _friendlyError(e),
       );
       _sessionFailed++;
     }
     notifyListeners();
+  }
+
+  static String _friendlyError(Object e) {
+    if (e is StreamRefusedException && e.isAgeGate) {
+      return 'Restricción de edad en YouTube: no encontramos otra versión para descargar';
+    }
+    final msg = e.toString();
+    if (msg.contains('SocketException') ||
+        msg.contains('Failed host lookup') ||
+        msg.contains('TimeoutException') ||
+        msg.contains('HandshakeException')) {
+      return 'Sin conexión. Intenta de nuevo';
+    }
+    return msg.replaceFirst(RegExp(r'^Exception:\s*'), '');
   }
 
   // ------------------------------------------------- Notification progress

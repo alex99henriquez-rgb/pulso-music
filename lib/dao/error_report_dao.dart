@@ -93,6 +93,7 @@ class ErrorReportDao {
     Map<String, dynamic>? extra,
   }) {
     try {
+      if (_isHarmless(error)) return;
       final stackText = (stack ?? StackTrace.current).toString();
       final errorType = error.runtimeType.toString();
       final message = _clip(error.toString(), 2000);
@@ -115,6 +116,14 @@ class ErrorReportDao {
         'ocurrido_en': DateTime.now().toIso8601String(),
       });
     } catch (_) {}
+  }
+
+  /// Noise that doesn't affect the user, e.g. Flutter's EventChannel
+  /// complaining when a subscription is cancelled after the native side
+  /// was already torn down (activity recreated).
+  static bool _isHarmless(Object error) {
+    final msg = error.toString();
+    return msg.contains('No active stream to cancel');
   }
 
   static Map<String, dynamic> _context(Map<String, dynamic>? extra) {

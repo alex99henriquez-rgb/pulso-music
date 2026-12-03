@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/cupertino.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/home_controller.dart';
+import '../controller/daily_mix_controller.dart';
 import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
@@ -19,6 +22,7 @@ import 'collection_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
 import 'settings_view.dart';
+import 'daily_mix_view.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/home_widgets.dart';
 import 'widgets/profile_switcher_sheet.dart';
@@ -58,6 +62,10 @@ class _HomeViewState extends State<HomeView>
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<double> _offset = ValueNotifier(0);
 
+  /// "Mix diario" built from this profile's listening history.
+  late final DailyMixController _mixes =
+      DailyMixController(widget.ytmDao, widget.history, widget.profiles);
+
   /// One turn of the records every 5 s while music plays.
   late final AnimationController _spin = AnimationController(
     vsync: this,
@@ -94,6 +102,7 @@ class _HomeViewState extends State<HomeView>
     _lastProfileId = widget.profiles.activeProfileId;
     widget.profiles.addListener(_onProfileChanged);
     widget.player.addListener(_syncSpin);
+    widget.history.addListener(_onHistory);
     _scroll.addListener(
       () => _offset.value = _scroll.hasClients ? _scroll.offset : 0,
     );
@@ -116,10 +125,21 @@ class _HomeViewState extends State<HomeView>
   void dispose() {
     widget.profiles.removeListener(_onProfileChanged);
     widget.player.removeListener(_syncSpin);
+    widget.history.removeListener(_onHistory);
+    _mixes.dispose();
     _spin.dispose();
     _scroll.dispose();
     _offset.dispose();
     super.dispose();
+  }
+
+  /// The history loads after Home: build the mixes once it's there.
+  void _onHistory() {
+    if (widget.history.loaded &&
+        _mixes.mixes.isEmpty &&
+        !widget.controller.isOfflineMode) {
+      unawaited(_mixes.ensureFresh());
+    }
   }
 
   void _syncSpin() {
@@ -146,14 +166,15 @@ class _HomeViewState extends State<HomeView>
     }
   }
 
-  Future<void> _loadHome({String? chipParams}) {
+  Future<void> _loadHome({String? chipParams}) async {
     final playlistCtrl = PlaylistScope.maybeOf(context);
-    return widget.controller.load(
+    await widget.controller.load(
       chipParams: chipParams,
       profileName: widget.profiles.activeProfile.name,
       profileDownloads: widget.downloads.downloads,
       profilePlaylists: playlistCtrl?.playlists ?? const [],
     );
+    if (!widget.controller.isOfflineMode) unawaited(_mixes.ensureFresh());
   }
 
   String? _coverFor(String videoId) {
@@ -195,6 +216,7 @@ class _HomeViewState extends State<HomeView>
           widget.downloads,
           widget.profiles,
           widget.history,
+          _mixes,
           if (playlistCtrl != null) playlistCtrl,
         ]),
         builder: (context, _) {
@@ -310,6 +332,21 @@ class _HomeViewState extends State<HomeView>
                           player: widget.player,
                           downloads: widget.downloads,
                           spin: _spin,
+                        ),
+                      ),
+                    ],
+                    if (!chipActive && _mixes.mixes.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: HomeSectionHeader(
+                          strapline: name.isEmpty ? 'Hecho para ti' : 'Hecho para $name',
+                          title: 'Tus mixes del día',
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: DailyMixShelf(
+                          mixes: _mixes,
+                          player: widget.player,
+                          downloads: widget.downloads,
                         ),
                       ),
                     ],
@@ -535,6 +572,7 @@ class _HomeViewState extends State<HomeView>
         profiles: widget.profiles,
         downloads: widget.downloads,
         equalizer: widget.player.equalizer,
+        player: widget.player,
       ),
       child: const Icon(
         CupertinoIcons.gear_alt,
@@ -739,6 +777,7 @@ class _HomeViewState extends State<HomeView>
                             playlists: playlistCtrl,
                             player: widget.player,
                             downloads: widget.downloads,
+                            ytmDao: widget.ytmDao,
                           ),
                         ),
                       ),

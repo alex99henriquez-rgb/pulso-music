@@ -1,3 +1,4 @@
+import 'playlist_dto.dart';
 import 'track_dto.dart';
 
 /// A song as listed by Spotify (metadata only, Spotify never gives us audio).
@@ -20,13 +21,29 @@ class SpotifyTrackDto {
   int get durationSeconds => (durationMs / 1000).round();
 }
 
-/// A public Spotify playlist read from its embed page.
+/// Where an imported playlist comes from.
+enum ImportSource {
+  spotify('Spotify', LocalPlaylistDto.spotifySourcePrefix),
+  appleMusic('Apple Music', LocalPlaylistDto.appleMusicSourcePrefix);
+
+  final String label;
+
+  /// `sourceId` prefix of the library playlist it's saved as.
+  final String sourcePrefix;
+  const ImportSource(this.label, this.sourcePrefix);
+}
+
+/// A public Spotify (or Apple Music) playlist read from its web page.
 class SpotifyPlaylistDto {
   final String id;
   final String name;
   final String owner;
   final String? coverUrl;
   final List<SpotifyTrackDto> tracks;
+  final ImportSource source;
+
+  /// Songs the playlist really has, when the page says (may exceed [tracks]).
+  final int? totalTracks;
 
   const SpotifyPlaylistDto({
     required this.id,
@@ -34,10 +51,16 @@ class SpotifyPlaylistDto {
     required this.owner,
     required this.coverUrl,
     required this.tracks,
+    this.source = ImportSource.spotify,
+    this.totalTracks,
   });
 
-  /// Spotify's embed stops at 100 songs; bigger playlists come back cut.
-  bool get maybeTruncated => tracks.length >= 100;
+  /// `sourceId` of the library playlist this one is saved as.
+  String get sourceId => '${source.sourcePrefix}$id';
+
+  /// The web pages stop at ~100 songs; bigger playlists come back cut.
+  bool get maybeTruncated =>
+      totalTracks != null ? totalTracks! > tracks.length : tracks.length >= 100;
 }
 
 enum ImportMatchStatus { pending, matched, review, notFound }

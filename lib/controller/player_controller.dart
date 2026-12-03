@@ -11,6 +11,8 @@ import '../dao/art_dao.dart';
 import '../dao/audio_proxy_dao.dart';
 import '../dao/download_dao.dart';
 import '../dao/error_report_dao.dart';
+import '../dao/network_dao.dart';
+import '../dao/playback_settings_dao.dart';
 import '../dao/stream_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
@@ -52,6 +54,25 @@ class PlayerController extends ChangeNotifier {
   bool _shuffle = false;
   PlaybackRepeatMode _repeat = PlaybackRepeatMode.off;
   bool _autoplayRadio = true;
+  PlaybackSettings _settings = const PlaybackSettings();
+
+  /// Next song's stream resolved ahead of time (cuts the gap between songs).
+  final Map<String, ({ResolvedAudioDto stream, DateTime at})> _prefetched = {};
+  String? _prefetchingId;
+
+  /// Songs whose prefetch failed: not retried (they resolve when played).
+  final Set<String> _prefetchFailed = {};
+
+  /// Generation whose fade-out into the next song already started.
+  int _crossfadeGen = -1;
+
+  /// Fade-in length for the next load (longer after a crossfade).
+  Duration? _nextFadeIn;
+
+  /// The queue was started from a single song and is being filled with its
+  /// radio (similar songs); it keeps growing as it runs out.
+  bool _radioMode = false;
+  bool _radioFetching = false;
   String? _error;
   String? _statusHint;
   ArtPaletteDto _palette = ArtPaletteDto.fallback;
@@ -105,6 +126,7 @@ class PlayerController extends ChangeNotifier {
     this._artDao,
   ) {
     unawaited(equalizer.init());
+    unawaited(_loadSettings());
     _audioHandler.onSkipNext = skipNext;
     _audioHandler.onSkipPrevious = skipPrevious;
     _initAudioSession();
@@ -113,6 +135,7 @@ class PlayerController extends ChangeNotifier {
       if (pos > Duration.zero) {
         _lastKnownPosition = pos;
       }
+      _onPositionTick(pos);
       notifyListeners();
     }));
     _subs.add(_player.bufferedPositionStream.listen((buf) {
@@ -186,8 +209,54 @@ class PlayerController extends ChangeNotifier {
   bool get shuffle => _shuffle;
   PlaybackRepeatMode get repeat => _repeat;
   bool get autoplayRadio => _autoplayRadio;
+  PlaybackSettings get settings => _settings;
+
+  Future<void> _loadSettings() async {
+    _settings = await PlaybackSettingsDao.load();
+    _autoplayRadio = _settings.autoplayRadio;
+    notifyListeners();
+  }
+
+  void _saveSettings(PlaybackSettings next) {
+    _settings = next;
+    notifyListeners();
+    unawaited(PlaybackSettingsDao.save(next));
+  }
+
+  void setCrossfade(int seconds) =>
+      _saveSettings(_settings.copyWith(crossfadeSeconds: seconds.clamp(0, 12)));
+
+  void setWifiQuality(StreamQuality q) {
+    _prefetched.clear();
+    _saveSettings(_settings.copyWith(wifiQuality: q));
+  }
+
+  void setMobileQuality(StreamQuality q) {
+    _prefetched.clear();
+    _saveSettings(_settings.copyWith(mobileQuality: q));
+  }
+
+  void setOfflineSkip(bool value) =>
+      _saveSettings(_settings.copyWith(offlineSkip: value));
   String? get error => _error;
-  String? get statusHint => _statusHint;
+  String? get statusHint {
+    if (_statusHint != null) return _statusHint;
+    final until = _noticeUntil;
+    if (_notice != null && until != null && DateTime.now().isBefore(until)) {
+      return _notice;
+    }
+    return null;
+  }
+
+  /// Short message that outlives the loading hints (e.g. offline skip).
+  String? _notice;
+  DateTime? _noticeUntil;
+
+  void _showNotice(String text) {
+    _notice = text;
+    _noticeUntil = DateTime.now().add(const Duration(seconds: 6));
+    Timer(const Duration(seconds: 6, milliseconds: 100), notifyListeners);
+  }
   Duration get lastKnownPosition => _lastKnownPosition;
   ArtPaletteDto get palette => _palette;
   ResolvedAudioDto? get currentStream => _currentStream;
@@ -293,6 +362,7 @@ class PlayerController extends ChangeNotifier {
   }) async {
     _activeCollection = collection;
     _lastChangeDirection = 0;
+    _radioMode = false;
     if (contextQueue != null && contextQueue.isNotEmpty) {
       _queue = List<TrackDto>.from(contextQueue);
       final idx = _queue.indexWhere((t) => t.id == track.id);
@@ -312,6 +382,7 @@ class PlayerController extends ChangeNotifier {
     if ((contextQueue == null || contextQueue.length <= 1) &&
         _autoplayRadio &&
         !track.isLocal) {
+      _radioMode = true;
       _appendRadio(track.id);
     }
   }
@@ -325,6 +396,7 @@ class PlayerController extends ChangeNotifier {
     if (tracks.isEmpty) return;
     _activeCollection = collection;
     _lastChangeDirection = 0;
+    _radioMode = false;
     _queue = List<TrackDto>.from(tracks);
     _shuffle = shuffled;
     if (shuffled) {
@@ -371,6 +443,15 @@ class PlayerController extends ChangeNotifier {
     await _audioHandler.seek(pos);
   }
 
+  /// Player (software) volume, 0..1. Desktop has no hardware volume keys
+  /// wired to the app, so the desktop player bar drives this instead.
+  double get volume => _player.volume;
+
+  Future<void> setVolume(double value) async {
+    await _player.setVolume(value.clamp(0.0, 1.0));
+    notifyListeners();
+  }
+
   Future<void> skipNext() async {
     if (_queue.isEmpty) return;
     _lastChangeDirection = 1;
@@ -382,8 +463,12 @@ class PlayerController extends ChangeNotifier {
       await _loadAndPlayCurrent();
       return;
     }
+    if (_currentIndex + 1 >= _queue.length && _radioMode && _autoplayRadio) {
+      await _appendRadio(_queue[_currentIndex].id);
+    }
     if (_currentIndex + 1 < _queue.length) {
       _currentIndex++;
+      _maybeExtendRadio();
       await _loadAndPlayCurrent();
     } else if (_repeat == PlaybackRepeatMode.all) {
       _currentIndex = 0;
@@ -427,7 +512,123 @@ class PlayerController extends ChangeNotifier {
 
   void toggleAutoplayRadio() {
     _autoplayRadio = !_autoplayRadio;
+    _saveSettings(_settings.copyWith(autoplayRadio: _autoplayRadio));
+  }
+
+  // ------------------------------------------------ Crossfade & prefetch
+
+  /// Runs on every position update: pre-resolves the next song near the end
+  /// and starts the fade into it when crossfade is on.
+  void _onPositionTick(Duration pos) {
+    if (!_isPlaying || _loadingTrack || _duration <= Duration.zero) return;
+    final remaining = _duration - pos;
+
+    if (remaining <= const Duration(seconds: 25)) {
+      final next = peekNext;
+      if (next != null) unawaited(_prefetch(next));
+    }
+
+    final fade = _settings.crossfadeSeconds;
+    if (fade <= 0 ||
+        _crossfadeGen == _playGeneration ||
+        _repeat == PlaybackRepeatMode.one ||
+        _stopAfterCurrent ||
+        peekNext == null ||
+        _duration < Duration(seconds: fade * 3) ||
+        remaining > Duration(seconds: fade)) {
+      return;
+    }
+    _crossfadeGen = _playGeneration;
+    unawaited(_crossfadeIntoNext(remaining));
+  }
+
+  Future<void> _crossfadeIntoNext(Duration remaining) async {
+    final gen = _playGeneration;
+    // Leave a moment at the end so the next song starts before silence.
+    final over = remaining - const Duration(milliseconds: 250);
+    if (over > Duration.zero) await _rampVolume(0, over);
+    // The user skipped, paused or seeked back meanwhile.
+    final seekedBack = _duration - _position >
+        Duration(seconds: _settings.crossfadeSeconds + 1);
+    if (gen != _playGeneration || !_isPlaying || seekedBack) {
+      if (gen == _playGeneration) {
+        ++_volumeRampId;
+        unawaited(_player.setVolume(1).catchError((_) {}));
+        _crossfadeGen = -1;
+      }
+      return;
+    }
+    _autoAdvance = true;
+    _nextFadeIn = Duration(
+        milliseconds: (_settings.crossfadeSeconds * 1000 * 0.6).round());
+    await skipNext();
+  }
+
+  Future<StreamQuality> _currentQuality([NetworkStatus? net]) async {
+    final n = net ?? await NetworkDao.status();
+    return n.metered ? _settings.mobileQuality : _settings.wifiQuality;
+  }
+
+  Future<void> _prefetch(TrackDto track) async {
+    if (track.isLocal ||
+        _prefetchingId == track.id ||
+        _prefetched.containsKey(track.id) ||
+        _prefetchFailed.contains(track.id) ||
+        _downloadDao.isDownloaded(track.id)) {
+      return;
+    }
+    _prefetchingId = track.id;
+    try {
+      final net = await NetworkDao.status();
+      if (!net.connected) {
+        _prefetchFailed.add(track.id);
+        return;
+      }
+      final stream = await _streamDao.resolveAudio(
+        track.id,
+        preferOpus: true,
+        track: track,
+        quality: await _currentQuality(net),
+      );
+      _prefetched
+        ..removeWhere((k, v) =>
+            DateTime.now().difference(v.at) > const Duration(minutes: 30))
+        ..[track.id] = (stream: stream, at: DateTime.now());
+    } catch (_) {
+      // It'll be resolved normally when it plays.
+      if (_prefetchFailed.length > 200) _prefetchFailed.clear();
+      _prefetchFailed.add(track.id);
+    } finally {
+      if (_prefetchingId == track.id) _prefetchingId = null;
+    }
+  }
+
+  /// Index of the next song that can play without internet, or null.
+  int? _nextOfflineIndex() {
+    if (_queue.isEmpty) return null;
+    final n = _queue.length;
+    final wrap = _repeat == PlaybackRepeatMode.all;
+    for (var step = 1; step < n; step++) {
+      final i = _currentIndex + step;
+      if (i >= n && !wrap) break;
+      final t = _queue[i % n];
+      if (t.isLocal || _downloadDao.isDownloaded(t.id)) return i % n;
+    }
+    return null;
+  }
+
+  /// No internet and the song isn't downloaded: jump to the next one that is.
+  bool _skipToOffline(TrackDto failed) {
+    if (!_settings.offlineSkip) return false;
+    final idx = _nextOfflineIndex();
+    if (idx == null) return false;
+    _showNotice('Sin conexión: reproduciendo solo tus descargas.');
+    _currentIndex = idx;
+    _lastChangeDirection = 1;
+    _autoAdvance = true;
     notifyListeners();
+    unawaited(_loadAndPlayCurrent());
+    return true;
   }
 
   Future<void> _onTrackCompleted() async {
@@ -444,7 +645,10 @@ class PlayerController extends ChangeNotifier {
       await _audioHandler.play();
       return;
     }
-    if (_currentIndex + 1 < _queue.length || _repeat == PlaybackRepeatMode.all || _shuffle) {
+    if (_currentIndex + 1 < _queue.length ||
+        _repeat == PlaybackRepeatMode.all ||
+        _shuffle ||
+        (_radioMode && _autoplayRadio)) {
       _autoAdvance = true;
       await skipNext();
     }
@@ -527,6 +731,7 @@ class PlayerController extends ChangeNotifier {
     if (track == null) return;
     final automatic = _autoAdvance;
     _autoAdvance = false;
+    if (!automatic) _nextFadeIn = null;
     final gen = ++_playGeneration;
     ResolvedAudioDto? attempted;
     _cancelStallWatchdog();
@@ -624,14 +829,31 @@ class PlayerController extends ChangeNotifier {
         return;
       }
 
-      // 2. Online resolution: highest quality (256k AAC / 160k Opus / 128k AAC)
+      // 2. Online resolution (quality per Wi-Fi / mobile data setting)
       // via local 127.0.0.1 range proxy -> fallback HLS
-      final resolved = await _streamDao.resolveAudio(
-        track.id,
-        preferOpus: true,
-        preferHls: forceHls,
-        skipClients: skipClients,
-      );
+      final net = await NetworkDao.status();
+      if (gen != _playGeneration) return;
+      if (!net.connected) {
+        if (_skipToOffline(track)) return;
+        throw const SocketException('Sin conexión');
+      }
+      final pre = _prefetched.remove(track.id);
+      final ResolvedAudioDto resolved;
+      if (pre != null &&
+          !forceHls &&
+          skipClients.isEmpty &&
+          DateTime.now().difference(pre.at) < const Duration(minutes: 30)) {
+        resolved = pre.stream;
+      } else {
+        resolved = await _streamDao.resolveAudio(
+          track.id,
+          preferOpus: true,
+          preferHls: forceHls,
+          skipClients: skipClients,
+          track: track,
+          quality: await _currentQuality(net),
+        );
+      }
       if (gen != _playGeneration) return;
       _currentStream = attempted = resolved;
 
@@ -691,11 +913,14 @@ class PlayerController extends ChangeNotifier {
       }
       if (gen == _playGeneration) {
         final network = _isNetworkError(e);
+        // Age-restricted with no other upload found: retrying with another
+        // client or reporting it won't change anything.
+        final ageGate = e is StreamRefusedException && e.isAgeGate;
 
         // One more try with a different source before giving up: a broken
         // download falls back to streaming; a stream that ExoPlayer couldn't
         // open/decode switches progressive <-> HLS and InnerTube client.
-        if (!network && !altRetried) {
+        if (!network && !ageGate && !altRetried) {
           final local = attempted?.isLocal == true;
           final client = attempted?.client;
           _autoAdvance = automatic;
@@ -713,7 +938,9 @@ class PlayerController extends ChangeNotifier {
           return;
         }
 
-        if (!network) {
+        if (network && _skipToOffline(track)) return;
+
+        if (!network && !ageGate) {
           ErrorReportDao.report(e, st, tipo: 'reproduccion', extra: {
             'video_id': track.id,
             'fuente': attempted?.sourceType.name,
@@ -771,7 +998,9 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
     unawaited(_audioHandler.play());
     if (gen != _playGeneration) return;
-    await _rampVolume(1, const Duration(milliseconds: 520));
+    final fadeIn = _nextFadeIn ?? const Duration(milliseconds: 520);
+    _nextFadeIn = null;
+    await _rampVolume(1, fadeIn);
   }
 
   static bool _isNetworkError(Object e) {
@@ -807,6 +1036,9 @@ class PlayerController extends ChangeNotifier {
         msg.contains('Connection refused') ||
         msg.contains('Network is unreachable')) {
       return 'Sin conexión a internet. Verifica tu red o reproduce canciones descargadas en Biblioteca.';
+    }
+    if (e is StreamRefusedException && e.isAgeGate) {
+      return 'YouTube marcó esta canción con restricción de edad y no encontramos otra versión para reproducirla.';
     }
     return 'No se pudo reproducir esta canción. Intenta de nuevo.';
   }
@@ -851,16 +1083,29 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// In radio mode, fetches more similar songs when 3 or fewer are left.
+  void _maybeExtendRadio() {
+    if (!_radioMode || !_autoplayRadio || _queue.isEmpty) return;
+    if (_queue.length - 1 - _currentIndex > 3) return;
+    unawaited(_appendRadio(_queue[_currentIndex].id));
+  }
+
   Future<void> _appendRadio(String seedVideoId) async {
+    if (_radioFetching) return;
+    _radioFetching = true;
     try {
       final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
       final existingIds = _queue.map((t) => t.id).toSet();
       final fresh = tracks.where((t) => !existingIds.contains(t.id)).toList();
       if (fresh.isNotEmpty) {
         _queue.addAll(fresh);
+        if (_shuffle) _pickShuffleNext();
         notifyListeners();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _radioFetching = false;
+    }
   }
 
   /// Called when the active user profile changes: stops playback and clears
