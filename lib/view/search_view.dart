@@ -189,6 +189,11 @@ class _SearchViewState extends State<SearchView> {
                     childCount: suggestions.length,
                   ),
                 )
+              else if (widget.controller.offlineTracks != null)
+                ..._buildOfflineSlivers(
+                  context,
+                  widget.controller.offlineTracks!,
+                )
               else if (widget.controller.error != null)
                 SliverFillRemaining(
                   child: Center(
@@ -384,7 +389,7 @@ class _SearchViewState extends State<SearchView> {
                         ),
                         SizedBox(height: 12),
                         Text(
-                          'Busca canciones, álbumes o artistas\nen YouTube Music',
+                          'Busca canciones, álbumes o artistas\n',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppleMusicTheme.labelSecondary(context),
@@ -400,6 +405,65 @@ class _SearchViewState extends State<SearchView> {
         },
       ),
     );
+  }
+
+  /// No internet: matches among the downloaded and local songs.
+  List<Widget> _buildOfflineSlivers(
+    BuildContext context,
+    List<TrackDto> tracks,
+  ) {
+    return [
+      SliverToBoxAdapter(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppleMusicTheme.surface(context),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                CupertinoIcons.wifi_slash,
+                size: 18,
+                color: AppleMusicTheme.labelSecondary(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Sin conexión: buscando en tu música descargada y local',
+                  style: TextStyle(
+                    color: AppleMusicTheme.labelSecondary(context),
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (tracks.isEmpty)
+        _emptySliver(
+          'No tienes descargada ninguna canción que coincida.\n'
+          'Conéctate a internet para buscar en todo el catálogo.',
+        )
+      else
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) => TrackTile(
+              track: tracks[i],
+              playerController: widget.player,
+              downloadController: widget.downloads,
+              onTap: () {
+                _dismissKeyboard();
+                widget.player.playQueue(tracks, startIndex: i);
+              },
+            ),
+            childCount: tracks.length,
+          ),
+        ),
+      const SliverToBoxAdapter(child: SizedBox(height: 140)),
+    ];
   }
 
   List<Widget> _buildResultSlivers(
@@ -583,6 +647,7 @@ class _SearchViewState extends State<SearchView> {
         child: Center(
           child: Text(
             text,
+            textAlign: TextAlign.center,
             style: TextStyle(color: AppleMusicTheme.labelSecondary(context)),
           ),
         ),

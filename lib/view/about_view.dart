@@ -4,19 +4,48 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/apple_music_theme.dart';
+import '../controller/download_controller.dart';
+import '../controller/play_history_controller.dart';
+import '../controller/player_controller.dart';
 import '../dao/backup_dao.dart';
 import '../dao/update_dao.dart';
 import 'feedback_view.dart';
+import 'olympus_view.dart';
 import 'widgets/whatsapp_invite_dialog.dart';
 
 /// iOS / Apple Music-style "Información" screen for Apolo by Software Escobedo,
 /// crediting Ing. Richard García Escobedo, softwarescobedo.com.mx, and ytm-rs.
 class AboutView extends StatefulWidget {
-  const AboutView({super.key});
+  /// For the hidden "El despertar de Apolo" (7 taps on the logo).
+  final PlayerController? player;
+  final PlayHistoryController? history;
+  final DownloadController? downloads;
+  final String userName;
 
-  static Future<void> open(BuildContext context) {
+  const AboutView({
+    super.key,
+    this.player,
+    this.history,
+    this.downloads,
+    this.userName = '',
+  });
+
+  static Future<void> open(
+    BuildContext context, {
+    PlayerController? player,
+    PlayHistoryController? history,
+    DownloadController? downloads,
+    String userName = '',
+  }) {
     return Navigator.of(context).push(
-      CupertinoPageRoute<void>(builder: (_) => const AboutView()),
+      CupertinoPageRoute<void>(
+        builder: (_) => AboutView(
+          player: player,
+          history: history,
+          downloads: downloads,
+          userName: userName,
+        ),
+      ),
     );
   }
 
@@ -32,6 +61,45 @@ class _AboutViewState extends State<AboutView> {
   bool _backingUp = false;
   String? _updateStatus;
   String? _backupStatus;
+
+  int _logoTaps = 0;
+  DateTime _lastLogoTap = DateTime(2000);
+  String? _logoHint;
+
+  static const int _tapsToWake = 7;
+
+  /// 7 quick taps on the logo wake Apolo up. From the 4th tap on, a hint
+  /// counts down (like Android's developer options).
+  void _onLogoTap() {
+    final now = DateTime.now();
+    if (now.difference(_lastLogoTap) > const Duration(seconds: 2)) {
+      _logoTaps = 0;
+    }
+    _lastLogoTap = now;
+    _logoTaps++;
+    HapticFeedback.selectionClick();
+    final left = _tapsToWake - _logoTaps;
+    if (left <= 0) {
+      _logoTaps = 0;
+      setState(() => _logoHint = null);
+      HapticFeedback.heavyImpact();
+      OlympusView.open(
+        context,
+        player: widget.player,
+        history: widget.history,
+        downloads: widget.downloads,
+        userName: widget.userName,
+      );
+      return;
+    }
+    setState(() {
+      _logoHint = _logoTaps < 4
+          ? null
+          : left == 1
+          ? 'Un toque más y despiertas a Apolo…'
+          : 'Estás a $left toques de algo legendario';
+    });
+  }
 
   Future<void> _backupNow() async {
     if (_backingUp) return;
@@ -101,7 +169,31 @@ class _AboutViewState extends State<AboutView> {
           // App Icon & Brand Hero (using official Apolo SVG logos)
           Column(
             children: [
-              const _ApoloLogoBadge(),
+              GestureDetector(
+                onTap: _onLogoTap,
+                child: AnimatedScale(
+                  scale: 1 + (_logoTaps.clamp(0, 6)) * 0.025,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutBack,
+                  child: const _ApoloLogoBadge(),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                child: _logoHint == null
+                    ? const SizedBox(height: 0, width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          _logoHint!,
+                          style: const TextStyle(
+                            color: AppleMusicTheme.gold,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+              ),
               const SizedBox(height: 18),
               SvgPicture.asset(
                 'iconos-svg/app/icono-app-con-nombre.svg',

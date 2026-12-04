@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'storage_access_dao.dart';
+
 /// Metadata describing the latest local database & configuration backup.
 class BackupStatusInfo {
   final String musicBasePath;
@@ -55,6 +57,7 @@ class BackupDao {
     'apolo_lyrics_style.txt',
     'apolo_equalizer.json',
     'apolo_playback.json',
+    'apolo_easter_eggs.json',
     'apolo_client_id.txt',
     'whatsapp_invite_seen.flag',
     _userSetupFlag,
@@ -233,6 +236,8 @@ class BackupDao {
       final appDir = await getApplicationDocumentsDirectory();
       final musicDir = await resolveMusicBaseDir();
       final backupDir = await resolveBackupDir();
+      // Profile photos are copied here: keep them out of the gallery.
+      unawaited(StorageAccessDao.hideFromGallery(backupDir));
 
       // Never overwrite a completed backup (user, avatar, playlists...) with
       // the empty state of a fresh install that hasn't been restored yet.

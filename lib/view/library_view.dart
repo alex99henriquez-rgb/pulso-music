@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
+import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
@@ -17,6 +18,7 @@ import '../dao/youtube_link.dart';
 import 'local_music_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
+import 'profile_view.dart';
 import 'settings_view.dart';
 import 'spotify_import_view.dart';
 import 'youtube_import_view.dart';
@@ -94,6 +96,7 @@ class LibraryView extends StatefulWidget {
   final DownloadController downloads;
   final PlayerController player;
   final ProfileController profiles;
+  final PlayHistoryController history;
   final YtmDao ytmDao;
 
   const LibraryView({
@@ -101,6 +104,7 @@ class LibraryView extends StatefulWidget {
     required this.downloads,
     required this.player,
     required this.profiles,
+    required this.history,
     required this.ytmDao,
   });
 
@@ -157,12 +161,20 @@ class _LibraryViewState extends State<LibraryView> {
                         equalizer: player.equalizer,
                         player: player,
                         ytmDao: widget.ytmDao,
+                        history: widget.history,
                       ),
                     ),
                     const SizedBox(width: 6),
                     ProfileAvatarButton(
                       profiles: profiles,
-                      onTap: () => ProfileSwitcherSheet.show(context, profiles: profiles),
+                      onTap: () => ProfileView.open(
+                        context,
+                        profiles: profiles,
+                        history: widget.history,
+                        downloads: downloads,
+                        player: player,
+                        ytmDao: widget.ytmDao,
+                      ),
                     ),
                   ],
                 ),

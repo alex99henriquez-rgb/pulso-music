@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/network_dao.dart';
+import '../dao/spotify_matcher.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/track_dto.dart';
 
@@ -26,6 +28,11 @@ class MusicSearchController extends ChangeNotifier {
   Timer? _debounce;
   int _suggestRound = 0;
 
+  /// Songs playable without internet (downloads + "Música local"); set by
+  /// the app. Searched instead of YouTube Music when there's no connection.
+  Future<List<TrackDto>> Function()? offlineLibrary;
+  List<TrackDto>? _offlineTracks;
+
   MusicSearchController(this._ytmDao) {
     _loadHistory();
   }
@@ -38,6 +45,9 @@ class MusicSearchController extends ChangeNotifier {
   bool get searching => _searching;
   bool get loadingMore => _loadingMore;
   String? get error => _error;
+
+  /// Non-null while showing results from the songs on the phone (offline).
+  List<TrackDto>? get offlineTracks => _offlineTracks;
 
   bool get canLoadMoreForCurrentTab {
     final r = _results;
@@ -209,12 +219,29 @@ class MusicSearchController extends ChangeNotifier {
       _suggestions = const [];
       _results = null;
       _error = null;
+      _offlineTracks = null;
       notifyListeners();
       return;
     }
     notifyListeners();
     _debounce = Timer(const Duration(milliseconds: 260), () async {
       final round = ++_suggestRound;
+      // Offline: filter the songs on the phone as the user types.
+      if (!(await NetworkDao.status()).connected) {
+        final found = await _searchOffline(value);
+        if (round == _suggestRound) {
+          _suggestions = const [];
+          _results = null;
+          _error = null;
+          _offlineTracks = found;
+          notifyListeners();
+        }
+        return;
+      }
+      if (_offlineTracks != null && round == _suggestRound) {
+        _offlineTracks = null;
+        notifyListeners();
+      }
       try {
         final list = await _ytmDao.suggestions(value.trim());
         if (round == _suggestRound) {
@@ -234,9 +261,15 @@ class MusicSearchController extends ChangeNotifier {
     _suggestions = const [];
     _searching = true;
     _error = null;
+    _offlineTracks = null;
     notifyListeners();
 
     try {
+      if (!(await NetworkDao.status()).connected) {
+        _results = null;
+        _offlineTracks = await _searchOffline(q);
+        return;
+      }
       _results = await _ytmDao.searchAll(q);
     } catch (e) {
       final msg = e.toString();
@@ -244,7 +277,8 @@ class MusicSearchController extends ChangeNotifier {
           msg.contains('Failed host lookup') ||
           msg.contains('ClientException') ||
           msg.contains('TimeoutException')) {
-        _error = 'Sin conexión a internet. Revisa tu red para buscar música.';
+        _results = null;
+        _offlineTracks = await _searchOffline(q);
       } else {
         _error = 'No se pudo completar la búsqueda. Intenta de nuevo.';
       }
@@ -254,8 +288,46 @@ class MusicSearchController extends ChangeNotifier {
     }
   }
 
+  /// Downloaded and local songs matching every word of [query] (accents and
+  /// case ignored); title matches first.
+  Future<List<TrackDto>> _searchOffline(String query) async {
+    final words = SpotifyMatcher.normalizeName(query)
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return const [];
+    List<TrackDto> library;
+    try {
+      library = await offlineLibrary?.call() ?? const [];
+    } catch (_) {
+      library = const [];
+    }
+    final seen = <String>{};
+    final scored = <(int, TrackDto)>[];
+    for (final t in library) {
+      final title = SpotifyMatcher.normalizeName(t.title);
+      final artist = SpotifyMatcher.normalizeName(t.artistLine);
+      final album = SpotifyMatcher.normalizeName(t.album?.name ?? '');
+      final hay = '$title $artist $album';
+      if (!words.every(hay.contains)) continue;
+      if (!seen.add(t.id)) continue;
+      final q = words.join(' ');
+      final score = title.startsWith(q)
+          ? 0
+          : title.contains(q)
+              ? 1
+              : artist.contains(q)
+                  ? 2
+                  : 3;
+      scored.add((score, t));
+    }
+    scored.sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final e in scored) e.$2];
+  }
+
   void clear() {
     _debounce?.cancel();
+    _offlineTracks = null;
     _query = '';
     _suggestions = const [];
     _results = null;

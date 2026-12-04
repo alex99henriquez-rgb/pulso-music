@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -12,6 +13,7 @@ import '../dto/track_dto.dart';
 import 'art_dao.dart';
 import 'backup_dao.dart';
 import 'lyrics_dao.dart';
+import 'storage_access_dao.dart';
 import 'stream_dao.dart';
 
 /// Local offline downloads DAO: downloads AAC `.m4a` in 256 KiB `&range=` chunks
@@ -46,6 +48,11 @@ class DownloadDao {
     await Directory('${_rootDir!.path}/audio').create(recursive: true);
     await Directory('${_rootDir!.path}/covers').create(recursive: true);
     await Directory('${_rootDir!.path}/lyrics').create(recursive: true);
+    // Covers are app artwork, not the user's photos: keep them out of the
+    // gallery (the audio stays visible to other music players).
+    unawaited(
+      StorageAccessDao.hideFromGallery(Directory('${_rootDir!.path}/covers')),
+    );
     await _migrateLegacyProfileDownloadsIfNeeded(appDir);
     await _loadIndex(appDir);
     _initialized = true;

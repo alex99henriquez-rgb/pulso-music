@@ -10,6 +10,7 @@ import 'app/apple_music_theme.dart';
 import 'controller/community_notice_controller.dart';
 import 'controller/download_controller.dart';
 import 'controller/home_controller.dart';
+import 'controller/local_music_controller.dart';
 import 'controller/lyrics_controller.dart';
 import 'controller/play_history_controller.dart';
 import 'controller/player_controller.dart';
@@ -20,6 +21,7 @@ import 'dao/apolo_audio_handler.dart';
 import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
 import 'dao/backup_dao.dart';
+import 'dao/easter_egg_dao.dart';
 import 'dao/download_dao.dart';
 import 'dao/error_report_dao.dart';
 import 'dao/home_widget_dao.dart';
@@ -155,6 +157,16 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
     _noticeController = CommunityNoticeController(_playerController);
 
+    // "Buscar" without internet looks through the songs on the phone.
+    _searchController.offlineLibrary = () async {
+      final local = LocalMusicController.instance;
+      await local.init();
+      return [
+        for (final d in _downloadController.downloads) d.track,
+        ...local.tracks,
+      ];
+    };
+
     // Star in the notification / lock screen.
     _audioHandler.onToggleFavorite = _toggleFavoriteFromSystem;
     _playerController.addListener(_syncFavoriteStar);
@@ -180,6 +192,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
     await _historyController.init();
+    await EasterEggDao.load();
     _telemetryDao.start();
     unawaited(_noticeController.start());
     _homeController.refreshRecommendations(

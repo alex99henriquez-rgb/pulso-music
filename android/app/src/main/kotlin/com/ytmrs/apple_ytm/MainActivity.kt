@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -67,6 +68,15 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "hasAccess" -> result.success(hasStorageAccess())
                 "requestAccess" -> requestStorageAccess(result)
+                // Re-index paths (e.g. after adding a .nomedia) so the gallery
+                // drops images it had already picked up.
+                "rescan" -> {
+                    val paths = call.argument<List<String>>("paths").orEmpty()
+                    if (paths.isNotEmpty()) {
+                        MediaScannerConnection.scanFile(applicationContext, paths.toTypedArray(), null, null)
+                    }
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

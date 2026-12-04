@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../dao/art_dao.dart';
 import '../dao/download_dao.dart';
 import '../dao/notification_dao.dart';
 import '../dao/progress_notification_dao.dart';
@@ -53,13 +54,18 @@ class DownloadController extends ChangeNotifier {
     _scheduleNotification();
   }
 
+  void _setDownloads(List<DownloadEntryDto> list) {
+    _downloads = list;
+    ArtDao.setOfflineCovers(list);
+  }
+
   bool get ready => _ready;
   List<DownloadEntryDto> get downloads => _downloads;
   Map<String, DownloadTaskDto> get activeTasks => Map.unmodifiable(_activeTasks);
 
   Future<void> init({String? profileId}) async {
     await _downloadDao.init(profileId: profileId);
-    _downloads = _downloadDao.allDownloads;
+    _setDownloads(_downloadDao.allDownloads);
     _ready = true;
     notifyListeners();
   }
@@ -90,7 +96,7 @@ class DownloadController extends ChangeNotifier {
         _moveTotal = total;
         notifyListeners();
       });
-      _downloads = _downloadDao.allDownloads;
+      _setDownloads(_downloadDao.allDownloads);
       return null;
     } catch (_) {
       return 'No se pudieron mover las canciones (¿falta espacio o se retiró '
@@ -108,7 +114,7 @@ class DownloadController extends ChangeNotifier {
     }
     _activeTasks.clear();
     await _downloadDao.switchProfile(profileId);
-    _downloads = _downloadDao.allDownloads;
+    _setDownloads(_downloadDao.allDownloads);
     _ready = true;
     notifyListeners();
   }
@@ -243,7 +249,7 @@ class DownloadController extends ChangeNotifier {
         },
       );
       _activeTasks.remove(track.id);
-      _downloads = _downloadDao.allDownloads;
+      _setDownloads(_downloadDao.allDownloads);
       _sessionDone++;
     } catch (e) {
       _activeTasks[track.id] = DownloadTaskDto(
@@ -374,7 +380,7 @@ class DownloadController extends ChangeNotifier {
 
   Future<void> deleteDownload(String videoId) async {
     await _downloadDao.deleteDownload(videoId);
-    _downloads = _downloadDao.allDownloads;
+    _setDownloads(_downloadDao.allDownloads);
     notifyListeners();
   }
 
@@ -421,7 +427,7 @@ class DownloadController extends ChangeNotifier {
       }
     } finally {
       _recovering = false;
-      _downloads = _downloadDao.allDownloads;
+      _setDownloads(_downloadDao.allDownloads);
       notifyListeners();
     }
     return recovered;
@@ -431,7 +437,7 @@ class DownloadController extends ChangeNotifier {
   Future<int> importFromOtherVersions() async {
     final count = await _downloadDao.importFromOtherVersions();
     if (count > 0) {
-      _downloads = _downloadDao.allDownloads;
+      _setDownloads(_downloadDao.allDownloads);
       notifyListeners();
     }
     return count;

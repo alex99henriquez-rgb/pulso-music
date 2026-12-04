@@ -21,6 +21,7 @@ import 'artist_view.dart';
 import 'collection_view.dart';
 import 'local_playlist_view.dart';
 import 'offline_album_view.dart';
+import 'profile_view.dart';
 import 'settings_view.dart';
 import 'daily_mix_view.dart';
 import 'widgets/artwork_image.dart';
@@ -563,8 +564,14 @@ class _HomeViewState extends State<HomeView>
   List<Widget> _topActions(BuildContext context) => [
     ProfileAvatarButton(
       profiles: widget.profiles,
-      onTap: () =>
-          ProfileSwitcherSheet.show(context, profiles: widget.profiles),
+      onTap: () => ProfileView.open(
+        context,
+        profiles: widget.profiles,
+        history: widget.history,
+        downloads: widget.downloads,
+        player: widget.player,
+        ytmDao: widget.ytmDao,
+      ),
     ),
     const SizedBox(width: 12),
     CupertinoButton(
@@ -577,6 +584,7 @@ class _HomeViewState extends State<HomeView>
         equalizer: widget.player.equalizer,
         player: widget.player,
         ytmDao: widget.ytmDao,
+        history: widget.history,
       ),
       child: const Icon(
         CupertinoIcons.gear_alt,
@@ -588,7 +596,13 @@ class _HomeViewState extends State<HomeView>
     CupertinoButton(
       padding: EdgeInsets.zero,
       minimumSize: const Size(32, 32),
-      onPressed: () => AboutView.open(context),
+      onPressed: () => AboutView.open(
+        context,
+        player: widget.player,
+        history: widget.history,
+        downloads: widget.downloads,
+        userName: widget.profiles.activeProfile.name,
+      ),
       child: const Icon(
         CupertinoIcons.info_circle,
         color: AppleMusicTheme.labelPrimaryDark,

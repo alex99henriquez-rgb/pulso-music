@@ -65,6 +65,55 @@ class ArtDao {
     return w != null && h != null && w == h;
   }
 
+  /// Downloaded cover of each song, keyed by its artwork URL without the
+  /// size options, so any screen showing that artwork can use the file and
+  /// it appears without internet. Kept in sync by DownloadController.
+  static final Map<String, String> _offlineCovers = {};
+
+  static String _coverKey(String url) {
+    var u = url.trim();
+    if (u.startsWith('//')) u = 'https:$u';
+    if (u.contains('googleusercontent.com') || u.contains('ggpht.com')) {
+      final i = u.lastIndexOf('=');
+      if (i > 0) u = u.substring(0, i);
+    }
+    final q = u.indexOf('?');
+    if (q > 0) u = u.substring(0, q);
+    // i.ytimg.com/vi/<id>/<quality>.jpg: every quality is the same picture.
+    final yt = RegExp(r'ytimg\.com/vi(?:_webp)?/([^/]+)/').firstMatch(u);
+    if (yt != null) return 'ytimg:${yt.group(1)}';
+    return u.replaceFirst(RegExp(r'^https?://'), '');
+  }
+
+  /// Replaces the downloaded-cover lookup with [entries] (all downloads of
+  /// the active profile). Entries whose file is missing are skipped.
+  static void setOfflineCovers(Iterable<DownloadEntryDto> entries) {
+    _offlineCovers.clear();
+    for (final e in entries) {
+      final path = e.coverPath;
+      if (path == null || path.isEmpty) continue;
+      try {
+        if (!File(path).existsSync()) continue;
+      } catch (_) {
+        continue;
+      }
+      for (final t in e.track.thumbs) {
+        if (t.url.isNotEmpty) _offlineCovers[_coverKey(t.url)] = path;
+      }
+    }
+  }
+
+  /// Local file of a downloaded song whose artwork is [thumbs], if any.
+  static String? offlineCoverFor(List<ThumbDto> thumbs) {
+    if (_offlineCovers.isEmpty) return null;
+    for (final t in thumbs) {
+      if (t.url.isEmpty) continue;
+      final hit = _offlineCovers[_coverKey(t.url)];
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
   static String? bestCoverUrl(List<ThumbDto> thumbs, {int px = 544}) {
     final t = pickThumb(thumbs, 120);
     if (t == null || t.url.isEmpty) return null;

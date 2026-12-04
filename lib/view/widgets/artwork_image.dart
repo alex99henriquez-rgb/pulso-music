@@ -31,12 +31,19 @@ class ArtworkImage extends StatelessWidget {
     final radius = round ? BorderRadius.circular(size / 2) : BorderRadius.circular(borderRadius);
     Widget child;
 
-    if (localCoverPath != null && File(localCoverPath!).existsSync()) {
+    // The downloaded cover wins over the network, so it shows offline too.
+    final local = localCoverPath != null && File(localCoverPath!).existsSync()
+        ? localCoverPath
+        : ArtDao.offlineCoverFor(thumbs);
+    if (local != null) {
       child = Image.file(
-        File(localCoverPath!),
+        File(local),
         width: size,
         height: size,
         fit: BoxFit.cover,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _placeholder(),
       );
     } else {
       final url = ArtDao.bestCoverUrl(thumbs, px: cdnPx);

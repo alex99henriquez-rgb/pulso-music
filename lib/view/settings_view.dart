@@ -1,12 +1,11 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/equalizer_controller.dart';
+import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../dto/stream_dto.dart';
 import '../controller/profile_controller.dart';
@@ -14,8 +13,9 @@ import '../dao/backup_dao.dart';
 import '../dao/playback_settings_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
+import '../dto/profile_dto.dart';
 import 'about_view.dart';
-import 'artist_picker_view.dart';
+import 'profile_view.dart';
 import 'widgets/equalizer_sheet.dart';
 
 /// Apple Music-style Settings screen allowing the user to update their profile
@@ -27,6 +27,7 @@ class SettingsView extends StatefulWidget {
   final EqualizerController? equalizer;
   final PlayerController? player;
   final YtmDao? ytmDao;
+  final PlayHistoryController? history;
 
   const SettingsView({
     super.key,
@@ -35,6 +36,7 @@ class SettingsView extends StatefulWidget {
     this.equalizer,
     this.player,
     this.ytmDao,
+    this.history,
   });
 
   static Future<void> open(
@@ -44,6 +46,7 @@ class SettingsView extends StatefulWidget {
     EqualizerController? equalizer,
     PlayerController? player,
     YtmDao? ytmDao,
+    PlayHistoryController? history,
   }) {
     return Navigator.of(context).push(
       CupertinoPageRoute<void>(
@@ -53,6 +56,7 @@ class SettingsView extends StatefulWidget {
           equalizer: equalizer,
           player: player,
           ytmDao: ytmDao,
+          history: history,
         ),
       ),
     );
@@ -63,14 +67,8 @@ class SettingsView extends StatefulWidget {
 }
 
 class _SettingsViewState extends State<SettingsView> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final ImagePicker _picker = ImagePicker();
-
-  Uint8List? _pendingAvatarBytes;
-  bool _savingProfile = false;
   bool _importing = false;
   bool _backingUp = false;
-  String? _profileMsg;
   String? _importMsg;
   String? _recoverMsg;
   String? _storageMsg;
@@ -79,14 +77,7 @@ class _SettingsViewState extends State<SettingsView> {
   @override
   void initState() {
     super.initState();
-    _nameCtrl.text = widget.profiles.activeProfile.name;
     _loadBackupStatus();
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _loadBackupStatus() async {
@@ -172,73 +163,6 @@ class _SettingsViewState extends State<SettingsView> {
         error ?? 'Listo: tus descargas ahora se guardan en ${picked.label}.');
   }
 
-  Future<void> _pickAvatar() async {
-    try {
-      final picked = await _picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 640,
-        maxHeight: 640,
-        imageQuality: 85,
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _pendingAvatarBytes = bytes;
-        _profileMsg = null;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _profileMsg = 'No se pudo abrir la galería.');
-    }
-  }
-
-  Future<void> _saveProfile() async {
-    if (_savingProfile) return;
-    final name = _nameCtrl.text.trim();
-    if (name.length < 2) {
-      setState(() => _profileMsg = 'Ingresa un nombre (mínimo 2 caracteres).');
-      return;
-    }
-
-    Uint8List? avatarBytes = _pendingAvatarBytes;
-    if (avatarBytes == null) {
-      final existingPath = widget.profiles.activeProfile.avatarPath;
-      if (existingPath != null && await File(existingPath).exists()) {
-        avatarBytes = await File(existingPath).readAsBytes();
-      }
-    }
-    if (avatarBytes == null || avatarBytes.isEmpty) {
-      setState(() => _profileMsg = 'Selecciona una foto de perfil.');
-      return;
-    }
-
-    setState(() {
-      _savingProfile = true;
-      _profileMsg = null;
-    });
-
-    try {
-      await widget.profiles.saveOnboardingProfile(
-        name: name,
-        avatarBytes: avatarBytes,
-      );
-      await BackupDao.backupAll(reason: 'settings_profile');
-      if (!mounted) return;
-      setState(() {
-        _savingProfile = false;
-        _pendingAvatarBytes = null;
-        _profileMsg = 'Perfil actualizado correctamente.';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _savingProfile = false;
-        _profileMsg = 'Error al guardar el perfil.';
-      });
-    }
-  }
-
   Future<void> _importSongs() async {
     if (_importing) return;
     setState(() {
@@ -280,6 +204,89 @@ class _SettingsViewState extends State<SettingsView> {
     });
   }
 
+  /// Photo, name and "Ver perfil": editing lives in the Profile page.
+  Widget _profileRow(BuildContext context, ProfileDto active, File? avatar) {
+    final canOpen = widget.history != null &&
+        widget.player != null &&
+        widget.ytmDao != null;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: !canOpen
+          ? null
+          : () => ProfileView.open(
+                context,
+                profiles: widget.profiles,
+                history: widget.history!,
+                downloads: widget.downloads,
+                player: widget.player!,
+                ytmDao: widget.ytmDao!,
+              ),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppleMusicTheme.surface(context),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active.color,
+              ),
+              clipBehavior: Clip.antiAlias,
+              alignment: Alignment.center,
+              child: avatar != null
+                  ? Image.file(avatar, width: 58, height: 58, fit: BoxFit.cover)
+                  : Text(
+                      active.initials,
+                      style: const TextStyle(
+                        color: CupertinoColors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    active.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppleMusicTheme.labelPrimary(context),
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Foto, nombre, tus artistas y estadísticas',
+                    style: TextStyle(
+                      color: AppleMusicTheme.labelSecondary(context),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (canOpen)
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 16,
+                color: AppleMusicTheme.labelTertiary(context),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bg = AppleMusicTheme.bg(context);
@@ -304,139 +311,7 @@ class _SettingsViewState extends State<SettingsView> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 108, 16, 120),
             children: [
-              Text(
-                'PERFIL DE USUARIO',
-                style: TextStyle(
-                  color: secondary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  children: [
-                    GestureDetector(
-                      onTap: _pickAvatar,
-                      child: Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          Container(
-                            width: 88,
-                            height: 88,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(active.colorValue),
-                              image: _pendingAvatarBytes != null
-                                  ? DecorationImage(
-                                      image: MemoryImage(_pendingAvatarBytes!),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : (existingAvatar != null
-                                      ? DecorationImage(
-                                          image: FileImage(existingAvatar),
-                                          fit: BoxFit.cover,
-                                        )
-                                      : null),
-                            ),
-                            alignment: Alignment.center,
-                            child: (_pendingAvatarBytes == null &&
-                                    existingAvatar == null)
-                                ? Text(
-                                    active.initials,
-                                    style: const TextStyle(
-                                      color: CupertinoColors.white,
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: const BoxDecoration(
-                              color: AppleMusicTheme.accent,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              CupertinoIcons.camera_fill,
-                              color: CupertinoColors.white,
-                              size: 15,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      onPressed: _pickAvatar,
-                      child: const Text(
-                        'Cambiar foto de perfil',
-                        style: TextStyle(
-                          color: AppleMusicTheme.accent,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    CupertinoTextField(
-                      controller: _nameCtrl,
-                      placeholder: 'Nombre de usuario',
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      style: TextStyle(color: primary, fontSize: 15),
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    if (_profileMsg != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _profileMsg!,
-                        style: TextStyle(
-                          color: _profileMsg!.contains('correctamente')
-                              ? const Color(0xFF30D158)
-                              : AppleMusicTheme.accent,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: CupertinoButton(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        color: AppleMusicTheme.accent,
-                        borderRadius: BorderRadius.circular(11),
-                        onPressed: _savingProfile ? null : _saveProfile,
-                        child: _savingProfile
-                            ? const CupertinoActivityIndicator(
-                                color: CupertinoColors.white,
-                              )
-                            : const Text(
-                                'Guardar perfil',
-                                style: TextStyle(
-                                  color: CupertinoColors.white,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _profileRow(context, active, existingAvatar),
               const SizedBox(height: 24),
               Text(
                 'CANCIONES Y RESPALDO',
@@ -619,32 +494,6 @@ class _SettingsViewState extends State<SettingsView> {
                 const SizedBox(height: 8),
                 _PlaybackSettingsCard(player: widget.player!, surface: surface),
               ],
-              if (widget.ytmDao != null) ...[
-                const SizedBox(height: 24),
-                Container(
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: CupertinoListTile(
-                    leading: const Icon(
-                      CupertinoIcons.person_2_fill,
-                      color: AppleMusicTheme.accent,
-                    ),
-                    title: Text(
-                      'Tus artistas favoritos',
-                      style: TextStyle(color: primary),
-                    ),
-                    subtitle: const Text('Para tu Mix global'),
-                    trailing: const CupertinoListTileChevron(),
-                    onTap: () => ArtistPickerView.open(
-                      context,
-                      ytmDao: widget.ytmDao!,
-                      profiles: widget.profiles,
-                    ),
-                  ),
-                ),
-              ],
               if (widget.equalizer != null) ...[
                 const SizedBox(height: 24),
                 Container(
@@ -687,7 +536,13 @@ class _SettingsViewState extends State<SettingsView> {
                     style: TextStyle(color: primary),
                   ),
                   trailing: const CupertinoListTileChevron(),
-                  onTap: () => AboutView.open(context),
+                  onTap: () => AboutView.open(
+                    context,
+                    player: widget.player,
+                    history: widget.history,
+                    downloads: widget.downloads,
+                    userName: widget.profiles.activeProfile.name,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
