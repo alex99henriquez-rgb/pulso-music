@@ -156,6 +156,7 @@ class _LibraryViewState extends State<LibraryView> {
                         downloads: downloads,
                         equalizer: player.equalizer,
                         player: player,
+                        ytmDao: widget.ytmDao,
                       ),
                     ),
                     const SizedBox(width: 6),

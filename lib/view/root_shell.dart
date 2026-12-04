@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../app/apple_music_theme.dart';
 import '../app/platform_ui.dart';
+import '../controller/daily_mix_controller.dart';
 import '../controller/download_controller.dart';
 import '../controller/home_controller.dart';
 import '../controller/lyrics_controller.dart';
@@ -12,6 +13,7 @@ import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
+import '../controller/radar_controller.dart';
 import '../controller/search_controller.dart';
 import '../dao/apple_music_import_dao.dart';
 import '../dao/author_promo_dao.dart';
@@ -19,13 +21,16 @@ import '../dao/error_report_dao.dart';
 import '../dao/link_song_dao.dart';
 import '../dao/share_intent_dao.dart';
 import '../dao/spotify_import_dao.dart';
+import '../dao/taste_dao.dart';
 import '../dao/update_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/spotify_import_dto.dart';
 import '../dto/track_dto.dart';
+import 'artist_picker_view.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
 import 'desktop/desktop_shell.dart';
+import 'for_you_view.dart';
 import 'home_view.dart';
 import 'link_song_sheet.dart';
 import 'library_view.dart';
@@ -79,7 +84,20 @@ class _RootShellState extends State<RootShell> {
     GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
+    GlobalKey<NavigatorState>(),
   ];
+
+  static const int _searchTab = 3;
+
+  /// Today's mixes and the weekly radar, shared by Inicio and "Para ti".
+  late final DailyMixController _mixes = DailyMixController(
+    widget.ytmDao,
+    widget.historyController,
+    widget.profileController,
+  );
+  late final RadarController _radar =
+      RadarController(widget.ytmDao, widget.profileController);
+  String? _tasteProfileId;
 
   late final AuthorPromoDao _promoDao;
   final Random _rng = Random();
@@ -91,7 +109,12 @@ class _RootShellState extends State<RootShell> {
   /// updates the controller before calling tabBar.onTap.
   int _lastTabIndex = 0;
 
-  static const List<String> _tabNames = ['Inicio', 'Biblioteca', 'Buscar'];
+  static const List<String> _tabNames = [
+    'Inicio',
+    'Para ti',
+    'Biblioteca',
+    'Buscar',
+  ];
 
   NavigatorState? get _activeTabNavigator =>
       _tabNavKeys[_tabController.index.clamp(0, _tabNavKeys.length - 1)]
@@ -100,6 +123,7 @@ class _RootShellState extends State<RootShell> {
   @override
   void initState() {
     super.initState();
+    widget.profileController.addListener(_syncTaste);
     _promoDao = AuthorPromoDao();
     ShareIntentDao.onShared = _handleShared;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -115,11 +139,25 @@ class _RootShellState extends State<RootShell> {
         } catch (_) {}
       }
       if (!mounted) return;
+      _syncTaste();
       await WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
+      if (!mounted) return;
+      // Profile already set up before this launch = not a fresh install.
+      final wasSetUp = await UserOnboardingDialog.isCompleted(
+        widget.profileController,
+      );
       if (!mounted) return;
       await UserOnboardingDialog.maybeShowMandatorySetup(
         context,
         profiles: widget.profileController,
+      );
+      if (!mounted) return;
+      // Spotify-style "pick 10 artists" (feeds Mix global).
+      await ArtistPickerView.maybeShowFirstRun(
+        context,
+        ytmDao: widget.ytmDao,
+        profiles: widget.profileController,
+        freshInstall: !wasSetUp,
       );
       if (!mounted) return;
       // Apolo opened from "Compartir" (e.g. a TikTok link).
@@ -144,8 +182,8 @@ class _RootShellState extends State<RootShell> {
   void _handleShared(String text) {
     if (!mounted) return;
     void search(String q) {
-      _tabController.index = 2;
-      _lastTabIndex = 2;
+      _tabController.index = _searchTab;
+      _lastTabIndex = _searchTab;
       widget.searchController.submitSearch(q);
     }
 
@@ -242,8 +280,20 @@ class _RootShellState extends State<RootShell> {
     });
   }
 
+  /// Keeps [TasteDao.active] on the profile in use (the player's radio
+  /// filters with it).
+  void _syncTaste() {
+    final id = widget.profileController.activeProfileId;
+    if (id == _tasteProfileId) return;
+    _tasteProfileId = id;
+    unawaited(TasteDao.loadActive(id));
+  }
+
   @override
   void dispose() {
+    widget.profileController.removeListener(_syncTaste);
+    _mixes.dispose();
+    _radar.dispose();
     _promoTimer?.cancel();
     ShareIntentDao.onShared = null;
     _autoUpdater?.dispose();
@@ -262,9 +312,18 @@ class _RootShellState extends State<RootShell> {
           downloads: widget.downloadController,
           profiles: widget.profileController,
           history: widget.historyController,
+          mixes: _mixes,
           onOpenNowPlaying: () => _openNowPlaying(context),
         ),
-      1 => LibraryView(
+      1 => ForYouView(
+          ytmDao: widget.ytmDao,
+          player: widget.playerController,
+          downloads: widget.downloadController,
+          profiles: widget.profileController,
+          mixes: _mixes,
+          radar: _radar,
+        ),
+      2 => LibraryView(
           downloads: widget.downloadController,
           player: widget.playerController,
           profiles: widget.profileController,
@@ -289,10 +348,11 @@ class _RootShellState extends State<RootShell> {
             navKeys: _tabNavKeys,
             items: const [
               DesktopNavItem(CupertinoIcons.house_fill, 'Inicio'),
+              DesktopNavItem(CupertinoIcons.sparkles, 'Para ti'),
               DesktopNavItem(CupertinoIcons.music_albums_fill, 'Biblioteca'),
               DesktopNavItem(CupertinoIcons.search, 'Buscar'),
             ],
-            searchIndex: 2,
+            searchIndex: _searchTab,
             pageBuilder: _buildTabPage,
             onSelect: _onTabTapped,
             player: widget.playerController,
@@ -329,6 +389,10 @@ class _RootShellState extends State<RootShell> {
               BottomNavigationBarItem(
                 icon: Icon(CupertinoIcons.house_fill),
                 label: 'Inicio',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(CupertinoIcons.sparkles),
+                label: 'Para ti',
               ),
               BottomNavigationBarItem(
                 icon: Icon(CupertinoIcons.music_albums_fill),
@@ -447,8 +511,8 @@ class _RootShellState extends State<RootShell> {
       );
     } else {
       // If channel has no dedicated Artist page, switch to Search tab for that artist
-      _tabController.index = 2;
-      _lastTabIndex = 2;
+      _tabController.index = _searchTab;
+      _lastTabIndex = _searchTab;
       widget.searchController.submitSearch(artist.name);
     }
   }

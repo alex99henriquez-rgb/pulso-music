@@ -14,6 +14,7 @@ import '../dao/error_report_dao.dart';
 import '../dao/network_dao.dart';
 import '../dao/playback_settings_dao.dart';
 import '../dao/stream_dao.dart';
+import '../dao/taste_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/stream_dto.dart';
@@ -21,7 +22,26 @@ import '../dto/track_dto.dart';
 import 'equalizer_controller.dart';
 import 'sleep_timer_controller.dart';
 
-enum PlaybackRepeatMode { off, all, one }
+/// off → all (loop the queue) → once (play this song one more time, then
+/// carry on) → one (loop this song) → off.
+enum PlaybackRepeatMode {
+  off,
+  all,
+  once,
+  one;
+
+  /// Short label for the UI.
+  String get label => switch (this) {
+        PlaybackRepeatMode.off => 'Sin repetir',
+        PlaybackRepeatMode.all => 'Repetir todo',
+        PlaybackRepeatMode.once => 'Repetir 1 vez',
+        PlaybackRepeatMode.one => 'Repetir en bucle',
+      };
+
+  /// The current song plays again instead of advancing.
+  bool get repeatsSong =>
+      this == PlaybackRepeatMode.once || this == PlaybackRepeatMode.one;
+}
 
 /// Tracks the currently playing playlist or album so the user can jump back
 /// to it from any tab or from the Now Playing sheet.
@@ -178,6 +198,12 @@ class PlayerController extends ChangeNotifier {
       if (_loadingTrack &&
           (state.playing || state.processingState == ProcessingState.ready)) {
         _loadingTrack = false;
+      }
+      // Re-arm the completion guard once playback leaves `completed` (e.g.
+      // repeat-one seeks back to 0 without starting a new generation), so the
+      // next natural end is handled again instead of silently pausing.
+      if (state.processingState != ProcessingState.completed) {
+        _completedGeneration = -1;
       }
       if (state.processingState == ProcessingState.completed &&
           _completedGeneration != _playGeneration &&
@@ -504,10 +530,47 @@ class PlayerController extends ChangeNotifier {
   void cycleRepeat() {
     _repeat = switch (_repeat) {
       PlaybackRepeatMode.off => PlaybackRepeatMode.all,
-      PlaybackRepeatMode.all => PlaybackRepeatMode.one,
+      PlaybackRepeatMode.all => PlaybackRepeatMode.once,
+      PlaybackRepeatMode.once => PlaybackRepeatMode.one,
       PlaybackRepeatMode.one => PlaybackRepeatMode.off,
     };
     notifyListeners();
+  }
+
+  void setCanvasMode(CanvasMode mode) =>
+      _saveSettings(_settings.copyWith(canvas: mode));
+
+  /// Song id → its Canvas video id (null: it has none), so each song is
+  /// looked up once per session.
+  final Map<String, String?> _canvasIds = {};
+
+  /// Local URL of [track]'s Canvas: its official video, video only (720p on
+  /// Wi-Fi, 480p on mobile data), served through the loopback proxy. Null
+  /// when there's none, Canvas is off, or it's Wi-Fi only and the
+  /// connection is metered.
+  Future<Uri?> resolveCanvas(TrackDto track) async {
+    if (track.isLocal || _settings.canvas == CanvasMode.off) return null;
+    final net = await NetworkDao.status();
+    final onWifi = net.connected && !net.metered;
+    if (_settings.canvas == CanvasMode.wifi && !onWifi) return null;
+    try {
+      final String? videoId;
+      if (_canvasIds.containsKey(track.id)) {
+        videoId = _canvasIds[track.id];
+      } else {
+        videoId = await _ytmDao.fetchVideoCounterpart(track);
+        _canvasIds[track.id] = videoId;
+      }
+      if (videoId == null) return null;
+      final stream = await _streamDao.resolveCanvasVideo(
+        videoId,
+        highQuality: onWifi,
+      );
+      if (stream == null) return null;
+      return await _audioProxy.register(stream);
+    } catch (_) {
+      return null;
+    }
   }
 
   void toggleAutoplayRadio() {
@@ -531,7 +594,7 @@ class PlayerController extends ChangeNotifier {
     final fade = _settings.crossfadeSeconds;
     if (fade <= 0 ||
         _crossfadeGen == _playGeneration ||
-        _repeat == PlaybackRepeatMode.one ||
+        _repeat.repeatsSong ||
         _stopAfterCurrent ||
         peekNext == null ||
         _duration < Duration(seconds: fade * 3) ||
@@ -640,7 +703,12 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_repeat == PlaybackRepeatMode.one) {
+    if (_repeat.repeatsSong) {
+      // "Repetir 1 vez" is used up by this replay; afterwards play on.
+      if (_repeat == PlaybackRepeatMode.once) {
+        _repeat = PlaybackRepeatMode.off;
+        notifyListeners();
+      }
       await _audioHandler.seek(Duration.zero);
       await _audioHandler.play();
       return;
@@ -1096,7 +1164,18 @@ class PlayerController extends ChangeNotifier {
     try {
       final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
       final existingIds = _queue.map((t) => t.id).toSet();
-      final fresh = tracks.where((t) => !existingIds.contains(t.id)).toList();
+      var fresh = tracks.where((t) => !existingIds.contains(t.id)).toList();
+      // Radio drifts (rap mexicano → corridos): when the song it started from
+      // is inside the profile's circle, keep only songs from that circle.
+      final circle = TasteDao.active.value?.circle;
+      final seed = _queue.where((t) => t.id == seedVideoId).firstOrNull;
+      if (circle != null &&
+          !circle.isEmpty &&
+          seed != null &&
+          seed.artists.any(circle.containsArtist)) {
+        final inCircle = fresh.where(circle.containsTrack).toList();
+        if (inCircle.isNotEmpty) fresh = inCircle;
+      }
       if (fresh.isNotEmpty) {
         _queue.addAll(fresh);
         if (_shuffle) _pickShuffleNext();

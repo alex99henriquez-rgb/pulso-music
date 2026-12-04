@@ -39,6 +39,7 @@ class HomeView extends StatefulWidget {
   final DownloadController downloads;
   final ProfileController profiles;
   final PlayHistoryController history;
+  final DailyMixController mixes;
   final VoidCallback onOpenNowPlaying;
 
   const HomeView({
@@ -49,6 +50,7 @@ class HomeView extends StatefulWidget {
     required this.downloads,
     required this.profiles,
     required this.history,
+    required this.mixes,
     required this.onOpenNowPlaying,
   });
 
@@ -62,9 +64,9 @@ class _HomeViewState extends State<HomeView>
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<double> _offset = ValueNotifier(0);
 
-  /// "Mix diario" built from this profile's listening history.
-  late final DailyMixController _mixes =
-      DailyMixController(widget.ytmDao, widget.history, widget.profiles);
+  /// "Mix diario" built from this profile's listening history (shared with
+  /// "Para ti", owned by the root shell).
+  DailyMixController get _mixes => widget.mixes;
 
   /// One turn of the records every 5 s while music plays.
   late final AnimationController _spin = AnimationController(
@@ -126,7 +128,6 @@ class _HomeViewState extends State<HomeView>
     widget.profiles.removeListener(_onProfileChanged);
     widget.player.removeListener(_syncSpin);
     widget.history.removeListener(_onHistory);
-    _mixes.dispose();
     _spin.dispose();
     _scroll.dispose();
     _offset.dispose();
@@ -345,6 +346,8 @@ class _HomeViewState extends State<HomeView>
                       SliverToBoxAdapter(
                         child: DailyMixShelf(
                           mixes: _mixes,
+                          // Genre mixes live in "Para ti".
+                          include: (m) => !m.id.startsWith('genre_'),
                           player: widget.player,
                           downloads: widget.downloads,
                         ),
@@ -573,6 +576,7 @@ class _HomeViewState extends State<HomeView>
         downloads: widget.downloads,
         equalizer: widget.player.equalizer,
         player: widget.player,
+        ytmDao: widget.ytmDao,
       ),
       child: const Icon(
         CupertinoIcons.gear_alt,

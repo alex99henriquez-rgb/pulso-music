@@ -11,6 +11,7 @@ import '../dto/download_dto.dart';
 import '../dto/track_dto.dart';
 import 'lyrics_view.dart';
 import 'queue_view.dart';
+import 'widgets/canvas_background.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/download_indicator.dart';
 import 'widgets/equalizer_sheet.dart';
@@ -85,6 +86,9 @@ class NowPlayingSheet extends StatefulWidget {
 class _NowPlayingSheetState extends State<NowPlayingSheet>
     with TickerProviderStateMixin {
   _NowPlayingMode _mode = _NowPlayingMode.artwork;
+
+  /// A Canvas video is playing behind: the cover steps aside for it.
+  bool _canvasReady = false;
   double? _dragValue;
   String? _lastLyricsTrackId;
 
@@ -258,7 +262,24 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                         stops: const [0.0, 0.48, 1.0],
                       ),
                     ),
-                    child: child,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (CanvasBackground.supported)
+                          Positioned.fill(
+                            child: CanvasBackground(
+                              player: widget.player,
+                              visible: _mode == _NowPlayingMode.artwork,
+                              onReadyChanged: (ready) {
+                                if (mounted && ready != _canvasReady) {
+                                  setState(() => _canvasReady = ready);
+                                }
+                              },
+                            ),
+                          ),
+                        child!,
+                      ],
+                    ),
                   );
                 },
                 child: CupertinoPageScaffold(
@@ -548,7 +569,14 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          SwipeArtworkCarousel(player: widget.player, size: artSize),
+          // Hidden, not removed, while the Canvas plays: keeps the layout and
+          // the swipe-to-skip gesture.
+          AnimatedOpacity(
+            opacity: _canvasReady ? 0 : 1,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeOut,
+            child: SwipeArtworkCarousel(player: widget.player, size: artSize),
+          ),
           Row(
             children: [
               Expanded(
@@ -863,55 +891,93 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
   Widget _buildTransportControls({bool compact = false}) {
     final playSize = compact ? 36.0 : 46.0;
     final skipSize = compact ? 26.0 : 32.0;
+    final gap = compact ? 2.0 : 6.0;
+    final player = widget.player;
+    final repeat = player.repeat;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        CupertinoButton(
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            widget.player.skipPrevious();
-          },
-          child: Icon(
-            CupertinoIcons.backward_fill,
-            color: CupertinoColors.white,
-            size: skipSize,
+    // Scales down instead of overflowing on narrow phones.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _PlaybackModeButton(
+            icon: CupertinoIcons.shuffle,
+            active: player.shuffle,
+            caption: null,
+            compact: compact,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              player.toggleShuffle();
+            },
           ),
-        ),
-        SizedBox(width: compact ? 24 : 36),
-        if (widget.player.loadingTrack || widget.player.isBuffering)
-          SizedBox(
-            width: playSize,
-            height: playSize,
-            child: const Center(child: CupertinoActivityIndicator(radius: 14)),
-          )
-        else
+          SizedBox(width: gap),
           CupertinoButton(
             onPressed: () {
               HapticFeedback.lightImpact();
-              widget.player.togglePlayPause();
+              widget.player.skipPrevious();
             },
             child: Icon(
-              widget.player.isPlaying
-                  ? CupertinoIcons.pause_fill
-                  : CupertinoIcons.play_fill,
+              CupertinoIcons.backward_fill,
               color: CupertinoColors.white,
-              size: playSize,
+              size: skipSize,
             ),
           ),
-        SizedBox(width: compact ? 24 : 36),
-        CupertinoButton(
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            widget.player.skipNext();
-          },
-          child: Icon(
-            CupertinoIcons.forward_fill,
-            color: CupertinoColors.white,
-            size: skipSize,
+          SizedBox(width: compact ? 8 : 14),
+          if (widget.player.loadingTrack || widget.player.isBuffering)
+            SizedBox(
+              width: playSize,
+              height: playSize,
+              child: const Center(
+                child: CupertinoActivityIndicator(radius: 14),
+              ),
+            )
+          else
+            CupertinoButton(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                widget.player.togglePlayPause();
+              },
+              child: Icon(
+                widget.player.isPlaying
+                    ? CupertinoIcons.pause_fill
+                    : CupertinoIcons.play_fill,
+                color: CupertinoColors.white,
+                size: playSize,
+              ),
+            ),
+          SizedBox(width: compact ? 8 : 14),
+          CupertinoButton(
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              widget.player.skipNext();
+            },
+            child: Icon(
+              CupertinoIcons.forward_fill,
+              color: CupertinoColors.white,
+              size: skipSize,
+            ),
           ),
-        ),
-      ],
+          SizedBox(width: gap),
+          _PlaybackModeButton(
+            icon: repeat.repeatsSong
+                ? CupertinoIcons.repeat_1
+                : CupertinoIcons.repeat,
+            active: repeat != PlaybackRepeatMode.off,
+            caption: switch (repeat) {
+              PlaybackRepeatMode.off => null,
+              PlaybackRepeatMode.all => 'Todo',
+              PlaybackRepeatMode.once => '1 vez',
+              PlaybackRepeatMode.one => 'Bucle',
+            },
+            compact: compact,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              player.cycleRepeat();
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -1070,6 +1136,79 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     final m = totalSecs ~/ 60;
     final s = totalSecs % 60;
     return '$m:${s.toString().padLeft(2, '0')}';
+  }
+}
+
+/// Shuffle / repeat next to the transport: dimmed when off, white with a
+/// dot (or a caption such as "1 vez" / "Bucle") when on.
+class _PlaybackModeButton extends StatelessWidget {
+  final IconData icon;
+  final bool active;
+  final String? caption;
+  final bool compact;
+  final VoidCallback onTap;
+
+  const _PlaybackModeButton({
+    required this.icon,
+    required this.active,
+    required this.caption,
+    required this.compact,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? CupertinoColors.white : const Color(0x80FFFFFF);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              child: Icon(
+                icon,
+                key: ValueKey(icon),
+                color: color,
+                size: compact ? 19 : 22,
+              ),
+            ),
+            Positioned(
+              bottom: compact ? -2 : -4,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                child: caption != null
+                    ? Text(
+                        caption!,
+                        key: ValueKey(caption),
+                        style: const TextStyle(
+                          color: CupertinoColors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    : active
+                    ? Container(
+                        key: const ValueKey('dot'),
+                        width: 4,
+                        height: 4,
+                        decoration: const BoxDecoration(
+                          color: CupertinoColors.white,
+                          shape: BoxShape.circle,
+                        ),
+                      )
+                    : const SizedBox.shrink(key: ValueKey('none')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -119,7 +119,7 @@ class DesktopPlayerBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 14),
                     _BarButton(
-                      icon: player.repeat == PlaybackRepeatMode.one
+                      icon: player.repeat.repeatsSong
                           ? CupertinoIcons.repeat_1
                           : CupertinoIcons.repeat,
                       size: 16,

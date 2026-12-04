@@ -574,7 +574,12 @@ class YtmDao {
           singles.addAll(cards);
         } else if (shelfTitle.contains('similar') ||
             shelfTitle.contains('fans') ||
-            shelfTitle.contains('parecido')) {
+            shelfTitle.contains('parecido') ||
+            shelfTitle.contains('te guste') || // "Puede que también te guste"
+            shelfTitle.contains('also like') ||
+            // Any shelf made only of artists is the related-artists one.
+            (cards.isNotEmpty &&
+                cards.every((c) => c.target.kind == TargetKind.artist))) {
           similar.addAll(cards);
         } else {
           playlists.addAll(cards);
@@ -630,6 +635,39 @@ class YtmDao {
       playlists: playlists,
       similar: similar,
     );
+  }
+
+  // ----------------------------------------------------------------- Canvas
+
+  /// Video id to use as the song's Canvas: the song itself when it already
+  /// is a music video, otherwise its official video (a music-video search
+  /// result with the same title and artist). Null when there's none.
+  Future<String?> fetchVideoCounterpart(TrackDto track) async {
+    if (track.musicVideo) return track.id;
+    String norm(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), '')
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+        .trim();
+    final title = norm(track.title);
+    final artist = track.artists.isEmpty ? '' : norm(track.artists.first.name);
+    if (title.isEmpty) return null;
+    final found = await searchTracks(
+      '${track.title} ${track.artists.isEmpty ? '' : track.artists.first.name}',
+      filter: SearchFilter.videos,
+    );
+    for (final v in found.take(5)) {
+      if (!v.musicVideo) continue;
+      final vt = norm(v.title);
+      if (!(vt == title || vt.contains(title))) continue;
+      if (artist.isNotEmpty &&
+          !v.artists.any((a) => norm(a.name).contains(artist)) &&
+          !vt.contains(artist)) {
+        continue;
+      }
+      return v.id;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------ Radio

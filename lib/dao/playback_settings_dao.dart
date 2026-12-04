@@ -6,6 +6,16 @@ import 'package:path_provider/path_provider.dart';
 import '../dto/stream_dto.dart';
 import 'backup_dao.dart';
 
+/// When the Canvas (muted looping video behind Now Playing) plays.
+enum CanvasMode {
+  off('Apagado'),
+  wifi('Solo con Wi-Fi'),
+  always('Siempre');
+
+  final String label;
+  const CanvasMode(this.label);
+}
+
 /// Playback preferences (`apolo_playback.json`, included in the backup).
 class PlaybackSettings {
   /// Fade between songs, in seconds (0 = off).
@@ -17,6 +27,7 @@ class PlaybackSettings {
   /// stopping on an error.
   final bool offlineSkip;
   final bool autoplayRadio;
+  final CanvasMode canvas;
 
   const PlaybackSettings({
     this.crossfadeSeconds = 0,
@@ -24,6 +35,7 @@ class PlaybackSettings {
     this.mobileQuality = StreamQuality.high,
     this.offlineSkip = true,
     this.autoplayRadio = true,
+    this.canvas = CanvasMode.wifi,
   });
 
   PlaybackSettings copyWith({
@@ -32,6 +44,7 @@ class PlaybackSettings {
     StreamQuality? mobileQuality,
     bool? offlineSkip,
     bool? autoplayRadio,
+    CanvasMode? canvas,
   }) =>
       PlaybackSettings(
         crossfadeSeconds: crossfadeSeconds ?? this.crossfadeSeconds,
@@ -39,6 +52,7 @@ class PlaybackSettings {
         mobileQuality: mobileQuality ?? this.mobileQuality,
         offlineSkip: offlineSkip ?? this.offlineSkip,
         autoplayRadio: autoplayRadio ?? this.autoplayRadio,
+        canvas: canvas ?? this.canvas,
       );
 
   Map<String, dynamic> toJson() => {
@@ -47,6 +61,7 @@ class PlaybackSettings {
         'mobile_quality': mobileQuality.name,
         'offline_skip': offlineSkip,
         'autoplay_radio': autoplayRadio,
+        'canvas': canvas.name,
       };
 
   static PlaybackSettings fromJson(Map<String, dynamic> j) {
@@ -58,6 +73,10 @@ class PlaybackSettings {
       mobileQuality: q(j['mobile_quality']),
       offlineSkip: j['offline_skip'] as bool? ?? true,
       autoplayRadio: j['autoplay_radio'] as bool? ?? true,
+      canvas: CanvasMode.values.firstWhere(
+        (e) => e.name == j['canvas'],
+        orElse: () => CanvasMode.wifi,
+      ),
     );
   }
 }

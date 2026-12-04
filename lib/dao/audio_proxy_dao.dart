@@ -37,7 +37,11 @@ class AudioProxyDao {
     }
     final id = (++_nextId).toString();
     _entries[id] = stream;
-    final ext = stream.isOpus ? 'webm' : 'm4a';
+    final ext = stream.mimeType == 'video/mp4'
+        ? 'mp4'
+        : stream.isOpus
+        ? 'webm'
+        : 'm4a';
     return Uri.parse('http://127.0.0.1:${_server!.port}/stream/$id.$ext');
   }
 
@@ -62,7 +66,8 @@ class AudioProxyDao {
       }
 
       final total = stream.sizeBytes;
-      final mime = stream.isOpus ? 'audio/webm' : 'audio/mp4';
+      final mime =
+          stream.mimeType ?? (stream.isOpus ? 'audio/webm' : 'audio/mp4');
 
       var start = 0;
       var end = total > 0 ? total - 1 : 0;

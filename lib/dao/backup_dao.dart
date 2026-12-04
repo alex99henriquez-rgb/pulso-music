@@ -294,6 +294,15 @@ class BackupDao {
             );
           }
 
+          final tasteFile = File('${entity.path}/taste.json');
+          if (await tasteFile.exists()) {
+            await targetProfileDir.create(recursive: true);
+            await _copyFile(
+              tasteFile,
+              File('${targetProfileDir.path}/taste.json'),
+            );
+          }
+
           final avatarFile = File('${entity.path}/avatar.jpg');
           if (await avatarFile.exists()) {
             await targetProfileDir.create(recursive: true);
@@ -436,6 +445,14 @@ class BackupDao {
           final historyFile = File('${entity.path}/history.json');
           if (await historyFile.exists()) {
             await _copyFile(historyFile, File('${targetProfileDir.path}/history.json'));
+          }
+
+          final tasteFile = File('${entity.path}/taste.json');
+          if (await tasteFile.exists()) {
+            await _copyFile(
+              tasteFile,
+              File('${targetProfileDir.path}/taste.json'),
+            );
           }
 
           final avatarFile = File('${entity.path}/avatar.jpg');

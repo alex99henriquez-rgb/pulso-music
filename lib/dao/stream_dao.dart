@@ -189,6 +189,50 @@ class StreamDao {
     throw Exception('No se encontró stream de audio para $videoId');
   }
 
+  /// Low-resolution, video-only MP4 (H.264, up to 360p) of [videoId] for
+  /// the Canvas behind Now Playing: a few hundred kbps, no sound.
+  Future<ResolvedAudioDto?> resolveCanvasVideo(
+    String videoId, {
+    bool highQuality = false,
+  }) async {
+    final (resp, client) = await _playerWithFallback(videoId, const {});
+    final streaming = resp['streamingData'] as Map<String, dynamic>?;
+    final formats = (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .where((f) {
+          final url = f['url'] as String?;
+          final mime = (f['mimeType'] as String? ?? '').toLowerCase();
+          return url != null &&
+              url.isNotEmpty &&
+              mime.startsWith('video/mp4') &&
+              mime.contains('avc1');
+        })
+        .toList();
+    // Wi-Fi: 720p, then 480p; mobile data: 480p. 360p/240p as last resort.
+    final itags = highQuality
+        ? const [136, 135, 134, 133]
+        : const [135, 134, 133];
+    for (final itag in itags) {
+      for (final f in formats) {
+        if ((f['itag'] as num?)?.toInt() != itag) continue;
+        final stream = ResolvedAudioDto(
+          sourceType: AudioSourceType.visionOsProgressive,
+          urlOrPath: f['url'] as String,
+          headers: {'User-Agent': client.userAgent},
+          sizeBytes: int.tryParse('${f['contentLength'] ?? ''}') ?? 0,
+          durationMs: int.tryParse('${f['approxDurationMs'] ?? ''}') ?? 0,
+          itag: itag,
+          client: client.name,
+          mimeType: 'video/mp4',
+        );
+        if (stream.sizeBytes > 0 && await probeProgressive(stream)) {
+          return stream;
+        }
+      }
+    }
+    return null;
+  }
+
   /// Resolves specifically the HLS audio rendition (itag 234, AAC-LC) when a network
   /// throttles or cuts progressive googlevideo URLs at 1 MiB.
   Future<ResolvedAudioDto> resolveHlsAudio(String videoId) async {

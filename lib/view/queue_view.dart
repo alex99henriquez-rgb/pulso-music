@@ -39,7 +39,7 @@ class QueueView extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   _PillIcon(
-                    icon: player.repeat == PlaybackRepeatMode.one
+                    icon: player.repeat.repeatsSong
                         ? CupertinoIcons.repeat_1
                         : CupertinoIcons.repeat,
                     active: player.repeat != PlaybackRepeatMode.off,

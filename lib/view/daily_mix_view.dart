@@ -10,6 +10,16 @@ import 'widgets/artwork_image.dart';
 import 'widgets/track_tile.dart';
 
 /// Square cover made of the first four songs' artwork, with the mix name.
+/// Cover tints for the genre mixes ("Mix Rap mexicano"…).
+const List<Color> _genreColors = [
+  Color(0xFFD9822B),
+  Color(0xFF2B7BD9),
+  Color(0xFFC0306B),
+  Color(0xFF3E9E4F),
+  Color(0xFF8E44AD),
+  Color(0xFF1F8A8A),
+];
+
 class DailyMixCover extends StatelessWidget {
   final DailyMixDto mix;
   final double size;
@@ -46,7 +56,12 @@ class DailyMixCover extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       const Color(0x00000000),
-                      (mix.discovery
+                      (mix.id == 'global'
+                              ? const Color(0xFF5B3CC4)
+                              : mix.id.startsWith('genre_')
+                              ? _genreColors[mix.id.codeUnits.fold(0, (a, b) => a + b) %
+                                    _genreColors.length]
+                              : mix.discovery
                               ? const Color(0xFF1E6F5C)
                               : AppleMusicTheme.accent)
                           .withValues(alpha: 0.85),
@@ -85,17 +100,22 @@ class DailyMixShelf extends StatelessWidget {
   final PlayerController player;
   final DownloadController downloads;
 
+  /// Which mixes to show (all when null).
+  final bool Function(DailyMixDto)? include;
+
   const DailyMixShelf({
     super.key,
     required this.mixes,
     required this.player,
     required this.downloads,
+    this.include,
   });
 
   @override
   Widget build(BuildContext context) {
     const size = 156.0;
-    final list = mixes.mixes;
+    final keep = include;
+    final list = keep == null ? mixes.mixes : mixes.mixes.where(keep).toList();
     return SizedBox(
       height: size + 54,
       child: ListView.separated(

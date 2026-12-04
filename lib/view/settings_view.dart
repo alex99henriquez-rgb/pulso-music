@@ -11,8 +11,11 @@ import '../controller/player_controller.dart';
 import '../dto/stream_dto.dart';
 import '../controller/profile_controller.dart';
 import '../dao/backup_dao.dart';
+import '../dao/playback_settings_dao.dart';
 import '../dao/update_dao.dart';
+import '../dao/ytm_dao.dart';
 import 'about_view.dart';
+import 'artist_picker_view.dart';
 import 'widgets/equalizer_sheet.dart';
 
 /// Apple Music-style Settings screen allowing the user to update their profile
@@ -23,6 +26,7 @@ class SettingsView extends StatefulWidget {
   final DownloadController downloads;
   final EqualizerController? equalizer;
   final PlayerController? player;
+  final YtmDao? ytmDao;
 
   const SettingsView({
     super.key,
@@ -30,6 +34,7 @@ class SettingsView extends StatefulWidget {
     required this.downloads,
     this.equalizer,
     this.player,
+    this.ytmDao,
   });
 
   static Future<void> open(
@@ -38,6 +43,7 @@ class SettingsView extends StatefulWidget {
     required DownloadController downloads,
     EqualizerController? equalizer,
     PlayerController? player,
+    YtmDao? ytmDao,
   }) {
     return Navigator.of(context).push(
       CupertinoPageRoute<void>(
@@ -46,6 +52,7 @@ class SettingsView extends StatefulWidget {
           downloads: downloads,
           equalizer: equalizer,
           player: player,
+          ytmDao: ytmDao,
         ),
       ),
     );
@@ -612,6 +619,32 @@ class _SettingsViewState extends State<SettingsView> {
                 const SizedBox(height: 8),
                 _PlaybackSettingsCard(player: widget.player!, surface: surface),
               ],
+              if (widget.ytmDao != null) ...[
+                const SizedBox(height: 24),
+                Container(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: CupertinoListTile(
+                    leading: const Icon(
+                      CupertinoIcons.person_2_fill,
+                      color: AppleMusicTheme.accent,
+                    ),
+                    title: Text(
+                      'Tus artistas favoritos',
+                      style: TextStyle(color: primary),
+                    ),
+                    subtitle: const Text('Para tu Mix global'),
+                    trailing: const CupertinoListTileChevron(),
+                    onTap: () => ArtistPickerView.open(
+                      context,
+                      ytmDao: widget.ytmDao!,
+                      profiles: widget.profiles,
+                    ),
+                  ),
+                ),
+              ],
               if (widget.equalizer != null) ...[
                 const SizedBox(height: 24),
                 Container(
@@ -787,6 +820,28 @@ class _PlaybackSettingsCard extends StatelessWidget {
                 trailing: const CupertinoListTileChevron(),
                 onTap: () => _pickQuality(context, mobile: true),
               ),
+              if (Platform.isAndroid || Platform.isIOS)
+                CupertinoListTile(
+                  leading: const Icon(CupertinoIcons.play_rectangle,
+                      color: AppleMusicTheme.accent),
+                  title: Text('Canvas (video de fondo)',
+                      style: TextStyle(color: primary)),
+                  additionalInfo: Text(st.canvas.label),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: () async {
+                    final v = await _pick<CanvasMode>(
+                      context,
+                      title: 'Canvas',
+                      message: 'El video oficial de la canción, sin sonido y '
+                          'en loop, detrás del reproductor. Usa poco: unos '
+                          '300 KB por canción.',
+                      values: CanvasMode.values,
+                      current: st.canvas,
+                      label: (m) => m.label,
+                    );
+                    if (v != null) player.setCanvasMode(v);
+                  },
+                ),
               CupertinoListTile(
                 leading: const Icon(CupertinoIcons.cloud_bolt,
                     color: AppleMusicTheme.accent),

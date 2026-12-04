@@ -19,6 +19,9 @@ class ResolvedAudioDto {
   /// InnerTube client that resolved this stream (VISIONOS, IOS, ANDROID_VR).
   final String? client;
 
+  /// Set for non-audio streams (the Canvas video), e.g. `video/mp4`.
+  final String? mimeType;
+
   const ResolvedAudioDto({
     required this.sourceType,
     required this.urlOrPath,
@@ -29,6 +32,7 @@ class ResolvedAudioDto {
     this.isOpus = false,
     this.itag,
     this.client,
+    this.mimeType,
   });
 
   bool get isLocal => sourceType == AudioSourceType.localFile;
