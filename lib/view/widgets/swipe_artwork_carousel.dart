@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/track_dto.dart';
 import 'artwork_image.dart';
+import 'vinyl_disc.dart';
 
 /// Now Playing cover that you can swipe left/right to change song.
 ///
@@ -214,16 +215,26 @@ class _SwipeArtworkCarouselState extends State<SwipeArtworkCarousel>
     final dist = t.abs().clamp(0.0, 1.0);
     final popT = isCurrent ? Curves.easeOutBack.transform(_pop.value) : 1.0;
     final scale = (1 - 0.12 * dist) * (0.9 + 0.1 * popT);
-    final playingScale = isCurrent && !widget.player.isPlaying ? 0.88 : 1.0;
+    final playingScale = isCurrent && !widget.player.isPlaying
+        ? (widget.player.settings.vinyl ? 0.96 : 0.88)
+        : 1.0;
     final opacity =
         (1 - 0.45 * dist) * (isCurrent ? _pop.value.clamp(0.0, 1.0) : 1);
 
-    Widget art = ArtworkImage(
-      thumbs: track.thumbs,
-      size: widget.size,
-      borderRadius: widget.borderRadius,
-      cdnPx: 1200,
-    );
+    final vinyl = widget.player.settings.vinyl;
+    Widget art = vinyl
+        ? VinylDisc(
+            key: ValueKey('vinyl_${track.id}'),
+            thumbs: track.thumbs,
+            size: widget.size,
+            spinning: isCurrent && widget.player.isPlaying,
+          )
+        : ArtworkImage(
+            thumbs: track.thumbs,
+            size: widget.size,
+            borderRadius: widget.borderRadius,
+            cdnPx: 1200,
+          );
     if (isCurrent) {
       art = Hero(tag: 'now_playing_artwork_${track.id}', child: art);
     }
@@ -245,7 +256,10 @@ class _SwipeArtworkCarouselState extends State<SwipeArtworkCarousel>
             scale: scale,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(widget.borderRadius),
+                shape: vinyl ? BoxShape.circle : BoxShape.rectangle,
+                borderRadius: vinyl
+                    ? null
+                    : BorderRadius.circular(widget.borderRadius),
                 boxShadow: [
                   BoxShadow(
                     color: Color.fromARGB(shadowOpacity, 0, 0, 0),

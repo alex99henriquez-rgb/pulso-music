@@ -89,6 +89,15 @@ class PlayerController extends ChangeNotifier {
   /// Fade-in length for the next load (longer after a crossfade).
   Duration? _nextFadeIn;
 
+  /// What the main player is playing now, so a crossfade can hand the tail
+  /// of the song over to [_tailPlayer].
+  ({Uri uri, Map<String, String>? headers})? _currentSource;
+
+  /// Second player that keeps the outgoing song's last seconds playing
+  /// (fading out) while the main player fades the next song in.
+  AudioPlayer? _tailPlayer;
+  int _tailId = 0;
+
   /// The queue was started from a single song and is being filled with its
   /// radio (similar songs); it keeps growing as it runs out.
   bool _radioMode = false;
@@ -537,6 +546,8 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setVinyl(bool value) => _saveSettings(_settings.copyWith(vinyl: value));
+
   void setCanvasMode(CanvasMode mode) =>
       _saveSettings(_settings.copyWith(canvas: mode));
 
@@ -607,12 +618,21 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _crossfadeIntoNext(Duration remaining) async {
     final gen = _playGeneration;
-    // Leave a moment at the end so the next song starts before silence.
+    final fade = Duration(seconds: _settings.crossfadeSeconds);
+    // Real crossfade: the outgoing song's tail moves to a second player and
+    // fades out there while the main player loads and fades in the next one.
+    if (await _startTail(remaining)) {
+      if (gen != _playGeneration) return;
+      _autoAdvance = true;
+      _nextFadeIn = fade;
+      await skipNext();
+      return;
+    }
+    // Fallback (tail player unavailable): fade out, then fade the next one in.
     final over = remaining - const Duration(milliseconds: 250);
     if (over > Duration.zero) await _rampVolume(0, over);
     // The user skipped, paused or seeked back meanwhile.
-    final seekedBack = _duration - _position >
-        Duration(seconds: _settings.crossfadeSeconds + 1);
+    final seekedBack = _duration - _position > fade + const Duration(seconds: 1);
     if (gen != _playGeneration || !_isPlaying || seekedBack) {
       if (gen == _playGeneration) {
         ++_volumeRampId;
@@ -622,9 +642,84 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     _autoAdvance = true;
-    _nextFadeIn = Duration(
-        milliseconds: (_settings.crossfadeSeconds * 1000 * 0.6).round());
+    _nextFadeIn = Duration(milliseconds: (fade.inMilliseconds * 0.6).round());
     await skipNext();
+  }
+
+  /// Starts playing the current song's tail on [_tailPlayer], in sync with the
+  /// main player, then mutes the main player. Returns false if it couldn't.
+  Future<bool> _startTail(Duration remaining) async {
+    final src = _currentSource;
+    if (src == null) return false;
+    final gen = _playGeneration;
+    final id = ++_tailId;
+    await _stopTail();
+    AudioPlayer? tail;
+    try {
+      tail = AudioPlayer(
+        handleInterruptions: false,
+        handleAudioSessionActivation: false,
+      );
+      _tailPlayer = tail;
+      await tail
+          .setAudioSource(AudioSource.uri(src.uri, headers: src.headers))
+          .timeout(const Duration(seconds: 3));
+      if (gen != _playGeneration || id != _tailId || !_isPlaying) {
+        throw StateError('cancelled');
+      }
+      final volume = _player.volume;
+      await tail.setVolume(volume);
+      await tail.seek(_player.position).timeout(const Duration(seconds: 2));
+      if (gen != _playGeneration || id != _tailId || !_isPlaying) {
+        throw StateError('cancelled');
+      }
+      unawaited(tail.play().catchError((_) {}));
+      // Hand over: the tail player carries the song from here.
+      ++_volumeRampId;
+      await _player.setVolume(0);
+      final left = _duration - _player.position;
+      unawaited(_fadeOutTail(tail, id, volume,
+          left > Duration.zero ? left : remaining, _audioHandler.pauseCount));
+      return true;
+    } catch (_) {
+      if (_tailPlayer == tail) _tailPlayer = null;
+      unawaited(tail?.dispose().catchError((_) {}));
+      return false;
+    }
+  }
+
+  Future<void> _fadeOutTail(AudioPlayer tail, int id, double from,
+      Duration over, int pauseMark) async {
+    const step = Duration(milliseconds: 40);
+    final steps = (over.inMilliseconds / step.inMilliseconds).ceil().clamp(1, 1000);
+    for (var i = 1; i <= steps; i++) {
+      // Superseded, or the user paused: stop the tail right away.
+      if (id != _tailId || _audioHandler.pauseCount != pauseMark) break;
+      final t = i / steps;
+      final eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2;
+      try {
+        await tail.setVolume(from * (1 - eased));
+      } catch (_) {
+        break;
+      }
+      await Future<void>.delayed(step);
+    }
+    if (_tailPlayer == tail) _tailPlayer = null;
+    try {
+      await tail.stop();
+    } catch (_) {}
+    unawaited(tail.dispose().catchError((_) {}));
+  }
+
+  /// Stops a crossfade tail still playing (song changed by hand, pause...).
+  Future<void> _stopTail() async {
+    final tail = _tailPlayer;
+    _tailPlayer = null;
+    if (tail == null) return;
+    try {
+      await tail.stop();
+    } catch (_) {}
+    unawaited(tail.dispose().catchError((_) {}));
   }
 
   Future<StreamQuality> _currentQuality([NetworkStatus? net]) async {
@@ -799,7 +894,11 @@ class PlayerController extends ChangeNotifier {
     if (track == null) return;
     final automatic = _autoAdvance;
     _autoAdvance = false;
-    if (!automatic) _nextFadeIn = null;
+    if (!automatic) {
+      _nextFadeIn = null;
+      ++_tailId;
+      unawaited(_stopTail());
+    }
     final gen = ++_playGeneration;
     ResolvedAudioDto? attempted;
     _cancelStallWatchdog();
@@ -819,6 +918,7 @@ class PlayerController extends ChangeNotifier {
     }
     _buffered = Duration.zero;
     _duration = Duration(seconds: track.durationSeconds ?? 0);
+    _currentSource = null;
     notifyListeners();
 
     // Keep Android's media session (and its foreground service) "playing"
@@ -862,6 +962,7 @@ class PlayerController extends ChangeNotifier {
           durationMs: (track.durationSeconds ?? 0) * 1000,
         );
         await _player.setFilePath(localPath);
+        _currentSource = (uri: Uri.file(localPath), headers: null);
         if (gen != _playGeneration) return;
         if (resumeAt != null && resumeAt > Duration.zero) {
           await _player.seek(resumeAt);
@@ -885,6 +986,7 @@ class PlayerController extends ChangeNotifier {
           loudnessDb: offline.loudnessDb,
         );
         await _player.setFilePath(offline.audioPath);
+        _currentSource = (uri: Uri.file(offline.audioPath), headers: null);
         if (gen != _playGeneration) return;
         if (resumeAt != null && resumeAt > Duration.zero) {
           await _player.seek(resumeAt);
@@ -933,10 +1035,13 @@ class PlayerController extends ChangeNotifier {
               headers: resolved.headers,
             ),
           );
+          _currentSource =
+              (uri: Uri.parse(resolved.urlOrPath), headers: resolved.headers);
         } else {
           final proxyUri = await _audioProxy.register(resolved);
           if (gen != _playGeneration) return;
           await _player.setAudioSource(AudioSource.uri(proxyUri));
+          _currentSource = (uri: proxyUri, headers: null);
         }
       } catch (_) {
         // Fallback to VISIONOS HLS if progressive proxy failed
@@ -947,6 +1052,7 @@ class PlayerController extends ChangeNotifier {
           await _player.setAudioSource(
             AudioSource.uri(Uri.parse(hls.urlOrPath), headers: hls.headers),
           );
+          _currentSource = (uri: Uri.parse(hls.urlOrPath), headers: hls.headers);
         } else {
           rethrow;
         }
@@ -1210,6 +1316,8 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _cancelStallWatchdog();
+    ++_tailId;
+    unawaited(_stopTail());
     sleepTimer.dispose();
     equalizer.dispose();
     for (final s in _subs) {

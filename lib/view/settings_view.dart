@@ -649,8 +649,8 @@ class _PlaybackSettingsCard extends StatelessWidget {
                   final v = await _pick<int>(
                     context,
                     title: 'Fundido entre canciones',
-                    message: 'La canción baja de volumen al final y la '
-                        'siguiente entra suave, sin silencios.',
+                    message: 'Al final de cada canción, la siguiente '
+                        'empieza a sonar mientras la anterior se desvanece.',
                     values: _fades,
                     current: st.crossfadeSeconds,
                     label: _fadeLabel,
@@ -697,6 +697,18 @@ class _PlaybackSettingsCard extends StatelessWidget {
                     if (v != null) player.setCanvasMode(v);
                   },
                 ),
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.music_albums,
+                    color: AppleMusicTheme.accent),
+                title: Text('Carátula como disco',
+                    style: TextStyle(color: primary)),
+                subtitle: const Text('Gira como un vinilo mientras suena'),
+                trailing: CupertinoSwitch(
+                  value: st.vinyl,
+                  activeTrackColor: AppleMusicTheme.accent,
+                  onChanged: player.setVinyl,
+                ),
+              ),
               CupertinoListTile(
                 leading: const Icon(CupertinoIcons.cloud_bolt,
                     color: AppleMusicTheme.accent),

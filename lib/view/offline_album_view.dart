@@ -3,12 +3,13 @@ import 'package:flutter/cupertino.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
+import '../dao/spotify_matcher.dart';
 import '../dto/download_dto.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/track_tile.dart';
 
 /// 100% Offline Apple Music-style album view for downloaded tracks grouped by album.
-class OfflineAlbumView extends StatelessWidget {
+class OfflineAlbumView extends StatefulWidget {
   final String albumTitle;
   final List<DownloadEntryDto> entries;
   final PlayerController player;
@@ -22,15 +23,46 @@ class OfflineAlbumView extends StatelessWidget {
     required this.downloads,
   });
 
+  /// Album order: track number, then title.
+  static List<DownloadEntryDto> sortEntries(List<DownloadEntryDto> entries) =>
+      List<DownloadEntryDto>.from(entries)
+        ..sort((a, b) {
+          final na = a.track.trackNr ?? 9999;
+          final nb = b.track.trackNr ?? 9999;
+          if (na != nb) return na.compareTo(nb);
+          return a.track.title.compareTo(b.track.title);
+        });
+
+  @override
+  State<OfflineAlbumView> createState() => _OfflineAlbumViewState();
+}
+
+class _OfflineAlbumViewState extends State<OfflineAlbumView> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sorted = List<DownloadEntryDto>.from(entries)
-      ..sort((a, b) {
-        final na = a.track.trackNr ?? 9999;
-        final nb = b.track.trackNr ?? 9999;
-        if (na != nb) return na.compareTo(nb);
-        return a.track.title.compareTo(b.track.title);
-      });
+    final albumTitle = widget.albumTitle;
+    final player = widget.player;
+    final downloads = widget.downloads;
+    final sorted = OfflineAlbumView.sortEntries(widget.entries);
+    final q = SpotifyMatcher.normalizeName(_query);
+    // Indexes into [sorted] of the songs that match the search.
+    final shown = [
+      for (var i = 0; i < sorted.length; i++)
+        if (q.isEmpty ||
+            SpotifyMatcher.normalizeName(
+                    '${sorted[i].track.title} ${sorted[i].track.artistLine}')
+                .contains(q))
+          i,
+    ];
 
     final tracks = sorted.map((e) => e.track).toList();
     final first = sorted.isNotEmpty ? sorted.first : null;
@@ -48,6 +80,7 @@ class OfflineAlbumView extends StatelessWidget {
         listenable: Listenable.merge([player, downloads]),
         builder: (context, _) {
           return CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
@@ -166,13 +199,35 @@ class OfflineAlbumView extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (sorted.length > 4) ...[
+                        SizedBox(height: 16),
+                        CupertinoSearchTextField(
+                          controller: _search,
+                          placeholder: 'Buscar en este álbum',
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
+              if (shown.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Ninguna canción coincide con "$_query".',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppleMusicTheme.labelSecondary(context),
+                      ),
+                    ),
+                  ),
+                ),
               SliverList(
                 delegate: SliverChildBuilderDelegate(
-                  (context, i) {
+                  (context, j) {
+                    final i = shown[j];
                     final e = sorted[i];
                     return TrackTile(
                       track: e.track,
@@ -187,7 +242,7 @@ class OfflineAlbumView extends StatelessWidget {
                       ),
                     );
                   },
-                  childCount: sorted.length,
+                  childCount: shown.length,
                 ),
               ),
               SliverToBoxAdapter(child: SizedBox(height: 140)),

@@ -8,6 +8,7 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/link_song_dao.dart';
+import '../dao/spotify_matcher.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
@@ -682,7 +683,7 @@ class _PlaylistsPage extends StatelessWidget {
   }
 }
 
-class _AlbumsPage extends StatelessWidget {
+class _AlbumsPage extends StatefulWidget {
   final PlaylistController? playlists;
   final PlayerController player;
   final DownloadController downloads;
@@ -694,19 +695,69 @@ class _AlbumsPage extends StatelessWidget {
   });
 
   @override
+  State<_AlbumsPage> createState() => _AlbumsPageState();
+}
+
+class _AlbumsPageState extends State<_AlbumsPage> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  static String _norm(String s) => SpotifyMatcher.normalizeName(s);
+
+  @override
   Widget build(BuildContext context) {
+    final player = widget.player;
+    final downloads = widget.downloads;
     return CupertinoPageScaffold(
       child: ListenableBuilder(
-        listenable: Listenable.merge([downloads, ?playlists]),
+        listenable: Listenable.merge([downloads, ?widget.playlists]),
         builder: (context, _) {
-          final albums = _LibraryData.of(downloads, playlists).albums;
+          final albums = _LibraryData.of(downloads, widget.playlists).albums;
+          final q = _norm(_query);
+          final searching = q.isNotEmpty;
+          // Albums whose name or artist matches, and songs inside any
+          // downloaded album whose title or artist matches.
+          final shownAlbums = !searching
+              ? albums
+              : albums.where((a) {
+                  final artist = a.value.first.track.artistLine;
+                  return _norm('${a.key} $artist').contains(q);
+                }).toList();
+          final songs = <({DownloadEntryDto entry, String album, List<DownloadEntryDto> all})>[];
+          if (searching) {
+            for (final a in albums) {
+              for (final e in a.value) {
+                if (_norm('${e.track.title} ${e.track.artistLine}').contains(q)) {
+                  songs.add((entry: e, album: a.key, all: a.value));
+                }
+              }
+            }
+          }
           return CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               const CupertinoSliverNavigationBar(
                 largeTitle: Text('Álbumes'),
                 previousPageTitle: 'Biblioteca',
                 border: null,
               ),
+              if (albums.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: CupertinoSearchTextField(
+                      controller: _search,
+                      placeholder: 'Buscar álbumes y canciones',
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                  ),
+                ),
               if (albums.isEmpty)
                 const SliverFillRemaining(
                   hasScrollBody: false,
@@ -716,20 +767,63 @@ class _AlbumsPage extends StatelessWidget {
                     body: 'Cuando descargues 2 o más canciones de un mismo álbum aparecerá aquí.',
                   ),
                 )
-              else
+              else if (searching && shownAlbums.isEmpty && songs.isEmpty)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyMessage(
+                    icon: CupertinoIcons.search,
+                    title: 'Sin resultados',
+                    body: 'No hay álbumes ni canciones descargadas que coincidan.',
+                  ),
+                )
+              else ...[
+                if (searching && songs.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: _searchHeader(context, 'Canciones'),
+                  ),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) {
+                        final s = songs[i];
+                        return TrackTile(
+                          track: s.entry.track,
+                          localCoverPath: s.entry.coverPath,
+                          playerController: player,
+                          downloadController: downloads,
+                          showDownloadedMark: false,
+                          onTap: () {
+                            // Play inside its album, starting at this song.
+                            final ordered = OfflineAlbumView.sortEntries(s.all);
+                            final start = ordered.indexOf(s.entry);
+                            player.playQueue(
+                              ordered.map((e) => e.track).toList(),
+                              startIndex: start < 0 ? 0 : start,
+                            );
+                          },
+                        );
+                      },
+                      childCount: songs.length,
+                    ),
+                  ),
+                ],
+                if (searching && shownAlbums.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _searchHeader(context, 'Álbumes'),
+                  ),
                 _cardGrid(
-                  itemCount: albums.length,
+                  itemCount: shownAlbums.length,
                   builder: (context, i) => _AlbumCard(
-                    name: albums[i].key,
-                    entries: albums[i].value,
+                    name: shownAlbums[i].key,
+                    entries: shownAlbums[i].value,
                     onTap: () => _push(context, OfflineAlbumView(
-                          albumTitle: albums[i].key,
-                          entries: albums[i].value,
+                          albumTitle: shownAlbums[i].key,
+                          entries: shownAlbums[i].value,
                           player: player,
                           downloads: downloads,
                         )),
                   ),
                 ),
+              ],
               const SliverToBoxAdapter(child: SizedBox(height: 150)),
             ],
           );
@@ -737,6 +831,19 @@ class _AlbumsPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _searchHeader(BuildContext context, String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            color: AppleMusicTheme.labelPrimary(context),
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
+        ),
+      );
 }
 
 /// Every downloaded song, newest first.

@@ -123,7 +123,16 @@ class ErrorReportDao {
   /// was already torn down (activity recreated).
   static bool _isHarmless(Object error) {
     final msg = error.toString();
-    return msg.contains('No active stream to cancel');
+    if (msg.contains('No active stream to cancel')) return true;
+    // No internet / DNS down: expected on mobile, not an app failure.
+    if (error is SocketException || msg.contains('SocketException')) {
+      return msg.contains('Failed host lookup') ||
+          msg.contains('Network is unreachable') ||
+          msg.contains('No address associated with hostname') ||
+          msg.contains('Connection reset by peer') ||
+          msg.contains('Software caused connection abort');
+    }
+    return false;
   }
 
   static Map<String, dynamic> _context(Map<String, dynamic>? extra) {
