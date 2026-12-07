@@ -91,7 +91,10 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
 
     final v = VideoPlayerController.networkUrl(
       uri,
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      // Android: keeps the muted video from taking audio focus from the music.
+      // iOS: mixWithOthers puts the shared audio session in "mix" mode, and
+      // iOS then hides Apolo from the lock screen / Control Center.
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: !Platform.isIOS),
     );
     try {
       await v.initialize();

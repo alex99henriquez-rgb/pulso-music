@@ -21,6 +21,9 @@
     <img src="https://img.shields.io/badge/Canal%20de%20WhatsApp-Unirme-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="Canal Oficial de WhatsApp" />
   </a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-1C1C1E?style=for-the-badge&logo=android&logoColor=3DDC84" alt="Android 8.0+" />
+  <a href="#instalación-en-iphone-gratis-con-altstore">
+    <img src="https://img.shields.io/badge/iPhone-iOS%2015%2B-1C1C1E?style=for-the-badge&logo=apple&logoColor=white" alt="iPhone iOS 15+" />
+  </a>
   <img src="https://img.shields.io/badge/Licencia-GPL--3.0-1C1C1E?style=for-the-badge" alt="Licencia GPL-3.0" />
 </p>
 
@@ -100,6 +103,66 @@
 1. Descarga el archivo **`.apk`** desde la **[última versión publicada](https://github.com/RicardoSync/Apolo-Music/releases/latest)**.
 2. Ábrelo en tu dispositivo Android (si el sistema lo solicita, permite *Instalar apps de fuentes desconocidas*).
 3. ¡Listo! Disfruta tu música. Además, Apolo te avisará automáticamente dentro de la app cuando salga una nueva versión.
+
+---
+
+## Instalación en iPhone (gratis, con AltStore)
+
+Apolo no está en la App Store, así que en iPhone se instala con **AltStore**, que firma la app con **tu propio Apple ID** (la misma cuenta de iCloud de tu iPhone). No pagas nada. A cambio, la firma gratuita **dura 7 días** y luego se renueva (lo explicamos abajo).
+
+### Lo que necesitas
+- Un iPhone con **iOS 15 o superior**.
+- Tu **Apple ID**, la cuenta de iCloud con la que entras en tu iPhone.
+- Una computadora **Windows 10/11** o una **Mac** (macOS 11 Big Sur o superior), solo para la primera instalación y para renovar la firma.
+- El cable del iPhone.
+
+### Paso 1. Prepara la computadora
+
+<details open>
+<summary><strong>En Windows</strong></summary>
+
+1. Instala **iTunes** e **iCloud** descargándolos **desde la página de Apple**, *no* desde Microsoft Store (AltServer no funciona con las versiones de la Store):
+   - iTunes: https://www.apple.com/itunes/download/win64
+   - iCloud: https://support.apple.com/es-mx/HT204283
+2. Abre **iCloud para Windows** e inicia sesión con **el mismo Apple ID de tu iPhone**.
+3. Descarga e instala **AltServer** desde https://altstore.io y ábrelo. Aparece un iconito junto al reloj (si no lo ves, revisa la flechita `^`).
+
+</details>
+
+<details open>
+<summary><strong>En Mac</strong></summary>
+
+1. Descarga **AltServer** desde https://altstore.io, arrástralo a *Aplicaciones* y ábrelo. Aparece un iconito en la barra de menú de arriba.
+2. Si AltServer te pide activar el **plug-in de Mail**, sigue sus instrucciones (*Mail → Ajustes → Administrar plug-ins → AltPlugin*) y reinicia Mail.
+3. Comprueba que tu Mac tenga sesión iniciada en iCloud con **el mismo Apple ID de tu iPhone** (*Preferencias del Sistema → Apple ID*).
+
+</details>
+
+### Paso 2. Instala AltStore en el iPhone
+1. Conecta el iPhone por cable. Cuando el iPhone pregunte **«¿Confiar en esta computadora?»**, toca **Confiar** y pon tu código.
+2. En la computadora, da clic en el icono de AltServer → **Install AltStore** → elige tu iPhone.
+3. Escribe tu **Apple ID y contraseña**, los de iCloud de tu iPhone. Se usan solo para pedirle a Apple el certificado de firma.
+4. En el iPhone aparecerá **AltStore**. Antes de abrirlo:
+   - **Ajustes → General → VPN y gestión de dispositivos →** toca tu Apple ID → **Confiar**.
+   - **Ajustes → Privacidad y seguridad → Modo de desarrollador →** actívalo. El iPhone se reinicia; al encender, confirma **Activar**. Esta opción existe en iOS 16 o superior; en iOS 15 sáltate este paso.
+
+### Paso 3. Descarga Apolo e instálalo
+1. En el iPhone, abre en **Safari** la **[última versión publicada](https://github.com/RicardoSync/Apolo-Music/releases/latest)**, baja a **Assets** y toca **`apolo-music-vX.Y.Z.ipa`** → **Descargar**. Se guarda en *Archivos → En mi iPhone → Descargas*.
+2. Abre **AltStore → My Apps →** botón **+** (arriba a la izquierda) → **Explorar → En mi iPhone → Descargas →** elige el `.ipa`.
+3. La computadora con AltServer debe estar encendida y en el **mismo Wi-Fi** que el iPhone (o conectada por cable). En unos segundos Apolo aparece en tu pantalla de inicio. ¡Listo! 🎉
+
+> ⚠️ **No mandes el `.ipa` por AirDrop.** iOS intenta instalarlo directo sin AltStore y falla con *«No fue posible verificar su integridad»*, dejando un ícono gris atorado (mantenlo presionado → *Eliminar app*). Bájalo con Safari como se indica arriba, o pásalo por WhatsApp **como documento** y luego *Compartir → Guardar en Archivos*.
+
+### Renovar la firma cada 7 días
+- **Automático:** deja la computadora encendida con AltServer abierto y en el mismo Wi-Fi que tu iPhone. AltStore renueva la firma en segundo plano. También puedes abrir AltStore → *My Apps* → **Refresh All**.
+- **Si se venció** (Apolo ya no abre): vuelve a instalar el `.ipa` con el **+** de AltStore. **No borres Apolo antes**: así conservas tus descargas, playlists y perfil.
+- **Para actualizar** a una versión nueva, haz lo mismo: descarga el `.ipa` nuevo e instálalo encima con el **+**.
+
+### Límites de la cuenta gratuita de Apple
+- Máximo **3 apps** instaladas con AltStore a la vez, y AltStore cuenta como una.
+- En iPhone no hay actualización automática ni ecualizador. El resto (segundo plano, pantalla de bloqueo, letras, descargas) funciona igual que en Android.
+
+---
 
 > **¿Quieres enterarte de novedades o sugerir mejoras?** Únete al **[Canal Oficial de WhatsApp](https://whatsapp.com/channel/0029Vb9djFBHVvTZLep5at0k)** o envía tus comentarios directamente desde *Ajustes → Feedback y Soporte* dentro de la app.
 

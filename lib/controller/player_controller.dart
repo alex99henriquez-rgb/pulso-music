@@ -657,6 +657,7 @@ class PlayerController extends ChangeNotifier {
     AudioPlayer? tail;
     try {
       tail = AudioPlayer(
+        audioLoadConfiguration: ApoloAudioHandler.loadConfiguration,
         handleInterruptions: false,
         handleAudioSessionActivation: false,
       );

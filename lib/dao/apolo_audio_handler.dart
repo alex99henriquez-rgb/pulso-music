@@ -14,7 +14,16 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   /// System equalizer attached to the player (Android only).
   final AndroidEqualizer equalizer = AndroidEqualizer();
 
+  /// iOS: start as soon as AVPlayer can play instead of waiting to buffer
+  /// a large chunk first (that wait made every song take seconds to begin).
+  static const AudioLoadConfiguration loadConfiguration = AudioLoadConfiguration(
+    darwinLoadControl: DarwinLoadControl(
+      automaticallyWaitsToMinimizeStalling: false,
+    ),
+  );
+
   late final AudioPlayer player = AudioPlayer(
+    audioLoadConfiguration: loadConfiguration,
     audioPipeline: AudioPipeline(
       androidAudioEffects: Platform.isAndroid ? [equalizer] : const [],
     ),
