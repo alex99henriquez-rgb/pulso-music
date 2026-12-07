@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -416,7 +417,11 @@ class StreamDao {
         .where((f) {
           final url = f['url'] as String?;
           final mime = (f['mimeType'] as String? ?? '').toLowerCase();
-          return url != null && url.isNotEmpty && mime.startsWith('audio/');
+          if (url == null || url.isEmpty || !mime.startsWith('audio/')) {
+            return false;
+          }
+          // AVPlayer cannot decode Opus/WebM: iOS only gets AAC (audio/mp4).
+          return !Platform.isIOS || mime.startsWith('audio/mp4');
         })
         .toList();
 

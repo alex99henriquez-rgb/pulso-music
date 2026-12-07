@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -137,6 +139,11 @@ class _AboutViewState extends State<AboutView> {
     setState(() => _checkingUpdate = false);
     if (info != null) {
       await UpdateDao.showUpdateDialog(context, info);
+    } else if (Platform.isIOS) {
+      // Sideloaded build: it cannot update itself.
+      setState(() => _updateStatus =
+          'Versión ${UpdateDao.currentVersion}. En iPhone, las versiones nuevas '
+          'se instalan descargando el IPA otra vez desde GitHub.');
     } else {
       setState(() => _updateStatus = 'Tienes la última versión (${UpdateDao.currentVersion})');
     }
