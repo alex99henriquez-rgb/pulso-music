@@ -676,7 +676,11 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                     ? 'AAC 256k'
                                     : (widget.player.currentStream!.isOpus
                                           ? 'OPUS HQ'
-                                          : 'AAC 128k'))),
+                                          : (widget.player.currentStream!
+                                                        .itag ==
+                                                    139
+                                                ? 'AAC 48k'
+                                                : 'AAC 128k')))),
                     style: const TextStyle(
                       color: Color(0xDDFFFFFF),
                       fontSize: 10,

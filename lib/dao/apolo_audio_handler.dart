@@ -76,8 +76,12 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     player.playerStateStream.listen((_) => _broadcastState(player.playbackEvent));
     player.durationStream.listen((dur) {
       final current = mediaItem.value;
-      if (current != null && dur != null && dur != current.duration) {
-        mediaItem.add(current.copyWith(duration: dur));
+      if (current == null || dur == null) return;
+      final fixed = current.id.startsWith(TrackDto.localPrefix)
+          ? dur
+          : saneDuration(dur, current.duration);
+      if (fixed != null && fixed != current.duration) {
+        mediaItem.add(current.copyWith(duration: fixed));
       }
     });
   }
@@ -208,3 +212,13 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 }
 
+/// The player's [reported] length unless it is far from the [expected] one
+/// (YouTube's metadata). AVPlayer on iOS sometimes reports twice the real
+/// length for YouTube's fragmented .m4a audio.
+Duration? saneDuration(Duration? reported, Duration? expected) {
+  if (reported == null || expected == null || expected <= Duration.zero) {
+    return reported;
+  }
+  final diff = (reported - expected).inMilliseconds.abs();
+  return diff > expected.inMilliseconds * 0.25 ? expected : reported;
+}

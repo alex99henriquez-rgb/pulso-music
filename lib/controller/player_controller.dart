@@ -173,7 +173,7 @@ class PlayerController extends ChangeNotifier {
     }));
     _subs.add(_player.durationStream.listen((dur) {
       if (dur != null) {
-        _duration = dur;
+        _duration = _expectedDuration(dur);
         notifyListeners();
       }
     }));
@@ -292,6 +292,18 @@ class PlayerController extends ChangeNotifier {
     _noticeUntil = DateTime.now().add(const Duration(seconds: 6));
     Timer(const Duration(seconds: 6, milliseconds: 100), notifyListeners);
   }
+  /// [reported] checked against the song's known length (see saneDuration).
+  /// Local files are trusted as-is: their tags may be wrong, the file isn't.
+  Duration _expectedDuration(Duration reported) {
+    final track = currentTrack;
+    if (track == null || track.isLocal) return reported;
+    final ms = _currentStream?.durationMs ?? 0;
+    final expected = ms > 0
+        ? Duration(milliseconds: ms)
+        : Duration(seconds: track.durationSeconds ?? 0);
+    return saneDuration(reported, expected) ?? reported;
+  }
+
   Duration get lastKnownPosition => _lastKnownPosition;
   ArtPaletteDto get palette => _palette;
   ResolvedAudioDto? get currentStream => _currentStream;
