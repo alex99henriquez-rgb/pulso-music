@@ -43,7 +43,7 @@ enum LyricsDisplayStyle {
 
 enum LyricsProvider {
   custom('custom-user', 'Letra propia'),
-  community('apolo-community', 'Comunidad Apolo'),
+  community('apolo-community', 'Comunidad Pulso'),
   unisonRich('unison-richsynced', 'Unison (Sílaba)'),
   unisonWord('unison-wordsynced', 'Unison (Palabra)'),
   unisonSynced('unison-synced', 'Unison (Línea)'),
@@ -310,7 +310,7 @@ class CommunityLyricsDto {
       rejectReason: json['motivo'] as String?,
       isMine: json['es_mia'] == true,
       authorName: ((author['nombre'] as String?) ?? '').trim().isEmpty
-          ? 'Usuario de Apolo'
+          ? 'Usuario de Pulso'
           : (author['nombre'] as String).trim(),
       authorAvatarUrl: author['avatar_url'] as String?,
       votesUp: (json['votos_pos'] as num?)?.toInt() ?? 0,

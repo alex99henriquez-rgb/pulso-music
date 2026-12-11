@@ -14,7 +14,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.ytmrs.apple_ytm"
+    namespace = "com.nexodigital.pulsomusic"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -28,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "mx.com.softwarescobedo.apolo"
+        applicationId = "com.nexodigital.pulsomusic"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -64,7 +64,7 @@ android {
             if (!keystorePropertiesFile.exists() && buildingRelease) {
                 throw GradleException(
                     "Falta android/key.properties: no se puede firmar el release " +
-                    "con la llave oficial de Apolo."
+                    "con la llave oficial de Pulso Music."
                 )
             }
             signingConfig = if (keystorePropertiesFile.exists()) {

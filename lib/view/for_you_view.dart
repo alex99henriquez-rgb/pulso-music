@@ -225,7 +225,7 @@ class _ForYouViewState extends State<ForYouView> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Elige al menos 10 artistas y armamos tu Mix global, mixes por '
+              'Elige al menos 5 artistas y armamos tu Mix global, mixes por '
               'género y un radar con sus lanzamientos.',
               textAlign: TextAlign.center,
               style: TextStyle(

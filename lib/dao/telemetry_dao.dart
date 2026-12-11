@@ -18,6 +18,9 @@ import 'update_dao.dart';
 /// API-Validador (`telemetria_apolo.php`), which resolves approximate location
 /// from the public connection IP. Never blocks playback or fails visibly offline.
 class TelemetryDao {
+  /// Telemetría remota desactivada en Pulso Music (privacidad).
+  static const bool enabled = false;
+
   static const String endpointUrl =
       'https://softwarescobedo.com.mx/api_validacion/telemetria_apolo.php';
   static const String _apiKey = 'APOLO_MUSIC_2026_TEL_#5E2B9D4A7C1F';
@@ -129,6 +132,14 @@ class TelemetryDao {
     String? trackArtist,
     bool? offline,
   }) async {
+    // Pulso Music no envía telemetría a servidores externos: todo queda en
+    // el teléfono.
+    if (!enabled) {
+      _pendingPlaybackSec = 0;
+      _pendingAppSec = 0;
+      _pendingBackgroundSec = 0;
+      return;
+    }
     final cid = _clientId;
     if (cid == null || cid.isEmpty) return;
 

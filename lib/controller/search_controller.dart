@@ -22,6 +22,9 @@ class MusicSearchController extends ChangeNotifier {
   List<SearchSuggestionDto> _suggestions = const [];
   List<String> _history = [];
   SearchResultsDto? _results;
+
+  /// Pulso: caché corto de resultados (repetir una búsqueda es instantáneo).
+  final Map<String, (DateTime, SearchResultsDto)> _cache = {};
   bool _searching = false;
   bool _loadingMore = false;
   String? _error;
@@ -270,7 +273,15 @@ class MusicSearchController extends ChangeNotifier {
         _offlineTracks = await _searchOffline(q);
         return;
       }
-      _results = await _ytmDao.searchAll(q);
+      final key = q.toLowerCase();
+      final hit = _cache[key];
+      if (hit != null && DateTime.now().difference(hit.$1) < const Duration(minutes: 10)) {
+        _results = hit.$2;
+        return;
+      }
+      _results = await _ytmDao.searchAll(q).timeout(const Duration(seconds: 15));
+      _cache[key] = (DateTime.now(), _results!);
+      if (_cache.length > 24) _cache.remove(_cache.keys.first);
     } catch (e) {
       final msg = e.toString();
       if (msg.contains('SocketException') ||

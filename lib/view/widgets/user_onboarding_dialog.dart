@@ -344,7 +344,7 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Tu nombre de usuario y avatar se envían de forma segura a softwarescobedo.com.mx para estadísticas de uso de la app.',
+                        'Tu nombre y tu foto se guardan solo en este teléfono. Pulso Music no envía tus datos a ningún servidor.',
                         style: TextStyle(
                           color: Color(0xCCFFFFFF),
                           fontSize: 12.5,

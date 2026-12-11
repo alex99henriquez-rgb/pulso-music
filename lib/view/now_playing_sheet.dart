@@ -1,3 +1,8 @@
+import '../app/pulso_brand.dart';
+import '../app/pulso_services.dart';
+import '../dao/taste_signals_dao.dart';
+import 'dj_pulso_view.dart';
+import 'pulso/pulso_widgets.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -316,6 +321,14 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                                   ),
                                 ),
                               ),
+                              if (_mode != _NowPlayingMode.queue &&
+                                  PulsoServices.ready)
+                                Positioned(
+                                  left: 10,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: Center(child: _LikeDislike(track: track)),
+                                ),
                               if (playlists != null &&
                                   _mode != _NowPlayingMode.queue)
                                 Positioned(
@@ -993,7 +1006,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
     final downloading = dlTask?.status == DownloadStatus.downloading ||
         dlTask?.status == DownloadStatus.queued;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -1070,6 +1083,12 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                 }
               },
             ),
+          if (PulsoServices.ready)
+            _ModeButton(
+              icon: CupertinoIcons.waveform_circle,
+              active: widget.player.speed != 1.0,
+              onTap: () => _showPulsoMenu(context),
+            ),
           _ModeButton(
             icon: CupertinoIcons.list_bullet,
             active: _mode == _NowPlayingMode.queue,
@@ -1080,6 +1099,51 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
             }),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Pulso: velocidad, DJ Pulso y "Similares".
+  void _showPulsoMenu(BuildContext context) {
+    final player = widget.player;
+    String label(double v) => v == 1.0 ? 'Normal (1×)' : '${v.toString().replaceAll('.', ',')}×';
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('Pulso'),
+        message: Text('Velocidad actual: ${label(player.speed)}'),
+        actions: [
+          for (final v in PlayerController.speedOptions)
+            CupertinoActionSheetAction(
+              isDefaultAction: v == player.speed,
+              onPressed: () {
+                Navigator.pop(ctx);
+                player.setSpeed(v);
+              },
+              child: Text('Velocidad ${label(v)}'),
+            ),
+          CupertinoActionSheetAction(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final n = await player.appendSimilar();
+              if (context.mounted) {
+                showPulsoToast(context, n > 0 ? 'Agregamos $n canciones similares' : 'No encontramos similares ahora');
+              }
+            },
+            child: const Text('Agregar similares a la cola'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              DjPulsoView.open(context);
+            },
+            child: const Text('Abrir DJ Pulso'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
       ),
     );
   }
@@ -1244,6 +1308,59 @@ class _ModeButton extends StatelessWidget {
           color: active ? CupertinoColors.white : const Color(0x99FFFFFF),
         ),
       ),
+    );
+  }
+}
+
+
+/// Pulso: Me gusta / No me gusta del reproductor. "No me gusta" salta a la
+/// siguiente y deja de recomendar la canción.
+class _LikeDislike extends StatelessWidget {
+  final TrackDto track;
+  const _LikeDislike({required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    final taste = PulsoServices.I.taste;
+    return ListenableBuilder(
+      listenable: Listenable.merge([taste, TasteSignals.I]),
+      builder: (context, _) {
+        final liked = taste.isLiked(track);
+        final disliked = taste.isDisliked(track);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CupertinoButton(
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(34, 34),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                taste.toggleLike(track);
+              },
+              child: Icon(
+                liked ? CupertinoIcons.hand_thumbsup_fill : CupertinoIcons.hand_thumbsup,
+                color: liked ? PulsoBrand.coral : const Color(0xCCFFFFFF),
+                size: 22,
+              ),
+            ),
+            CupertinoButton(
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(34, 34),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                final willDislike = !disliked;
+                taste.toggleDislike(track);
+                if (willDislike) showPulsoToast(context, 'No te la volveremos a recomendar', icon: CupertinoIcons.hand_thumbsdown_fill);
+              },
+              child: Icon(
+                disliked ? CupertinoIcons.hand_thumbsdown_fill : CupertinoIcons.hand_thumbsdown,
+                color: disliked ? PulsoBrand.coral : const Color(0xCCFFFFFF),
+                size: 22,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

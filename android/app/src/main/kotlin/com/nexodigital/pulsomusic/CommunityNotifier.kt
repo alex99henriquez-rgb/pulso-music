@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.app.Activity
 import android.app.Notification
@@ -15,7 +15,7 @@ import android.os.Build
  * withdrawn). Tapping one opens Apolo with the song in the intent extras.
  */
 object CommunityNotifier {
-    private const val CHANNEL_ID = "mx.com.softwarescobedo.apolo.channel.community"
+    private const val CHANNEL_ID = "com.nexodigital.pulsomusic.channel.community"
     const val PERMISSION_REQUEST_CODE = 4712
 
     const val EXTRA_VIDEO_ID = "apolo_notif_video_id"
@@ -91,7 +91,7 @@ object CommunityNotifier {
             Notification.Builder(context)
         }
         val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_apolo)
+            .setSmallIcon(R.drawable.ic_stat_pulso)
             .setColor(0xFFFA243C.toInt())
             .setContentTitle(title)
             .setContentText(body)

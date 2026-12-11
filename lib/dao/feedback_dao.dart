@@ -1,8 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
+import '../app/pulso_brand.dart';
 import 'update_dao.dart';
 
 enum FeedbackType {
@@ -14,53 +14,40 @@ enum FeedbackType {
   const FeedbackType(this.key, this.label);
 }
 
-/// Sends user recommendations and bug reports to Software Escobedo's
-/// API-Validador (`feedback_apolo.php`) backed by SQLite3.
+/// Pulso Music: las recomendaciones y reportes de error se abren como un
+/// "issue" en el repositorio público de GitHub (sin servidores propios ni
+/// datos enviados en segundo plano).
 class FeedbackDao {
-  static const String endpointUrl =
-      'https://softwarescobedo.com.mx/api_validacion/feedback_apolo.php';
-  static const String _apiKey = 'APOLO_MUSIC_2026_TEL_#5E2B9D4A7C1F';
-
   static Future<String> submit({
     required FeedbackType tipo,
     required String correo,
     required String comentario,
   }) async {
-    final payload = <String, dynamic>{
-      'tipo': tipo.key,
-      'correo': correo.trim(),
-      'comentario': comentario.trim(),
-      'app_version': UpdateDao.currentVersion,
-      'plataforma': Platform.operatingSystem,
-      'dispositivo': Platform.operatingSystemVersion,
-    };
+    final title = '[${tipo.label}] ${_firstLine(comentario.trim())}';
+    final body = StringBuffer()
+      ..writeln(comentario.trim())
+      ..writeln()
+      ..writeln('---')
+      ..writeln('Versión: ${UpdateDao.currentVersion}')
+      ..writeln('Plataforma: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+    if (correo.trim().isNotEmpty) body.writeln('Contacto: ${correo.trim()}');
 
-    final resp = await http
-        .post(
-          Uri.parse(endpointUrl),
-          headers: const {
-            'Content-Type': 'application/json',
-            'X-Apolo-Key': _apiKey,
-          },
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 12));
-
-    Map<String, dynamic> body = {};
-    try {
-      final decoded = jsonDecode(resp.body);
-      if (decoded is Map<String, dynamic>) body = decoded;
-    } catch (_) {}
-
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      return (body['mensaje'] as String?) ??
-          '¡Gracias! Tu mensaje ha sido enviado correctamente.';
-    }
-
-    throw Exception(
-      (body['mensaje'] as String?) ??
-          'No se pudo enviar tu mensaje (HTTP ${resp.statusCode}).',
+    final uri = Uri.parse('${PulsoBrand.repoUrl}/issues/new').replace(
+      queryParameters: {
+        'title': title,
+        'body': body.toString(),
+        'labels': tipo == FeedbackType.error ? 'bug' : 'enhancement',
+      },
     );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok) {
+      throw Exception('No se pudo abrir el navegador para enviar tu mensaje.');
+    }
+    return 'Abrimos GitHub con tu mensaje listo: solo toca "Submit" para enviarlo.';
+  }
+
+  static String _firstLine(String text) {
+    final line = text.split('\n').first.trim();
+    return line.length > 60 ? '${line.substring(0, 60)}…' : line;
   }
 }
-

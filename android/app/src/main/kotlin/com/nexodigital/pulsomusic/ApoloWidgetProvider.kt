@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -51,7 +51,7 @@ class ApoloWidgetProvider : AppWidgetProvider() {
             val art = prefs.getString("art", null)?.let { decodeArt(it) }
 
             val views = RemoteViews(context.packageName, R.layout.apolo_widget)
-            views.setTextViewText(R.id.widget_title, title ?: "Apolo Music")
+            views.setTextViewText(R.id.widget_title, title ?: "Pulso Music")
             views.setTextViewText(R.id.widget_artist, artist ?: "Toca para abrir")
             if (art != null) {
                 views.setImageViewBitmap(R.id.widget_art, art)

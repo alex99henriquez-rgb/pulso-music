@@ -454,6 +454,7 @@ class _SearchViewState extends State<SearchView> {
               track: tracks[i],
               playerController: widget.player,
               downloadController: widget.downloads,
+              showDownloadButton: true,
               onTap: () {
                 _dismissKeyboard();
                 widget.player.playQueue(tracks, startIndex: i);
@@ -516,6 +517,7 @@ class _SearchViewState extends State<SearchView> {
                   track: tracks[i],
                   playerController: widget.player,
                   downloadController: widget.downloads,
+                  showDownloadButton: true,
                   onTap: () {
                     _dismissKeyboard();
                     widget.player.playTrack(tracks[i]);
@@ -536,6 +538,7 @@ class _SearchViewState extends State<SearchView> {
                 track: list[i],
                 playerController: widget.player,
                 downloadController: widget.downloads,
+                showDownloadButton: true,
                 onTap: () {
                   _dismissKeyboard();
                   widget.player.playTrack(list[i]);
@@ -555,6 +558,7 @@ class _SearchViewState extends State<SearchView> {
                 track: list[i],
                 playerController: widget.player,
                 downloadController: widget.downloads,
+                showDownloadButton: true,
                 onTap: () {
                   _dismissKeyboard();
                   widget.player.playTrack(list[i]);

@@ -8,7 +8,7 @@ import '../../dao/storage_access_dao.dart';
 
 /// Explains why Apolo needs "All files access" and asks for it. With it,
 /// downloaded songs go to `Música/Apolo` and the local DB / profile backup to
-/// `Documentos/ApoloBackup`, so they survive uninstalling the app.
+/// `Documentos/PulsoBackup`, so they survive uninstalling the app.
 class StorageAccessSheet {
   static const String _snoozeName = 'apolo_storage_prompt_snooze.txt';
   static const Duration _snooze = Duration(days: 3);
@@ -133,9 +133,9 @@ class _StorageAccessSheetBodyState extends State<_StorageAccessSheetBody> {
               ),
               const SizedBox(height: 10),
               const Text(
-                'Apolo necesita el permiso "Acceso a todos los archivos" para '
-                'guardar tus canciones en Música/Apolo y un respaldo de tu '
-                'perfil, foto, listas y configuración en Documentos/ApoloBackup.\n\n'
+                'Pulso necesita el permiso "Acceso a todos los archivos" para '
+                'guardar tus canciones en Música/PulsoMusic y un respaldo de tu '
+                'perfil, foto, listas y configuración en Documentos/PulsoBackup.\n\n'
                 'Así, aunque desinstales la app o instales una versión nueva, '
                 'tu información se recupera automáticamente.',
                 textAlign: TextAlign.center,
@@ -149,7 +149,7 @@ class _StorageAccessSheetBodyState extends State<_StorageAccessSheetBody> {
                 const SizedBox(height: 14),
                 const Text(
                   'No se concedió el permiso. Activa "Permitir acceso para '
-                  'administrar todos los archivos" para Apolo y vuelve.',
+                  'administrar todos los archivos" para Pulso y vuelve.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: AppleMusicTheme.accent,

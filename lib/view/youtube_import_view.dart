@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import '../dao/import_prefs_dao.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/player_controller.dart';
@@ -68,6 +69,7 @@ class _YoutubeImportViewState extends State<YoutubeImportView> {
   @override
   void initState() {
     super.initState();
+    ImportPrefs.load();
     final initial = widget.initialLink?.trim();
     if (initial != null && initial.isNotEmpty) {
       _link.text = initial;
@@ -326,7 +328,7 @@ class _YoutubeImportViewState extends State<YoutubeImportView> {
           const SizedBox(height: 8),
           Text('• Una playlist de YouTube o YouTube Music (pública o no listada).', style: style),
           Text('• Un Mix de YouTube.', style: style),
-          Text('• El link de una canción: Apolo arma su Mix con canciones parecidas.', style: style),
+          Text('• El link de una canción: Pulso arma su Mix con canciones parecidas.', style: style),
           const SizedBox(height: 12),
           Text('En YouTube abre la playlist o el Mix → Compartir → Copiar enlace, '
               'y pégalo aquí.', style: style),
@@ -398,13 +400,39 @@ class _YoutubeImportViewState extends State<YoutubeImportView> {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: Column(
         children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: ImportPrefs.autoDownload,
+            builder: (context, on, _) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Descargar automáticamente para escuchar sin conexión',
+                    style: TextStyle(color: AppleMusicTheme.labelPrimary(context), fontSize: 14),
+                  ),
+                ),
+                CupertinoSwitch(
+                  value: on,
+                  activeTrackColor: AppleMusicTheme.accent,
+                  onChanged: ImportPrefs.setAutoDownload,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
           SizedBox(
             width: double.infinity,
             child: CupertinoButton.filled(
-              onPressed: _saving ? null : () => _save(),
+              onPressed: _saving ? null : () => _save(download: ImportPrefs.autoDownload.value),
               child: _saving
                   ? const CupertinoActivityIndicator(color: CupertinoColors.white)
-                  : Text(exists ? 'Actualizar en Biblioteca' : 'Guardar en Biblioteca'),
+                  : ValueListenableBuilder<bool>(
+                      valueListenable: ImportPrefs.autoDownload,
+                      builder: (context, on, _) => Text(on
+                          ? 'Guardar y descargar'
+                          : exists
+                              ? 'Actualizar en Biblioteca'
+                              : 'Guardar en Biblioteca'),
+                    ),
             ),
           ),
           const SizedBox(height: 8),

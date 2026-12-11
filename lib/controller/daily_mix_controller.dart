@@ -12,6 +12,7 @@ import '../dto/taste_dto.dart';
 import '../dto/track_dto.dart';
 import 'play_history_controller.dart';
 import 'profile_controller.dart';
+import '../dao/taste_signals_dao.dart';
 
 /// One automatically built mix ("Mix diario 1", "Descubrimiento").
 class DailyMixDto {
@@ -82,7 +83,20 @@ class DailyMixController extends ChangeNotifier {
     TasteDao.revision.addListener(_onTaste);
   }
 
-  List<DailyMixDto> get mixes => _mixes;
+  /// Mixes sin canciones con "No me gusta" ni las que siempre saltas.
+  List<DailyMixDto> get mixes {
+    final signals = TasteSignals.I;
+    return [
+      for (final m in _mixes)
+        DailyMixDto(
+          id: m.id,
+          title: m.title,
+          subtitle: m.subtitle,
+          tracks: signals.filter(m.tracks),
+          discovery: m.discovery,
+        ),
+    ];
+  }
   bool get building => _building;
 
   DailyMixDto? byId(String id) {

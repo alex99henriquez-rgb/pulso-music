@@ -43,6 +43,59 @@ class SpotifyImportDao {
 
   /// Accepts a share link (`open.spotify.com/playlist/<id>?si=…`), an
   /// `spotify:playlist:<id>` URI or the bare 22-char id.
+  static final RegExp _albumId = RegExp(r'album[/:]([A-Za-z0-9]{22})(?![A-Za-z0-9])');
+
+  /// Pulso: id de un álbum público de Spotify (`open.spotify.com/album/<id>`).
+  static String? parseAlbumId(String input) => _albumId.firstMatch(input.trim())?.group(1);
+
+  /// Pulso: álbum público de Spotify (mismo embed que las playlists).
+  Future<SpotifyPlaylistDto> fetchAlbum(String albumId) => fetchPlaylist(albumId, kind: 'album');
+
+  /// Pulso: convierte una lista pegada ("Artista - Canción", una por línea;
+  /// acepta numeración y viñetas) en canciones para buscar.
+  static List<SpotifyTrackDto> parseTextList(String text) {
+    final out = <SpotifyTrackDto>[];
+    final seen = <String>{};
+    for (var raw in text.split(RegExp(r'[\r\n]+'))) {
+      var line = raw.trim().replaceFirst(RegExp(r'^(\d{1,3}[.)\-:]\s*|[-•*·–]\s+)'), '').trim();
+      if (line.isEmpty || line.startsWith('http')) continue;
+      line = line.replaceAll(RegExp(r'\s+'), ' ');
+      String title = line;
+      var artists = <String>[];
+      final sep = RegExp(r'\s[-–—|]\s').firstMatch(line);
+      if (sep != null) {
+        final artist = line.substring(0, sep.start).trim();
+        title = line.substring(sep.end).trim();
+        artists = artist
+            .split(RegExp(r'\s*(?:,|&|\sft\.?\s|\sfeat\.?\s|\sx\s)\s*', caseSensitive: false))
+            .map((a) => a.trim())
+            .where((a) => a.isNotEmpty)
+            .toList();
+      } else {
+        final by = RegExp(r'\s(?:by|de)\s', caseSensitive: false).firstMatch(line);
+        if (by != null) {
+          title = line.substring(0, by.start).trim();
+          artists = [line.substring(by.end).trim()];
+        }
+      }
+      if (title.isEmpty) continue;
+      final key = '${artists.join(',')}|$title'.toLowerCase();
+      if (!seen.add(key)) continue;
+      out.add(SpotifyTrackDto(id: 'txt_${_fnv(key)}', title: title, artists: artists, durationMs: 0));
+      if (out.length >= 500) break;
+    }
+    return out;
+  }
+
+  static String _fnv(String s) {
+    var h = 0x811c9dc5;
+    for (final c in s.codeUnits) {
+      h ^= c;
+      h = (h * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16);
+  }
+
   static String? parsePlaylistId(String input) {
     final text = input.trim();
     final m = _playlistId.firstMatch(text);
@@ -92,8 +145,8 @@ class SpotifyImportDao {
   Future<SpotifyPlaylistDto> fetchApplePlaylist(String storefront, String playlistId) =>
       AppleMusicImportDao(_http).fetchPlaylist(storefront, playlistId);
 
-  Future<SpotifyPlaylistDto> fetchPlaylist(String playlistId) async {
-    final uri = Uri.parse('https://open.spotify.com/embed/playlist/$playlistId');
+  Future<SpotifyPlaylistDto> fetchPlaylist(String playlistId, {String kind = 'playlist'}) async {
+    final uri = Uri.parse('https://open.spotify.com/embed/$kind/$playlistId');
     final resp = await _http.get(uri, headers: {
       'User-Agent': _ua,
       'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8',
@@ -112,7 +165,8 @@ class SpotifyImportDao {
     }
 
     final html = resp.body;
-    final playlist = await Isolate.run(() => _parseEmbed(html, playlistId));
+    final parsedId = kind == 'album' ? 'album-$playlistId' : playlistId;
+    final playlist = await Isolate.run(() => _parseEmbed(html, parsedId));
     if (playlist == null) {
       throw const SpotifyImportException(
           'No pudimos leer la playlist. Spotify pudo haber cambiado su página.');

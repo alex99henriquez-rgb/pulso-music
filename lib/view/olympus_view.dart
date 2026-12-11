@@ -363,7 +363,7 @@ class _OlympusViewState extends State<OlympusView>
                 child: Column(
                   children: [
                     Text(
-                      'Toca o desliza sobre el logo de Apolo',
+                      'Toca o desliza sobre el logo de Pulso',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: const Color(0xFFFFE7A8).withValues(
@@ -386,7 +386,7 @@ class _OlympusViewState extends State<OlympusView>
                         const SizedBox(width: 8),
                         const Flexible(
                           child: Text(
-                            'Apolo Music · Software Escobedo',
+                            'Pulso Music',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,

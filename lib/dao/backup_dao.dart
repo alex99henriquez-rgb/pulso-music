@@ -44,22 +44,29 @@ class MusicStorageOption {
 class BackupDao {
   static const String _storageConfigName = 'apolo_storage_config.json';
   static const String _backupMetaName = 'backup_meta.json';
-  static const String _androidPublicMusic = '/storage/emulated/0/Music/Apolo';
+  static const String _androidPublicMusic = '/storage/emulated/0/Music/PulsoMusic';
   static const String _androidPublicDownload =
-      '/storage/emulated/0/Download/ApoloMusic';
+      '/storage/emulated/0/Download/PulsoMusic';
   static const String _androidPublicDocsMusic =
-      '/storage/emulated/0/Documents/ApoloMusic';
+      '/storage/emulated/0/Documents/PulsoMusic';
   static const String _androidPublicBackup =
-      '/storage/emulated/0/Documents/ApoloBackup';
+      '/storage/emulated/0/Documents/PulsoBackup';
+
+  /// Archivos por perfil propios de Pulso Music incluidos en el respaldo.
+  static const List<String> pulsoProfileFiles = [
+    'pulso_stats.json',
+    'pulso_taste_signals.json',
+  ];
 
   static const List<String> _rootConfigFiles = [
+    'pulso_dj.json',
+    'pulso_import_prefs.json',
     'apolo_search_history.json',
     'apolo_lyrics_style.txt',
     'apolo_equalizer.json',
     'apolo_playback.json',
     'apolo_easter_eggs.json',
     'apolo_client_id.txt',
-    'whatsapp_invite_seen.flag',
     _userSetupFlag,
     _storageConfigName,
   ];
@@ -103,13 +110,13 @@ class BackupDao {
       final cut = path.indexOf('/Android/data/');
       if (cut <= 0) continue;
       final volume = path.substring(0, cut);
-      final public = Directory('$volume/Music/Apolo');
+      final public = Directory('$volume/Music/PulsoMusic');
       if (await _ensureWritable(public)) {
         options.add(MusicStorageOption(
             label: 'Tarjeta SD', path: public.path, removable: true));
         continue;
       }
-      final private = Directory('$path/ApoloMusic');
+      final private = Directory('$path/PulsoMusic');
       if (await _ensureWritable(private)) {
         options.add(MusicStorageOption(
           label: 'Tarjeta SD',
@@ -172,7 +179,7 @@ class BackupDao {
       try {
         final ext = await getExternalStorageDirectory();
         if (ext != null) {
-          final extMusic = Directory('${ext.path}/ApoloMusic');
+          final extMusic = Directory('${ext.path}/PulsoMusic');
           if (await _ensureWritable(extMusic)) {
             await _saveStorageConfig(appDir, musicBasePath: extMusic.path);
             return extMusic;
@@ -206,7 +213,7 @@ class BackupDao {
       try {
         final ext = await getExternalStorageDirectory();
         if (ext != null) {
-          final extBackup = Directory('${ext.path}/ApoloBackup');
+          final extBackup = Directory('${ext.path}/PulsoBackup');
           if (await _ensureWritable(extBackup)) {
             return extBackup;
           }
@@ -306,6 +313,15 @@ class BackupDao {
               tasteFile,
               File('${targetProfileDir.path}/taste.json'),
             );
+          }
+
+          // Pulso Music: estadísticas "Tu Pulso" y señales de gusto.
+          for (final name in pulsoProfileFiles) {
+            final f = File('${entity.path}/$name');
+            if (await f.exists()) {
+              await targetProfileDir.create(recursive: true);
+              await _copyFile(f, File('${targetProfileDir.path}/$name'));
+            }
           }
 
           final avatarFile = File('${entity.path}/avatar.jpg');
@@ -460,6 +476,13 @@ class BackupDao {
             );
           }
 
+          for (final name in pulsoProfileFiles) {
+            final f = File('${entity.path}/$name');
+            if (await f.exists()) {
+              await _copyFile(f, File('${targetProfileDir.path}/$name'));
+            }
+          }
+
           final avatarFile = File('${entity.path}/avatar.jpg');
           if (await avatarFile.exists()) {
             await _copyFile(avatarFile, File('${targetProfileDir.path}/avatar.jpg'));
@@ -543,7 +566,7 @@ class BackupDao {
       candidates.add('$_androidPublicMusic/.apolo_backup');
       try {
         final ext = await getExternalStorageDirectory();
-        if (ext != null) candidates.add('${ext.path}/ApoloBackup');
+        if (ext != null) candidates.add('${ext.path}/PulsoBackup');
       } catch (_) {}
     }
     candidates.add('${appDir.path}/apolo_backup');

@@ -13,6 +13,7 @@ import '../dto/track_dto.dart';
 /// via its official YouTube Atom RSS feed so no other artist's song is ever
 /// recommended. Enforces a daily cap of 3 recommendations with a 2-hour cooldown.
 class AuthorPromoDao {
+  static const bool enabled = false;
   static const String channelId = 'UCRql9yQMKqCA1jt6EHscBPg';
   static const String rssFeedUrl =
       'https://www.youtube.com/feeds/videos.xml?channel_id=$channelId';
@@ -38,6 +39,8 @@ class AuthorPromoDao {
   }
 
   Future<bool> canShowPromoToday() async {
+    // Pulso Music no muestra promociones del autor del proyecto base.
+    if (!enabled) return false;
     try {
       final f = await _stateFile();
       if (!await f.exists()) return true;

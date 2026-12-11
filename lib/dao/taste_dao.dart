@@ -31,7 +31,7 @@ class TasteDao {
   }
 
   /// The picker asks for at least this many artists.
-  static const int minArtists = 10;
+  static const int minArtists = 5;
 
   static const String _flagName = 'apolo_taste_setup.flag';
 

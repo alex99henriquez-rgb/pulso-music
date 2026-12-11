@@ -17,7 +17,16 @@ class CommunityLyricsDao {
   final http.Client _http;
   CommunityLyricsDao({http.Client? client}) : _http = client ?? http.Client();
 
+  /// Las letras de la comunidad vivían en el servidor privado del proyecto
+  /// base; Pulso Music no lo usa (privacidad y uso de API ajena).
+  static const bool enabled = false;
+
   Future<Map<String, dynamic>> _post(Map<String, dynamic> body) async {
+    if (!enabled) {
+      throw const CommunityLyricsException(
+          'Las letras de la comunidad no están disponibles en Pulso Music. '
+          'Tu letra quedó guardada en tu teléfono.');
+    }
     final resp = await _http
         .post(
           Uri.parse(endpointUrl),

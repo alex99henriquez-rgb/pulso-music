@@ -14,13 +14,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <application
-        android:label="Apolo"
+        android:label="Pulso Music"
         android:name="${applicationName}"
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
         android:allowBackup="true"
         android:hasFragileUserData="true"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -56,13 +57,13 @@
             </intent-filter>
         </service>
 
-        <!-- "Compartir → Apolo" from TikTok (finds the song of the video) -->
+        <!-- "Compartir → Pulso Music" from TikTok (finds the song of the video) -->
         <activity
             android:name=".ShareReceiverActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:label="Buscar canción en Apolo"
+            android:label="Buscar canción en Pulso Music"
             android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
@@ -90,7 +91,7 @@
         <receiver
             android:name=".ApoloWidgetProvider"
             android:exported="false"
-            android:label="Apolo">
+            android:label="Pulso Music">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

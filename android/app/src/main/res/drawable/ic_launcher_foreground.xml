@@ -1,19 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onda de pulso de Pulso Music (pantalla de inicio e ícono monocromo). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:translateX="23"
-        android:translateY="22"
-        android:scaleX="0.25"
-        android:scaleY="0.25">
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M34,128a44,44 0 1,0 88,0a44,44 0 1,0 -88,0z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M72.9,25.8 L208.0,103.8 A28.0,28.0 0 0,1 208.0,152.2 L72.9,230.2 A19.0,19.0 0 0,1 66.6,195.0 A68.0,68.0 0 0,0 66.6,61.0 A19.0,19.0 0 0,1 72.9,25.8 Z" />
-    </group>
+    <path
+        android:pathData="M22,56 L37,56 L43.5,43 L51,72 L58.5,30 L65.5,66 L71,50 L75,56 L86,56"
+        android:strokeColor="#FFFF2D55"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
 </vector>
-

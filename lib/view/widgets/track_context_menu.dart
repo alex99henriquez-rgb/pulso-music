@@ -1,3 +1,5 @@
+import '../../app/pulso_services.dart';
+import '../../dao/taste_signals_dao.dart';
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -43,8 +45,8 @@ Future<void> showTrackContextMenu(
           child: Center(
             child: ScaleTransition(
               scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -158,6 +160,47 @@ Future<void> showTrackContextMenu(
                                   );
                                 },
                               ),
+                            ],
+                            if (!track.isLocal && PulsoServices.ready) ...[
+                              _divider(),
+                              _ContextActionRow(
+                                label: PulsoServices.I.taste.isLiked(track) ? 'Quitar Me gusta' : 'Me gusta',
+                                icon: PulsoServices.I.taste.isLiked(track)
+                                    ? CupertinoIcons.hand_thumbsup_fill
+                                    : CupertinoIcons.hand_thumbsup,
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  PulsoServices.I.taste.toggleLike(track);
+                                },
+                              ),
+                              _divider(),
+                              _ContextActionRow(
+                                label: PulsoServices.I.taste.isDisliked(track)
+                                    ? 'Quitar No me gusta'
+                                    : 'No me gusta (no recomendar)',
+                                icon: PulsoServices.I.taste.isDisliked(track)
+                                    ? CupertinoIcons.hand_thumbsdown_fill
+                                    : CupertinoIcons.hand_thumbsdown,
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  PulsoServices.I.taste.toggleDislike(track);
+                                },
+                              ),
+                              if (track.artists.isNotEmpty && track.artists.first.name.trim().isNotEmpty) ...[
+                                _divider(),
+                                _ContextActionRow(
+                                  label: TasteSignals.I.isArtistBlocked(track.artists.first.name)
+                                      ? 'Volver a recomendar a ${track.artists.first.name}'
+                                      : 'No recomendar a ${track.artists.first.name}',
+                                  icon: CupertinoIcons.nosign,
+                                  destructive: !TasteSignals.I.isArtistBlocked(track.artists.first.name),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    final name = track.artists.first.name;
+                                    PulsoServices.I.taste.blockArtist(name, !TasteSignals.I.isArtistBlocked(name));
+                                  },
+                                ),
+                              ],
                             ],
                             if (!track.isLocal) _divider(),
                             if (track.isLocal)

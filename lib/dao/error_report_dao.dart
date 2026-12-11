@@ -24,6 +24,9 @@ import 'update_dao.dart';
 class ErrorReportDao {
   ErrorReportDao._();
 
+  /// Envío remoto de errores desactivado en Pulso Music (privacidad).
+  static const bool remoteEnabled = false;
+
   static const String endpointUrl =
       'https://softwarescobedo.com.mx/api_validacion/apolo_errores.php';
   static const String _apiKey = 'APOLO_MUSIC_2026_TEL_#5E2B9D4A7C1F';
@@ -164,6 +167,12 @@ class ErrorReportDao {
 
   /// Sends queued events. Keeps them on disk if the server can't be reached.
   static Future<void> flush() async {
+    // Pulso Music no envía reportes a servidores externos; la cola local se
+    // descarta para no crecer sin límite.
+    if (!remoteEnabled) {
+      _queue.clear();
+      return;
+    }
     if (_sending || _queue.isEmpty) return;
     _sending = true;
     final batch = List<Map<String, dynamic>>.from(_queue.take(20));

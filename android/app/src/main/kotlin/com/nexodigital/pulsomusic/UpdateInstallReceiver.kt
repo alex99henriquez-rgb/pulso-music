@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.content.BroadcastReceiver
 import android.content.Context

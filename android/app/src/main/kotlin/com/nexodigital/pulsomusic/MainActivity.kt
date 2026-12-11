@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -39,6 +39,28 @@ class MainActivity : AudioServiceActivity() {
                 result.success(networkStatus())
             } else {
                 result.notImplemented()
+            }
+        }
+
+        // Pulso: cookies de la sesión de YouTube Music iniciada en el WebView
+        // (solo se leen/borran localmente; nunca salen del teléfono).
+        MethodChannel(messenger, COOKIES_CHANNEL).setMethodCallHandler { call, result ->
+            try {
+                val cm = android.webkit.CookieManager.getInstance()
+                when (call.method) {
+                    "get" -> result.success(cm.getCookie(call.argument<String>("url") ?: "https://music.youtube.com"))
+                    "clear" -> {
+                        cm.removeAllCookies { ok -> result.success(ok) }
+                        cm.flush()
+                    }
+                    "flush" -> {
+                        cm.flush()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("cookies", e.message, null)
             }
         }
 
@@ -157,7 +179,7 @@ class MainActivity : AudioServiceActivity() {
                         CommunityNotifier.show(
                             applicationContext,
                             call.argument<Int>("id") ?: 0,
-                            call.argument<String>("title") ?: "Apolo",
+                            call.argument<String>("title") ?: "Pulso Music",
                             call.argument<String>("body") ?: "",
                             call.argument<String>("videoId"),
                             call.argument<String>("songTitle"),
@@ -174,7 +196,7 @@ class MainActivity : AudioServiceActivity() {
         // Download / update progress in the notification shade (see ProgressNotifier).
         ProgressNotifier.channel = MethodChannel(messenger, PROGRESS_CHANNEL).apply {
             setMethodCallHandler { call, result ->
-                val title = call.argument<String>("title") ?: "Apolo"
+                val title = call.argument<String>("title") ?: "Pulso Music"
                 val text = call.argument<String>("text") ?: ""
                 val progress = call.argument<Double>("progress")
                 when (call.method) {
@@ -417,6 +439,7 @@ class MainActivity : AudioServiceActivity() {
 
     companion object {
         private const val NETWORK_CHANNEL = "apolo/network"
+        private const val COOKIES_CHANNEL = "pulso/cookies"
         private const val VOLUME_CHANNEL = "apolo/volume"
         private const val STORAGE_CHANNEL = "apolo/storage"
         private const val UPDATER_CHANNEL = "apolo/updater"

@@ -32,6 +32,9 @@ class PlaybackSettings {
   /// Now Playing shows the cover as a spinning vinyl record.
   final bool vinyl;
 
+  /// Velocidad de reproducción (1.0 = normal).
+  final double speed;
+
   const PlaybackSettings({
     this.crossfadeSeconds = 0,
     this.wifiQuality = StreamQuality.high,
@@ -40,6 +43,7 @@ class PlaybackSettings {
     this.autoplayRadio = true,
     this.canvas = CanvasMode.wifi,
     this.vinyl = false,
+    this.speed = 1.0,
   });
 
   PlaybackSettings copyWith({
@@ -50,6 +54,7 @@ class PlaybackSettings {
     bool? autoplayRadio,
     CanvasMode? canvas,
     bool? vinyl,
+    double? speed,
   }) =>
       PlaybackSettings(
         crossfadeSeconds: crossfadeSeconds ?? this.crossfadeSeconds,
@@ -59,6 +64,7 @@ class PlaybackSettings {
         autoplayRadio: autoplayRadio ?? this.autoplayRadio,
         canvas: canvas ?? this.canvas,
         vinyl: vinyl ?? this.vinyl,
+        speed: speed ?? this.speed,
       );
 
   Map<String, dynamic> toJson() => {
@@ -69,6 +75,7 @@ class PlaybackSettings {
         'autoplay_radio': autoplayRadio,
         'canvas': canvas.name,
         'vinyl': vinyl,
+        'speed': speed,
       };
 
   static PlaybackSettings fromJson(Map<String, dynamic> j) {
@@ -85,6 +92,7 @@ class PlaybackSettings {
         orElse: () => CanvasMode.wifi,
       ),
       vinyl: j['vinyl'] as bool? ?? false,
+      speed: ((j['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 2.0),
     );
   }
 }

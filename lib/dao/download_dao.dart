@@ -66,7 +66,7 @@ class DownloadDao {
       try {
         final ext = await getExternalStorageDirectory();
         if (ext != null) {
-          candidates.add(Directory('${ext.path}/ApoloMusic/$_profileId/downloads'));
+          candidates.add(Directory('${ext.path}/PulsoMusic/$_profileId/downloads'));
         }
       } catch (_) {}
     }
@@ -435,12 +435,17 @@ class DownloadDao {
     final appDir = await getApplicationDocumentsDirectory();
     final candidateDirs = <String>[
       if (Platform.isAndroid) ...[
+        '/storage/emulated/0/Music/PulsoMusic',
+        '/storage/emulated/0/Download/PulsoMusic',
+        '/storage/emulated/0/Documents/PulsoMusic',
+        '/storage/emulated/0/Documents/PulsoBackup',
+        '/storage/emulated/0/Documents/PulsoBackup/ytm_profiles',
+        '/storage/emulated/0/Android/data/com.nexodigital.pulsomusic/files/PulsoMusic',
+        // Descargas de Apolo Music (app base), si estaba instalada.
         '/storage/emulated/0/Music/Apolo',
         '/storage/emulated/0/Download/ApoloMusic',
         '/storage/emulated/0/Documents/ApoloMusic',
-        '/storage/emulated/0/Documents/ApoloBackup',
         '/storage/emulated/0/Documents/ApoloBackup/ytm_profiles',
-        '/storage/emulated/0/Android/data/mx.com.softwarescobedo.apolo/files/ApoloMusic',
       ],
       '${appDir.path}/ytm_profiles',
     ];
@@ -449,9 +454,9 @@ class DownloadDao {
       try {
         final ext = await getExternalStorageDirectory();
         if (ext != null) {
-          candidateDirs.add('${ext.path}/ApoloMusic');
-          candidateDirs.add('${ext.path}/ApoloBackup');
-          candidateDirs.add('${ext.path}/ApoloBackup/ytm_profiles');
+          candidateDirs.add('${ext.path}/PulsoMusic');
+          candidateDirs.add('${ext.path}/PulsoBackup');
+          candidateDirs.add('${ext.path}/PulsoBackup/ytm_profiles');
         }
       } catch (_) {}
     }
@@ -590,7 +595,7 @@ class DownloadDao {
             '${_rootDir!.path}/audio/$fileName',
             '$legacyDownloads/audio/$fileName',
             if (Platform.isAndroid)
-              '/storage/emulated/0/Music/Apolo/$_profileId/downloads/audio/$fileName',
+              '/storage/emulated/0/Music/PulsoMusic/$_profileId/downloads/audio/$fileName',
           ]) {
             if (File(candidate).existsSync()) {
               audioPath = candidate;
@@ -606,7 +611,7 @@ class DownloadDao {
             '${_rootDir!.path}/covers/$fileName',
             '$legacyDownloads/covers/$fileName',
             if (Platform.isAndroid)
-              '/storage/emulated/0/Music/Apolo/$_profileId/downloads/covers/$fileName',
+              '/storage/emulated/0/Music/PulsoMusic/$_profileId/downloads/covers/$fileName',
           ]) {
             if (File(candidate).existsSync()) {
               coverPath = candidate;

@@ -11,7 +11,7 @@ class SleepTimerController extends ChangeNotifier {
 
   SleepTimerController(this._player);
 
-  static const List<int> presetMinutes = [5, 15, 30, 45, 60, 90];
+  static const List<int> presetMinutes = [5, 10, 15, 30, 45, 60, 90];
 
   /// The music fades out during this last stretch before pausing.
   static const Duration fadeDuration = Duration(seconds: 10);

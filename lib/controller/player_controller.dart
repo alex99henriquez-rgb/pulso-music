@@ -21,6 +21,7 @@ import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
 import 'equalizer_controller.dart';
 import 'sleep_timer_controller.dart';
+import '../dao/taste_signals_dao.dart';
 
 /// off → all (loop the queue) → once (play this song one more time, then
 /// carry on) → one (loop this song) → off.
@@ -249,7 +250,94 @@ class PlayerController extends ChangeNotifier {
   Future<void> _loadSettings() async {
     _settings = await PlaybackSettingsDao.load();
     _autoplayRadio = _settings.autoplayRadio;
+    if (_settings.speed != 1.0) {
+      try {
+        await _player.setSpeed(_settings.speed);
+      } catch (_) {}
+    }
     notifyListeners();
+  }
+
+  /// Vuelve a leer los ajustes de reproducción (tras restaurar un respaldo).
+  Future<void> reloadSettings() => _loadSettings();
+
+  // ------------------------------------------------ Pulso: velocidad, cola, DJ
+
+  /// Velocidades disponibles en el selector del reproductor.
+  static const List<double> speedOptions = [0.75, 1.0, 1.25, 1.5];
+
+  double get speed => _settings.speed;
+
+  /// Cambia la velocidad de reproducción (se guarda en los ajustes).
+  Future<void> setSpeed(double value) async {
+    final v = value.clamp(0.5, 2.0).toDouble();
+    try {
+      await _player.setSpeed(v);
+    } catch (_) {}
+    _saveSettings(_settings.copyWith(speed: v));
+  }
+
+  /// Mueve una canción de la cola (arrastrar para reordenar). La canción
+  /// que suena sigue sonando sin cortes.
+  void moveQueueItem(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    if (newIndex > oldIndex) newIndex -= 1; // semántica de ReorderableList
+    newIndex = newIndex.clamp(0, _queue.length - 1);
+    if (newIndex == oldIndex) return;
+    final currentId = currentTrack?.id;
+    final cur = _currentIndex;
+    final item = _queue.removeAt(oldIndex);
+    _queue.insert(newIndex, item);
+    if (oldIndex == cur) {
+      _currentIndex = newIndex;
+    } else {
+      var c = cur;
+      if (oldIndex < c) c--;
+      if (newIndex <= c) c++;
+      _currentIndex = c;
+    }
+    assert(currentId == null || _queue[_currentIndex].id == currentId);
+    if (_shuffle) _pickShuffleNext();
+    notifyListeners();
+  }
+
+  /// Quita una canción de la cola (no la que está sonando).
+  void removeFromQueue(int index) {
+    if (index < 0 || index >= _queue.length || index == _currentIndex) return;
+    _queue.removeAt(index);
+    if (index < _currentIndex) _currentIndex--;
+    if (_shuffle) _pickShuffleNext();
+    notifyListeners();
+  }
+
+  /// Limpia lo que viene después de la canción actual.
+  void clearUpNext() {
+    if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
+    _queue = _queue.sublist(0, _currentIndex + 1);
+    if (_shuffle) _pickShuffleNext();
+    notifyListeners();
+  }
+
+  /// Reproduce una sesión continua (DJ Pulso): al acabarse la cola se sigue
+  /// llenando sola con canciones similares (radio infinita).
+  Future<void> playEndlessSession(List<TrackDto> tracks, {String? title}) async {
+    if (tracks.isEmpty) return;
+    await playQueue(tracks);
+    _radioMode = true;
+    if (!_autoplayRadio) {
+      _autoplayRadio = true;
+      _saveSettings(_settings.copyWith(autoplayRadio: true));
+    }
+    _maybeExtendRadio();
+  }
+
+  /// Agrega al final de la cola canciones similares a la actual ("Similares").
+  Future<int> appendSimilar() async {
+    final t = currentTrack;
+    if (t == null || t.isLocal) return 0;
+    final before = _queue.length;
+    await _appendRadio(t.id);
+    return _queue.length - before;
   }
 
   void _saveSettings(PlaybackSettings next) {
@@ -682,6 +770,7 @@ class PlayerController extends ChangeNotifier {
       }
       final volume = _player.volume;
       await tail.setVolume(volume);
+      if (_settings.speed != 1.0) await tail.setSpeed(_settings.speed);
       await tail.seek(_player.position).timeout(const Duration(seconds: 2));
       if (gen != _playGeneration || id != _tailId || !_isPlaying) {
         throw StateError('cancelled');
@@ -1283,7 +1372,11 @@ class PlayerController extends ChangeNotifier {
     try {
       final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
       final existingIds = _queue.map((t) => t.id).toSet();
-      var fresh = tracks.where((t) => !existingIds.contains(t.id)).toList();
+      // Pulso: fuera lo que tiene "No me gusta" o se salta siempre.
+      var fresh = TasteSignals.I
+          .filter(tracks)
+          .where((t) => !existingIds.contains(t.id))
+          .toList();
       // Radio drifts (rap mexicano → corridos): when the song it started from
       // is inside the profile's circle, keep only songs from that circle.
       final circle = TasteDao.active.value?.circle;

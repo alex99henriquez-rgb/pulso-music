@@ -31,6 +31,11 @@ class LocalPlaylistDto {
   /// `sourceId` prefix of playlists imported from Apple Music.
   static const String appleMusicSourcePrefix = 'applemusic:playlist:';
 
+  /// `sourceId` prefix of playlists imported from a pasted text list (Pulso).
+  static const String textSourcePrefix = 'text:playlist:';
+
+  bool get isTextImport => sourceId?.startsWith(textSourcePrefix) ?? false;
+
   bool get isSpotifyImport => sourceId?.startsWith(spotifySourcePrefix) ?? false;
 
   bool get isAppleMusicImport => sourceId?.startsWith(appleMusicSourcePrefix) ?? false;

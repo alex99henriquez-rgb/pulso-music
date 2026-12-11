@@ -135,6 +135,57 @@ class PlayHistoryController extends ChangeNotifier {
     unawaited(_save());
   }
 
+  /// Pulso: agrega canciones de otra fuente (historial de la cuenta de
+  /// YouTube Music) que aún no están, sin duplicar. [tracks] va de la más
+  /// escuchada a la menos.
+  void importExternal(List<TrackDto> tracks) {
+    if (!_loaded || tracks.isEmpty) return;
+    final have = {for (final e in _entries) e.track.id};
+    final now = DateTime.now();
+    var added = 0;
+    for (var i = 0; i < tracks.length; i++) {
+      final t = tracks[i];
+      if (t.isLocal || !have.add(t.id)) continue;
+      _entries.add(PlayHistoryEntry(
+        track: t,
+        lastPlayed: now.subtract(Duration(hours: 1 + i)),
+        plays: (tracks.length - i) > tracks.length * 0.66 ? 3 : 2,
+      ));
+      added++;
+    }
+    if (added == 0) return;
+    _entries.sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed));
+    if (_entries.length > _maxEntries) {
+      _entries.removeRange(_maxEntries, _entries.length);
+    }
+    notifyListeners();
+    unawaited(_save());
+  }
+
+  /// Pulso: restaura el historial de un respaldo .json (combina sin repetir).
+  Future<int> restoreEntries(List<dynamic> raw) async {
+    final byId = {for (final e in _entries) e.track.id: e};
+    var n = 0;
+    for (final m in raw.whereType<Map>()) {
+      final e = PlayHistoryEntry.fromJson(Map<String, dynamic>.from(m));
+      if (e == null) continue;
+      final old = byId[e.track.id];
+      if (old == null || e.plays > old.plays) {
+        byId[e.track.id] = e;
+        n++;
+      }
+    }
+    _entries
+      ..clear()
+      ..addAll(byId.values.toList()..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed)));
+    if (_entries.length > _maxEntries) {
+      _entries.removeRange(_maxEntries, _entries.length);
+    }
+    notifyListeners();
+    await _save();
+    return n;
+  }
+
   Future<File?> _file(String profileId) async {
     try {
       final dir = await getApplicationDocumentsDirectory();

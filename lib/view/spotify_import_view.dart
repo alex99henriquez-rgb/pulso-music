@@ -10,6 +10,7 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/spotify_import_controller.dart';
 import '../dao/apple_music_import_dao.dart';
+import '../dao/import_prefs_dao.dart';
 import '../dao/spotify_import_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/spotify_import_dto.dart';
@@ -51,10 +52,15 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
   final TextEditingController _link = TextEditingController();
 
   bool get _isApple => widget.source == ImportSource.appleMusic;
+  bool get _isText => widget.source == ImportSource.text;
+  final TextEditingController _name = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    ImportPrefs.load().then((_) {
+      if (mounted) setState(() {});
+    });
     final initial = widget.initialLink?.trim();
     if (initial != null && initial.isNotEmpty) {
       _link.text = initial;
@@ -73,6 +79,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
   void dispose() {
     _ctrl.dispose();
     _link.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -81,12 +88,16 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
     final text = data?.text?.trim() ?? '';
     if (text.isEmpty) return;
     _link.text = text;
-    if (_looksImportable(text)) _start();
+    if (!_isText && _looksImportable(text)) _start();
   }
 
   void _start() {
     FocusScope.of(context).unfocus();
-    _ctrl.start(_link.text);
+    if (_isText) {
+      _ctrl.startText(_link.text, name: _name.text);
+    } else {
+      _ctrl.start(_link.text);
+    }
   }
 
   Future<void> _save({bool download = false}) async {
@@ -121,7 +132,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
         middle: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Importar de ${widget.source.label}'),
+            Text(_isText ? 'Importar lista' : 'Importar de ${widget.source.label}'),
             const SizedBox(width: 6),
             const BetaBadge(),
           ],
@@ -175,6 +186,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
   }
 
   Widget _buildInput(SpotifyImportController c) {
+    if (_isText) return _buildTextInput(c);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
@@ -223,6 +235,86 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
     );
   }
 
+  Widget _buildTextInput(SpotifyImportController c) {
+    final deco = BoxDecoration(
+      color: AppleMusicTheme.surface(context),
+      borderRadius: BorderRadius.circular(10),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CupertinoTextField(
+            controller: _name,
+            enabled: !c.isBusy,
+            placeholder: 'Nombre de la playlist (opcional)',
+            style: TextStyle(color: AppleMusicTheme.labelPrimary(context)),
+            decoration: deco,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          ),
+          const SizedBox(height: 8),
+          CupertinoTextField(
+            controller: _link,
+            enabled: !c.isBusy,
+            placeholder: 'Karol G - Provenza\nBad Bunny - Tití Me Preguntó\nShakira - Hips Don\'t Lie',
+            minLines: 5,
+            maxLines: 10,
+            keyboardType: TextInputType.multiline,
+            style: TextStyle(color: AppleMusicTheme.labelPrimary(context)),
+            decoration: deco,
+            padding: const EdgeInsets.all(12),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                onPressed: c.isBusy ? null : _paste,
+                child: const Text('Pegar'),
+              ),
+              const Spacer(),
+              if (c.phase == SpotifyImportPhase.matching || c.phase == SpotifyImportPhase.loading)
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  onPressed: c.cancel,
+                  child: const Text('Detener'),
+                )
+              else
+                CupertinoButton.filled(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  minimumSize: Size.zero,
+                  onPressed: c.isBusy ? null : _start,
+                  child: const Text('Buscar canciones'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _autoDownloadSwitch() => ValueListenableBuilder<bool>(
+        valueListenable: ImportPrefs.autoDownload,
+        builder: (context, on, _) => Row(
+          children: [
+            const Icon(CupertinoIcons.arrow_down_circle_fill, size: 18, color: AppleMusicTheme.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Descargar automáticamente para escuchar sin conexión',
+                style: TextStyle(color: AppleMusicTheme.labelPrimary(context), fontSize: 14),
+              ),
+            ),
+            CupertinoSwitch(
+              value: on,
+              activeTrackColor: AppleMusicTheme.accent,
+              onChanged: ImportPrefs.setAutoDownload,
+            ),
+          ],
+        ),
+      );
+
   Widget _buildHelp() {
     final style = TextStyle(color: AppleMusicTheme.labelSecondary(context), fontSize: 14, height: 1.4);
     return Padding(
@@ -238,19 +330,23 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
               )),
           const SizedBox(height: 8),
           Text(
-              _isApple
-                  ? '1. En Apple Music abre la playlist → ••• → Compartir → Copiar.'
-                  : '1. En Spotify abre la playlist → ••• → Compartir → Copiar enlace.',
+              _isText
+                  ? '1. Escribe o pega una canción por línea: «Artista - Canción».'
+                  : _isApple
+                      ? '1. En Apple Music abre la playlist → ••• → Compartir → Copiar.'
+                      : '1. En Spotify abre la playlist o el álbum → ••• → Compartir → Copiar enlace.',
               style: style),
-          Text('2. Pégalo aquí. Apolo busca cada canción en su catálogo.', style: style),
+          Text('2. Pégalo aquí. Pulso busca cada canción en su catálogo.', style: style),
           Text('3. Revisa las dudosas y guárdala en tu Biblioteca.', style: style),
           const SizedBox(height: 12),
           Text(
-            _isApple
+            _isText
+                ? 'Acepta numeración (1., 2)…), viñetas y «Canción de Artista». Hasta 500 canciones.'
+                : _isApple
                 ? 'Función en prueba: la playlist debe estar compartida (pública). '
                     'Apple Music muestra hasta 100 canciones por playlist. Algunas pueden no encontrarse.'
                 : 'Función en prueba: la playlist debe ser pública y por ahora se importan '
-                    'hasta 100 canciones. Algunas pueden no encontrarse.',
+                    'hasta 100 canciones (también álbumes públicos). Algunas pueden no encontrarse.',
             style: style.copyWith(fontSize: 12.5, color: AppleMusicTheme.labelTertiary(context)),
           ),
         ],
@@ -393,18 +489,25 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            _autoDownloadSwitch(),
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: CupertinoButton.filled(
-                onPressed: c.selectedCount == 0 || c.phase == SpotifyImportPhase.saving ? null : _save,
+                onPressed: c.selectedCount == 0 || c.phase == SpotifyImportPhase.saving
+                    ? null
+                    : () => _save(download: ImportPrefs.autoDownload.value),
                 child: c.phase == SpotifyImportPhase.saving
                     ? const CupertinoActivityIndicator(color: CupertinoColors.white)
-                    : Text(widget.playlists.bySource(c.playlist!.sourceId) != null
-                        ? 'Actualizar playlist (${c.selectedCount})'
-                        : 'Guardar en Biblioteca (${c.selectedCount})'),
+                    : Text(ImportPrefs.autoDownload.value
+                        ? 'Guardar y descargar (${c.selectedCount})'
+                        : widget.playlists.bySource(c.playlist!.sourceId) != null
+                            ? 'Actualizar playlist (${c.selectedCount})'
+                            : 'Guardar en Biblioteca (${c.selectedCount})'),
               ),
             ),
+            if (!ImportPrefs.autoDownload.value) ...[
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
@@ -424,6 +527,7 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                 ),
               ),
             ),
+            ],
           ],
         ],
       ),

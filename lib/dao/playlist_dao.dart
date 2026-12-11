@@ -207,6 +207,24 @@ class PlaylistDao {
     }
   }
 
+  /// Pulso: restaura playlists de un respaldo .json. Las que tienen el mismo
+  /// id se reemplazan; el resto se agrega. Devuelve cuántas se restauraron.
+  Future<int> mergeImported(List<LocalPlaylistDto> incoming) async {
+    await init();
+    var n = 0;
+    for (final pl in incoming) {
+      final idx = _playlists.indexWhere((p) => p.id == pl.id);
+      if (idx >= 0) {
+        _playlists[idx] = pl;
+      } else {
+        _playlists.add(pl);
+      }
+      n++;
+    }
+    await _save();
+    return n;
+  }
+
   Future<void> _save() async {
     final file = File('${_profileDir!.path}/playlists.json');
     final tmp = File('${_profileDir!.path}/playlists.json.tmp');

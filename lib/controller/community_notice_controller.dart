@@ -104,7 +104,7 @@ class CommunityNoticeController {
       case 'aprobada':
         return (
           '🎶 ¡Tu letra fue aprobada!',
-          'Tu letra de $song ya la ven todos en Apolo. ¡Gracias por compartirla!',
+          'Tu letra de $song ya la ven todos en Pulso. ¡Gracias por compartirla!',
         );
       case 'rechazada':
         final reason = n.rejectReason?.trim() ?? '';
@@ -115,7 +115,7 @@ class CommunityNoticeController {
       default: // en_revision
         return (
           'Tu letra se retiró para revisión',
-          'Tu letra de $song recibió varios votos en contra. El equipo de Apolo la revisará de nuevo.',
+          'Tu letra de $song recibió varios votos en contra. El equipo de Pulso la revisará de nuevo.',
         );
     }
   }

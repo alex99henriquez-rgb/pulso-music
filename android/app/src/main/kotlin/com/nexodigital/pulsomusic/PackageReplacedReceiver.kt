@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -36,8 +36,8 @@ class PackageReplacedReceiver : BroadcastReceiver() {
             android.app.Notification.Builder(context)
         }
         val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_apolo)
-            .setContentTitle("Apolo se actualizó" + (version?.let { " a v$it" } ?: ""))
+            .setSmallIcon(R.drawable.ic_stat_pulso)
+            .setContentTitle("Pulso Music se actualizó" + (version?.let { " a v$it" } ?: ""))
             .setContentText("Toca para abrir la nueva versión.")
             .setContentIntent(open)
             .setAutoCancel(true)

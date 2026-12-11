@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -21,11 +21,11 @@ import io.flutter.plugin.common.MethodChannel
  * App updates use a plain notification (they take a few seconds).
  */
 object ProgressNotifier {
-    private const val CHANNEL_ID = "mx.com.softwarescobedo.apolo.channel.downloads"
+    private const val CHANNEL_ID = "com.nexodigital.pulsomusic.channel.downloads"
     const val DOWNLOAD_ID = 7301
     const val UPDATE_ID = 7302
     const val DONE_ID = 7303
-    const val ACTION_CANCEL = "mx.com.softwarescobedo.apolo.CANCEL_DOWNLOADS"
+    const val ACTION_CANCEL = "com.nexodigital.pulsomusic.CANCEL_DOWNLOADS"
 
     /** Dart side (`apolo/progress`), used for the "Detener" button. */
     @Volatile var channel: MethodChannel? = null
@@ -41,7 +41,7 @@ object ProgressNotifier {
             "Descargas",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Progreso de canciones, playlists y actualizaciones de Apolo"
+            description = "Progreso de canciones, playlists y actualizaciones de Pulso Music"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -77,7 +77,7 @@ object ProgressNotifier {
         cancellable: Boolean
     ): Notification {
         val b = builder(context)
-            .setSmallIcon(R.drawable.ic_stat_apolo)
+            .setSmallIcon(R.drawable.ic_stat_pulso)
             .setColor(0xFFFA243C.toInt())
             .setContentTitle(title)
             .setContentText(text)
@@ -148,7 +148,7 @@ object ProgressNotifier {
         nm(context).cancel(DOWNLOAD_ID)
         if (title.isNullOrEmpty()) return
         val n = builder(context)
-            .setSmallIcon(R.drawable.ic_stat_apolo)
+            .setSmallIcon(R.drawable.ic_stat_pulso)
             .setColor(0xFFFA243C.toInt())
             .setContentTitle(title)
             .setContentText(text ?: "")

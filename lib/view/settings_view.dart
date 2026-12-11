@@ -1,3 +1,9 @@
+import '../app/pulso_services.dart';
+import 'artist_picker_view.dart';
+import 'backup_json_view.dart';
+import 'dj_pulso_view.dart';
+import 'tu_pulso_view.dart';
+import 'ytm_account_view.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -138,7 +144,7 @@ class _SettingsViewState extends State<SettingsView> {
         builder: (ctx) => CupertinoAlertDialog(
           title: const Text('Ojo con la tarjeta SD'),
           content: const Text(
-              'Android solo deja a Apolo guardar en su carpeta de la tarjeta. '
+              'Android solo deja a Pulso guardar en su carpeta de la tarjeta. '
               'Si desinstalas la app, esas canciones se borran.'),
           actions: [
             CupertinoDialogAction(
@@ -480,6 +486,62 @@ class _SettingsViewState extends State<SettingsView> {
                   ],
                 ),
               ),
+              const SizedBox(height: 24),
+              Text(
+                'PULSO',
+                style: TextStyle(
+                  color: secondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.music_note_2, color: AppleMusicTheme.accent),
+                      title: Text('YouTube Music', style: TextStyle(color: primary)),
+                      additionalInfo: Text(PulsoServices.I.account.connected ? 'Conectado' : 'Conectar'),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => YtmAccountView.open(context),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.waveform_circle, color: AppleMusicTheme.accent),
+                      title: Text('DJ Pulso y mezclador', style: TextStyle(color: primary)),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => DjPulsoView.open(context),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.chart_bar_alt_fill, color: AppleMusicTheme.accent),
+                      title: Text('Tu Pulso', style: TextStyle(color: primary)),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => TuPulsoView.open(context),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.person_2, color: AppleMusicTheme.accent),
+                      title: Text('Tus artistas', style: TextStyle(color: primary)),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => ArtistPickerView.open(
+                        context,
+                        ytmDao: PulsoServices.I.ytm,
+                        profiles: PulsoServices.I.profiles,
+                      ),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.doc_text, color: AppleMusicTheme.accent),
+                      title: Text('Exportar / importar respaldo (.json)', style: TextStyle(color: primary)),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => BackupJsonView.open(context),
+                    ),
+                  ],
+                ),
+              ),
               if (widget.player != null) ...[
                 const SizedBox(height: 24),
                 Text(
@@ -548,7 +610,7 @@ class _SettingsViewState extends State<SettingsView> {
               const SizedBox(height: 16),
               Center(
                 child: Text(
-                  'Apolo Music · Versión ${UpdateDao.currentVersion}',
+                  'Pulso Music · Versión ${UpdateDao.currentVersion}',
                   style: TextStyle(
                     color: AppleMusicTheme.labelSecondary(context),
                     fontSize: 12.5,
@@ -604,6 +666,8 @@ class _PlaybackSettingsCard extends StatelessWidget {
     );
   }
 
+  static String _speedLabel(double v) => v == 1.0 ? 'Normal (1×)' : '${v.toString().replaceAll('.', ',')}×';
+
   static String _fadeLabel(int s) => s == 0 ? 'Apagado' : '$s segundos';
 
   Future<void> _pickQuality(BuildContext context, {required bool mobile}) async {
@@ -656,6 +720,22 @@ class _PlaybackSettingsCard extends StatelessWidget {
                     label: _fadeLabel,
                   );
                   if (v != null) player.setCrossfade(v);
+                },
+              ),
+              CupertinoListTile(
+                leading: const Icon(CupertinoIcons.speedometer, color: AppleMusicTheme.accent),
+                title: Text('Velocidad', style: TextStyle(color: primary)),
+                additionalInfo: Text(_speedLabel(player.speed)),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () async {
+                  final v = await _pick<double>(
+                    context,
+                    title: 'Velocidad de reproducción',
+                    values: PlayerController.speedOptions,
+                    current: player.speed,
+                    label: _speedLabel,
+                  );
+                  if (v != null) player.setSpeed(v);
                 },
               ),
               CupertinoListTile(

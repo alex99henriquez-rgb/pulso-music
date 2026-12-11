@@ -1,10 +1,11 @@
 import 'package:flutter/cupertino.dart';
 
-/// Apple Music visual design tokens & dynamic Light/Dark CupertinoThemeData.
+/// Pulso Music design tokens (dark premium, coral → violet) & CupertinoThemeData.
+/// (Class name kept from the base project so every screen picks it up.)
 class AppleMusicTheme {
-  /// Signature Apple Music pink-red accent (#FA243C).
-  static const Color accent = Color(0xFFFA243C);
-  static const Color accentSoft = Color(0x33FA243C);
+  /// Pulso coral-pink accent (#FF2D55), start of the Pulso gradient.
+  static const Color accent = Color(0xFFFF2D55);
+  static const Color accentSoft = Color(0x33FF2D55);
 
   /// Editorial serif for display titles (Noto Serif on Android, Georgia on
   /// Windows). Used sparingly: big headings and lyric cards only.
@@ -15,13 +16,13 @@ class AppleMusicTheme {
     'Times New Roman',
   ];
 
-  /// Warm gold used as a second accent in editorial pieces (Apolo = the sun).
+  /// Warm gold used as a second accent in editorial pieces (editorial highlights).
   static const Color gold = Color(0xFFE9C46A);
 
   // Dark palette constants (kept for backward compatibility & dark backdrops)
-  static const Color backgroundDark = Color(0xFF000000);
-  static const Color surfaceDark = Color(0xFF1C1C1E);
-  static const Color surfaceElevatedDark = Color(0xFF2C2C2E);
+  static const Color backgroundDark = Color(0xFF0A0A0F);
+  static const Color surfaceDark = Color(0xFF17171F);
+  static const Color surfaceElevatedDark = Color(0xFF24242F);
   static const Color separatorDark = Color(0x33FFFFFF);
   static const Color labelPrimaryDark = Color(0xFFFFFFFF);
   static const Color labelSecondaryDark = Color(0x99EBEBF5);
@@ -61,17 +62,17 @@ class AppleMusicTheme {
       isDark(context) ? labelTertiaryDark : labelTertiaryLight;
 
   static Color tabBarBg(BuildContext context) =>
-      isDark(context) ? const Color(0xE0141416) : const Color(0xE8F9F9FB);
+      isDark(context) ? const Color(0xD90E0E16) : const Color(0xE8F9F9FB);
 
   static Color miniPlayerBg(BuildContext context) =>
-      isDark(context) ? const Color(0xCC242428) : const Color(0xE6F2F2F7);
+      isDark(context) ? const Color(0xC21E1B2B) : const Color(0xE6F2F2F7);
 
   static const CupertinoThemeData darkTheme = CupertinoThemeData(
     brightness: Brightness.dark,
     primaryColor: accent,
     primaryContrastingColor: CupertinoColors.white,
     scaffoldBackgroundColor: backgroundDark,
-    barBackgroundColor: Color(0xD9161618),
+    barBackgroundColor: Color(0xD90E0E16),
     textTheme: CupertinoTextThemeData(
       primaryColor: accent,
       textStyle: TextStyle(

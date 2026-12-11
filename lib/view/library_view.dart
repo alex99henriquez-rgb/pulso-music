@@ -1,3 +1,7 @@
+import '../app/pulso_services.dart';
+import '../dao/taste_signals_dao.dart';
+import 'tu_pulso_view.dart';
+import 'ytm_account_view.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -220,11 +224,24 @@ class _LibraryViewState extends State<LibraryView> {
                       _CategoryRow(
                         icon: CupertinoIcons.folder,
                         title: 'Música local',
-                        showDivider: false,
                         onTap: () => _push(context, LocalMusicView(
                               player: player,
                               downloads: downloads,
                             )),
+                      ),
+                      _CategoryRow(
+                        icon: CupertinoIcons.hand_thumbsup,
+                        title: 'Me gusta',
+                        count: TasteSignals.I.likedTracks.length,
+                        onTap: () => TuPulsoView.open(context),
+                      ),
+                      _CategoryRow(
+                        icon: CupertinoIcons.music_note_2,
+                        title: PulsoServices.I.account.connected
+                            ? 'YouTube Music (conectado)'
+                            : 'Conectar YouTube Music',
+                        showDivider: false,
+                        onTap: () => YtmAccountView.open(context),
                       ),
                     ],
                   ),
@@ -505,6 +522,13 @@ void showLibraryAddSheet(
         CupertinoActionSheetAction(
           onPressed: () {
             Navigator.pop(ctx);
+            openImport(ImportSource.text);
+          },
+          child: const Text('Importar lista de texto'),
+        ),
+        CupertinoActionSheetAction(
+          onPressed: () {
+            Navigator.pop(ctx);
             _openTikTokFromClipboard(context, ytmDao: ytmDao, player: player, downloads: downloads);
           },
           child: const Text('Canción de un TikTok'),
@@ -554,7 +578,7 @@ Future<void> _openTikTokFromClipboard(
         padding: EdgeInsets.only(top: 8),
         child: Text(
           'En TikTok toca Compartir → Copiar enlace y vuelve a tocar aquí. '
-          'También puedes elegir Compartir → Apolo, o pegar el link en Buscar.',
+          'También puedes elegir Compartir → Pulso, o pegar el link en Buscar.',
         ),
       ),
       actions: [

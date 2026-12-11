@@ -506,6 +506,84 @@ class YtmDao {
     }
   }
 
+  // ------------------------------------------------- Cuenta (Pulso Music)
+
+  /// Lee una página de la cuenta conectada (historial `FEmusic_history`,
+  /// "Me gusta" `FEmusic_liked_videos`) con la sesión de YouTube Music, y
+  /// sigue las continuaciones hasta [maxPages]. Lanza si no hay sesión.
+  Future<List<TrackDto>> fetchAccountTracks(String browseId, {int maxPages = 8}) async {
+    if (!_api.isSignedIn) throw StateError('Sin sesión de YouTube Music');
+    final out = <TrackDto>[];
+    final seen = <String>{};
+    final tokens = <String>[];
+
+    void walk(dynamic node) {
+      if (node is Map) {
+        final r = node['musicResponsiveListItemRenderer'];
+        if (r is Map) {
+          final t = _parseListItem(_map(r));
+          if (t != null && t.id.isNotEmpty && seen.add(t.id)) out.add(t);
+          return;
+        }
+        final token = node['continuationCommand']?['token'] ??
+            node['nextContinuationData']?['continuation'];
+        if (token is String && token.isNotEmpty) tokens.add(token);
+        for (final v in node.values) {
+          walk(v);
+        }
+      } else if (node is List) {
+        for (final v in node) {
+          walk(v);
+        }
+      }
+    }
+
+    walk(await _api.call('browse', {'browseId': browseId}, auth: true));
+    for (var page = 0; page < maxPages && tokens.isNotEmpty; page++) {
+      final token = tokens.removeAt(0);
+      try {
+        walk(await _api.call('browse', {'continuation': token}, auth: true));
+      } catch (_) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  /// Nombre de la cuenta conectada (o null si no se pudo leer).
+  Future<String?> fetchAccountName() async {
+    if (!_api.isSignedIn) return null;
+    try {
+      final resp = await _api.call('account/account_menu', {}, auth: true);
+      String? found;
+      void walk(dynamic node) {
+        if (found != null) return;
+        if (node is Map) {
+          final header = node['activeAccountHeaderRenderer'];
+          if (header is Map) {
+            final runs = header['accountName']?['runs'];
+            if (runs is List && runs.isNotEmpty) {
+              found = runs.map((r) => (r is Map ? r['text'] : '') ?? '').join();
+              return;
+            }
+          }
+          for (final v in node.values) {
+            walk(v);
+          }
+        } else if (node is List) {
+          for (final v in node) {
+            walk(v);
+          }
+        }
+      }
+
+      walk(resp);
+      return found;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ------------------------------------------------------------------ Artist
 
   Future<ArtistPageDto> fetchArtist(String browseId) async {

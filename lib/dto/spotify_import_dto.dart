@@ -24,7 +24,9 @@ class SpotifyTrackDto {
 /// Where an imported playlist comes from.
 enum ImportSource {
   spotify('Spotify', LocalPlaylistDto.spotifySourcePrefix),
-  appleMusic('Apple Music', LocalPlaylistDto.appleMusicSourcePrefix);
+  appleMusic('Apple Music', LocalPlaylistDto.appleMusicSourcePrefix),
+  /// Pulso: lista pegada como texto ("Artista - Canción", una por línea).
+  text('lista de texto', LocalPlaylistDto.textSourcePrefix);
 
   final String label;
 

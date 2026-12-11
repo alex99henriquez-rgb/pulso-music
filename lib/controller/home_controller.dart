@@ -6,6 +6,7 @@ import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
 import '../dto/track_dto.dart';
+import '../dao/taste_signals_dao.dart';
 
 class HomeController extends ChangeNotifier {
   final YtmDao _ytmDao;
@@ -20,8 +21,30 @@ class HomeController extends ChangeNotifier {
 
   HomeController(this._ytmDao);
 
-  HomePageDto get page => _page;
-  List<ShelfDto> get personalizedShelves => _personalizedShelves;
+  HomePageDto get page => HomePageDto(
+        chips: _page.chips,
+        shelves: _filterShelves(_page.shelves),
+        continuation: _page.continuation,
+      );
+  List<ShelfDto> get personalizedShelves => _filterShelves(_personalizedShelves);
+
+  /// Pulso: quita de Inicio las canciones con "No me gusta", de artistas
+  /// bloqueados o que el usuario siempre salta.
+  static List<ShelfDto> _filterShelves(List<ShelfDto> shelves) {
+    final signals = TasteSignals.I;
+    return [
+      for (final s in shelves)
+        if (s.kind == ShelfKind.songs)
+          ShelfDto.songs(
+            title: s.title,
+            strapline: s.strapline,
+            tracks: signals.filter(s.tracks),
+            rows: s.rows,
+          )
+        else
+          s,
+    ];
+  }
   bool get loading => _loading;
   bool get loadingMore => _loadingMore;
   bool get isOfflineMode => _isOfflineMode;

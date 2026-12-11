@@ -1,3 +1,4 @@
+import 'pulso/pulso_quick_actions.dart';
 import 'dart:async';
 
 import 'dart:ui' as ui;
@@ -291,6 +292,7 @@ class _HomeViewState extends State<HomeView>
                     ),
                   ),
                   SliverToBoxAdapter(child: _greetingBlock(name)),
+                  const SliverToBoxAdapter(child: PulsoQuickActions()),
                   if (stage.isNotEmpty)
                     SliverToBoxAdapter(
                       child: HomeStage(
@@ -645,7 +647,7 @@ class _HomeViewState extends State<HomeView>
           Container(width: 28, height: 1, color: AppleMusicTheme.gold),
           const SizedBox(height: 14),
           Text(
-            'Apolo',
+            'Pulso Music',
             style: homeSerif(
               20,
               style: FontStyle.italic,

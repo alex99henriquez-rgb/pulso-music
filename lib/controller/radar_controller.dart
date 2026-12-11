@@ -10,6 +10,7 @@ import '../dao/ytm_dao.dart';
 import '../dto/taste_dto.dart';
 import '../dto/track_dto.dart';
 import 'profile_controller.dart';
+import '../dao/taste_signals_dao.dart';
 
 /// One new single or album of an artist in the profile's circle.
 class RadarReleaseDto {
@@ -78,7 +79,8 @@ class RadarController extends ChangeNotifier {
   bool get building => _building;
 
   /// Every new song, one release after another (for "Reproducir").
-  List<TrackDto> get tracks => [for (final r in _releases) ...r.tracks];
+  List<TrackDto> get tracks =>
+      TasteSignals.I.filter([for (final r in _releases) ...r.tracks]);
 
   String _profileId = '';
 

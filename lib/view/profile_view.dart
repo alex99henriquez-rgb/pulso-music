@@ -373,7 +373,7 @@ class _ProfileViewState extends State<ProfileView> {
         ),
         const SizedBox(height: 4),
         Text(
-          'En Apolo desde ${_months[since.month - 1]} de ${since.year}',
+          'En Pulso desde ${_months[since.month - 1]} de ${since.year}',
           style: TextStyle(
             color: AppleMusicTheme.labelSecondary(context),
             fontSize: 14,

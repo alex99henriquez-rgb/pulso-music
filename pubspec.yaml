@@ -1,5 +1,5 @@
 name: apple_ytm
-description: "A new Flutter project."
+description: "Pulso Music: reproductor de música para Android (fork de Apolo Music, GPL-3.0)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.6+10
+version: 1.0.0+11
 
 environment:
   sdk: ^3.14.0
@@ -51,6 +51,8 @@ dependencies:
   just_audio_media_kit: ^2.1.0
   media_kit_libs_linux: ^1.2.1
   video_player: ^2.14.1
+  webview_flutter: ^4.14.1
+  file_picker: ^13.6.1
 
 # Patched copy of just_audio 0.10.6: the Android plugin crashed with a
 # NullPointerException when the system Equalizer could not be created.

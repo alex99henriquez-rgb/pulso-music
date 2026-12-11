@@ -44,7 +44,6 @@ import 'widgets/recover_songs_prompt.dart';
 import 'widgets/storage_access_sheet.dart';
 import 'widgets/update_progress_pill.dart';
 import 'widgets/user_onboarding_dialog.dart';
-import 'widgets/whatsapp_invite_dialog.dart';
 
 /// Root Apple Music shell: CupertinoTabScaffold (Inicio, Biblioteca, Buscar)
 /// with floating frosted-glass MiniPlayer docked right above the tab bar.
@@ -140,8 +139,6 @@ class _RootShellState extends State<RootShell> {
       }
       if (!mounted) return;
       _syncTaste();
-      await WhatsAppCommunity.maybeShowFirstLaunchInvite(context);
-      if (!mounted) return;
       // Profile already set up before this launch = not a fresh install.
       final wasSetUp = await UserOnboardingDialog.isCompleted(
         widget.profileController,
@@ -167,7 +164,7 @@ class _RootShellState extends State<RootShell> {
       await RecoverSongsPrompt.maybeShow(context, widget.downloadController);
       _scheduleNextAuthorPromo(initial: true);
       if (!mounted) return;
-      // Silent self-updates from softwarescobedo.com.mx (see AutoUpdater).
+      // Silent self-updates from GitHub Releases (see AutoUpdater).
       await UpdateDao.maybeAskInstallPermission(context);
       _autoUpdater = AutoUpdater(
         isPlaying: () => widget.playerController.isPlaying,

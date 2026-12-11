@@ -7,6 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app/apple_music_theme.dart';
+import 'app/pulso_services.dart';
+import 'controller/dj_controller.dart';
+import 'controller/listening_stats_controller.dart';
+import 'controller/taste_signals_controller.dart';
+import 'controller/ytm_account_controller.dart';
 import 'controller/community_notice_controller.dart';
 import 'controller/download_controller.dart';
 import 'controller/home_controller.dart';
@@ -58,11 +63,11 @@ Future<void> main() async {
     builder: () => ApoloAudioHandler(),
     config: const AudioServiceConfig(
       androidNotificationChannelId:
-          'mx.com.softwarescobedo.apolo.channel.audio',
-      androidNotificationChannelName: 'Apolo',
+          'com.nexodigital.pulsomusic.channel.audio',
+      androidNotificationChannelName: 'Pulso Music',
       androidNotificationChannelDescription:
-          'Controles de reproducción de Apolo',
-      androidNotificationIcon: 'drawable/ic_stat_apolo',
+          'Controles de reproducción de Pulso',
+      androidNotificationIcon: 'drawable/ic_stat_pulso',
       androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
       notificationColor: AppleMusicTheme.accent,
@@ -108,6 +113,10 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final ProfileController _profileController;
   late final PlayHistoryController _historyController;
   late final CommunityNoticeController _noticeController;
+  late final ListeningStatsController _statsController;
+  late final DjController _djController;
+  late final TasteSignalsController _tasteController;
+  late final YtmAccountController _accountController;
   late final Future<void> _initFuture;
 
   @override
@@ -156,6 +165,39 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     );
 
     _noticeController = CommunityNoticeController(_playerController);
+    _statsController = ListeningStatsController(
+      _playerController,
+      _profileController,
+    );
+    _djController = DjController(
+      _ytmDao,
+      _playerController,
+      _historyController,
+      _playlistController,
+    );
+    _tasteController = TasteSignalsController(
+      _playerController,
+      _profileController,
+      _playlistController,
+      _downloadController,
+    );
+    _accountController = YtmAccountController(
+      _innerTubeDao,
+      _ytmDao,
+      _historyController,
+    );
+    PulsoServices.init(
+      ytm: _ytmDao,
+      player: _playerController,
+      downloads: _downloadController,
+      playlists: _playlistController,
+      history: _historyController,
+      profiles: _profileController,
+      stats: _statsController,
+      dj: _djController,
+      taste: _tasteController,
+      account: _accountController,
+    );
 
     // "Buscar" without internet looks through the songs on the phone.
     _searchController.offlineLibrary = () async {
@@ -192,6 +234,9 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
     await _historyController.init();
+    await _statsController.init();
+    await _tasteController.init();
+    unawaited(_accountController.init());
     await EasterEggDao.load();
     _telemetryDao.start();
     unawaited(_noticeController.start());
@@ -224,6 +269,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _telemetryDao.setAppForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) _noticeController.onAppResumed();
+    if (state == AppLifecycleState.paused) _statsController.flush();
   }
 
   @override
@@ -241,6 +287,10 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _playlistController.dispose();
     _profileController.dispose();
     _historyController.dispose();
+    _statsController.dispose();
+    _djController.dispose();
+    _tasteController.dispose();
+    _accountController.dispose();
     // Do not dispose _audioProxyDao while background playback may still be streaming.
     if (!_audioHandler.player.playing) {
       _audioProxyDao.dispose();
@@ -253,7 +303,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     return PlaylistScope(
       controller: _playlistController,
       child: CupertinoApp(
-        title: 'Apolo',
+        title: 'Pulso Music',
         debugShowCheckedModeBanner: false,
         theme: AppleMusicTheme.darkTheme,
         home: RootShell(

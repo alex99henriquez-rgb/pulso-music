@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../app/apple_music_theme.dart';
+import '../app/pulso_brand.dart';
 import 'backup_dao.dart';
 import 'progress_notification_dao.dart';
 
@@ -44,7 +45,7 @@ class AppUpdateInfo {
   });
 }
 
-/// Automatic self-update from softwarescobedo.com.mx (`apolo_latest.php`).
+/// Automatic self-update from GitHub Releases (alex99henriquez-rgb/pulso-music).
 ///
 /// Flow (no user action needed):
 ///  1. On startup and every 6 h, ask the server for the latest published APK.
@@ -57,9 +58,8 @@ class AppUpdateInfo {
 /// Updates are signed with the same permanent key, so they never conflict.
 class UpdateDao {
   /// Fallback only; the real installed version comes from the platform.
-  static const String _fallbackVersion = '0.0.5';
-  static const String latestEndpoint =
-      'https://softwarescobedo.com.mx/api_validacion/apolo_latest.php';
+  static const String _fallbackVersion = '1.0.0';
+  static const String latestEndpoint = PulsoBrand.latestReleaseApi;
   static const MethodChannel _channel = MethodChannel('apolo/updater');
   static const String _permissionAskedName = 'apolo_update_permission_asked.flag';
 
@@ -85,6 +85,9 @@ class UpdateDao {
     _versionLoaded = true;
   }
 
+  /// Pulso Music: lee la última versión publicada en GitHub Releases
+  /// (`alex99henriquez-rgb/pulso-music`). El APK se verifica con su SHA-256
+  /// (campo `digest` del asset o archivo `.sha256` publicado junto al APK).
   static Future<AppUpdateInfo?> checkForUpdate({http.Client? client}) async {
     if (!Platform.isAndroid) return null;
     await loadInstalledVersion();
@@ -92,17 +95,44 @@ class UpdateDao {
     try {
       final resp = await httpClient.get(
         Uri.parse(latestEndpoint),
-        headers: {'User-Agent': 'Apolo-Music/$_currentVersion'},
-      ).timeout(const Duration(seconds: 10));
+        headers: {
+          'User-Agent': 'Pulso-Music/$_currentVersion',
+          'Accept': 'application/vnd.github+json',
+        },
+      ).timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (data['status'] != 'ok') return null;
+      if (data['draft'] == true || data['prerelease'] == true) return null;
 
-      final version = (data['version'] as String? ?? '').trim();
-      final code = (data['version_code'] as num?)?.toInt() ?? 0;
-      final url = (data['url'] as String? ?? '').trim();
-      final sha = (data['sha256'] as String? ?? '').trim().toLowerCase();
-      if (version.isEmpty || url.isEmpty || sha.length != 64) return null;
+      final tag = (data['tag_name'] as String? ?? '').trim();
+      final version = tag.startsWith('v') ? tag.substring(1) : tag;
+      final assets = (data['assets'] as List? ?? const []).whereType<Map>().toList();
+      final apk = assets.where((a) => (a['name'] as String? ?? '').toLowerCase().endsWith('.apk')).firstOrNull;
+      if (version.isEmpty || apk == null) return null;
+      final url = (apk['browser_download_url'] as String? ?? '').trim();
+      if (url.isEmpty) return null;
+
+      var sha = '';
+      final digest = (apk['digest'] as String? ?? '').trim().toLowerCase();
+      if (digest.startsWith('sha256:')) sha = digest.substring(7);
+      if (sha.length != 64) {
+        final shaAsset = assets
+            .where((a) => (a['name'] as String? ?? '').toLowerCase().endsWith('.sha256'))
+            .firstOrNull;
+        final shaUrl = shaAsset?['browser_download_url'] as String?;
+        if (shaUrl != null) {
+          final r = await httpClient.get(Uri.parse(shaUrl)).timeout(const Duration(seconds: 12));
+          if (r.statusCode == 200) {
+            sha = r.body.trim().split(RegExp(r'\s+')).first.toLowerCase();
+          }
+        }
+      }
+      if (sha.length != 64) return null;
+
+      // El versionCode va en el cuerpo de la release como "versionCode: N".
+      final notes = (data['body'] as String? ?? '').trim();
+      final codeMatch = RegExp(r'versionCode:\s*(\d+)').firstMatch(notes);
+      final code = int.tryParse(codeMatch?.group(1) ?? '') ?? 0;
 
       final newer = _currentVersionCode > 0 && code > 0
           ? code > _currentVersionCode
@@ -112,11 +142,11 @@ class UpdateDao {
       return AppUpdateInfo(
         version: version,
         versionCode: code,
-        releaseNotes: (data['notas'] as String? ?? '').trim(),
+        releaseNotes: notes.replaceAll(RegExp(r'versionCode:\s*\d+'), '').trim(),
         downloadUrl: url,
         sha256: sha,
-        sizeBytes: (data['tamano_bytes'] as num?)?.toInt() ?? 0,
-        mandatory: data['obligatoria'] == true,
+        sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
+        mandatory: notes.contains('[obligatoria]'),
       );
     } catch (_) {
       return null;
@@ -157,7 +187,7 @@ class UpdateDao {
   ) async {
     final dir = Directory('${(await getApplicationSupportDirectory()).path}/updates');
     await dir.create(recursive: true);
-    final apk = File('${dir.path}/apolo-${info.version}.apk');
+    final apk = File('${dir.path}/pulso-music-${info.version}.apk');
 
     // Remove stale downloads of other versions.
     await for (final f in dir.list()) {
@@ -238,7 +268,7 @@ class UpdateDao {
         content: const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text(
-            'Para que Apolo se actualice solo cuando publiquemos una versión '
+            'Para que Pulso se actualice solo cuando publiquemos una versión '
             'nueva, activa "Permitir de esta fuente" en la siguiente pantalla.',
           ),
         ),
@@ -279,7 +309,7 @@ class UpdateDao {
       lastPct = pct;
       download.value = UpdateDownloadState(info, UpdateDownloadPhase.downloading, p);
       unawaited(ProgressNotificationDao.updateProgress(
-        title: 'Actualizando Apolo a v${info.version}',
+        title: 'Actualizando Pulso a v${info.version}',
         text: '$pct %',
         progress: p,
       ));
@@ -291,7 +321,7 @@ class UpdateDao {
     }
     download.value = UpdateDownloadState(info, UpdateDownloadPhase.installing, 1);
     await ProgressNotificationDao.updateProgress(
-      title: 'Instalando Apolo v${info.version}',
+      title: 'Instalando Pulso v${info.version}',
       text: 'La app se reiniciará en unos segundos',
     );
     final ok = await install(apk);

@@ -1,4 +1,4 @@
-package com.ytmrs.apple_ytm
+package com.nexodigital.pulsomusic
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -129,7 +129,7 @@ object LocalMusicScanner {
             if (c.isDirectory) {
                 // Apolo's own downloads already live in the library, and
                 // Android/ holds other apps' private data (and is huge).
-                if (c.name == "Apolo" && c.parentFile?.name == "Music") continue
+                if ((c.name == "PulsoMusic" || c.name == "Apolo") && c.parentFile?.name == "Music") continue
                 if (depth == 0 && c.name == "Android") continue
                 walk(c, out, seen, depth + 1)
             } else if (c.extension.lowercase() in audioExt && c.length() > 32 * 1024) {

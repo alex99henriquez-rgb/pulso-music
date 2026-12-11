@@ -29,6 +29,13 @@ class PlaylistController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pulso: restaura playlists de un respaldo .json.
+  Future<int> mergeImported(List<LocalPlaylistDto> incoming) async {
+    final n = await _dao.mergeImported(incoming);
+    notifyListeners();
+    return n;
+  }
+
   Future<LocalPlaylistDto> createPlaylist(String name, {TrackDto? initialTrack}) async {
     final pl = await _dao.createPlaylist(name, initialTrack: initialTrack);
     notifyListeners();

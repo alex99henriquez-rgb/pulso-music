@@ -54,6 +54,31 @@ class QueueView extends StatelessWidget {
                 ],
               ),
             ),
+            if (q.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    _TextPill(
+                      icon: CupertinoIcons.antenna_radiowaves_left_right,
+                      label: 'Similares',
+                      onTap: player.appendSimilar,
+                    ),
+                    const SizedBox(width: 8),
+                    if (cur >= 0 && cur < q.length - 1)
+                      _TextPill(
+                        icon: CupertinoIcons.clear,
+                        label: 'Limpiar siguientes',
+                        onTap: player.clearUpNext,
+                      ),
+                    const Spacer(),
+                    const Text(
+                      'Arrastra ≡ para ordenar',
+                      style: TextStyle(color: Color(0x66FFFFFF), fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: q.isEmpty
                   ? const Center(
@@ -62,22 +87,33 @@ class QueueView extends StatelessWidget {
                         style: TextStyle(color: Color(0x99FFFFFF)),
                       ),
                     )
-                  : ListView.builder(
+                  : ReorderableList(
                       padding: const EdgeInsets.only(bottom: 24),
                       itemCount: q.length,
+                      onReorder: player.moveQueueItem,
+                      proxyDecorator: (child, _, _) => Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xEE24242F),
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 18)],
+                        ),
+                        child: child,
+                      ),
                       itemBuilder: (context, i) {
                         final t = q[i];
                         final isCurrent = i == cur;
-                        return GestureDetector(
+                        final row = GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => player.jumpToIndex(i),
                           child: Container(
                             color: isCurrent
                                 ? const Color(0x22FFFFFF)
                                 : CupertinoColors.transparent,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 8,
+                            padding: const EdgeInsets.only(
+                              left: 20,
+                              right: 6,
+                              top: 8,
+                              bottom: 8,
                             ),
                             child: Row(
                               children: [
@@ -118,14 +154,42 @@ class QueueView extends StatelessWidget {
                                   ),
                                 ),
                                 if (isCurrent)
-                                  const Icon(
-                                    CupertinoIcons.waveform,
-                                    color: AppleMusicTheme.accent,
-                                    size: 18,
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 8),
+                                    child: Icon(
+                                      CupertinoIcons.waveform,
+                                      color: AppleMusicTheme.accent,
+                                      size: 18,
+                                    ),
                                   ),
+                                ReorderableDragStartListener(
+                                  index: i,
+                                  child: const Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    child: Icon(
+                                      CupertinoIcons.line_horizontal_3,
+                                      color: Color(0x99FFFFFF),
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
+                        );
+                        final key = ValueKey('q_${i}_${t.id}');
+                        if (isCurrent) return KeyedSubtree(key: key, child: row);
+                        return Dismissible(
+                          key: key,
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 24),
+                            color: const Color(0xFFFF2D55),
+                            child: const Icon(CupertinoIcons.trash, color: CupertinoColors.white),
+                          ),
+                          onDismissed: (_) => player.removeFromQueue(i),
+                          child: row,
                         );
                       },
                     ),
@@ -167,4 +231,31 @@ class _PillIcon extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TextPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _TextPill({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0x22FFFFFF),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: CupertinoColors.white),
+              const SizedBox(width: 5),
+              Text(label, style: const TextStyle(color: CupertinoColors.white, fontSize: 12.5)),
+            ],
+          ),
+        ),
+      );
 }

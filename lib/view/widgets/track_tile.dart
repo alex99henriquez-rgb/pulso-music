@@ -21,6 +21,10 @@ class TrackTile extends StatelessWidget {
   /// already downloaded (Library, downloaded albums).
   final bool showDownloadedMark;
 
+  /// Pulso: botón visible de descarga directa por fila (búsqueda), con
+  /// progreso y marca de descargada, sin pasar por el menú de tres puntos.
+  final bool showDownloadButton;
+
   const TrackTile({
     super.key,
     required this.track,
@@ -30,6 +34,7 @@ class TrackTile extends StatelessWidget {
     this.trackNumber,
     this.localCoverPath,
     this.showDownloadedMark = true,
+    this.showDownloadButton = false,
   });
 
   @override
@@ -163,6 +168,12 @@ class TrackTile extends StatelessWidget {
                 ],
               ),
             ),
+            if (showDownloadButton && !track.isLocal)
+              ListenableBuilder(
+                listenable: downloadController,
+                builder: (context, _) => _directDownload(context),
+              )
+            else
             if (task != null || (downloaded && showDownloadedMark && !track.isLocal))
               Padding(
                 padding: const EdgeInsets.only(left: 6, right: 4),
@@ -183,6 +194,27 @@ class TrackTile extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _directDownload(BuildContext context) {
+    final downloaded = downloadController.isDownloaded(track.id);
+    final task = downloadController.taskFor(track.id);
+    if (downloaded || task != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        child: TrackDownloadStatus(downloads: downloadController, videoId: track.id, size: 22),
+      );
+    }
+    return CupertinoButton(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      minimumSize: const Size(40, 40),
+      onPressed: () => downloadController.downloadTrack(track),
+      child: const Icon(
+        CupertinoIcons.cloud_download,
+        color: AppleMusicTheme.accent,
+        size: 23,
       ),
     );
   }

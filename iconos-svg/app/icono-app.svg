@@ -1,7 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">Apolo — Pulso (Concept C)</title>
-  <g id="symbol">
-    <circle cx="78.0" cy="128.0" r="44.0" fill="#111111"/>
-    <path fill="#111111" d="M 72.9 25.8 L 208.0 103.8 A 28.0 28.0 0 0 1 208.0 152.2 L 72.9 230.2 A 19.0 19.0 0 0 1 66.6 195.0 A 68.0 68.0 0 0 0 66.6 61.0 A 19.0 19.0 0 0 1 72.9 25.8 Z"/>
-  </g>
+  <title id="title">Pulso Music</title>
+  <path d="M 24 132 L 72 132 L 92 92 L 116 184 L 140 48 L 162 168 L 180 112 L 192 132 L 232 132" fill="none" stroke="#111111" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

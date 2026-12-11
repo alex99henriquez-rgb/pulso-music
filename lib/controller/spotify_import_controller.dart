@@ -114,6 +114,20 @@ class SpotifyImportController extends ChangeNotifier {
           'comparte el link de esa playlist.');
       return;
     }
+    // Pulso: lista de texto pegada ("Artista - Canción" por línea).
+    final trimmed = input.trim();
+    if (!trimmed.contains('http') &&
+        !trimmed.contains('spotify:') &&
+        (trimmed.contains('\n') || RegExp(r'\s[-–—]\s').hasMatch(trimmed))) {
+      await startText(trimmed);
+      return;
+    }
+    // Pulso: álbumes públicos de Spotify.
+    final albumId = SpotifyImportDao.parseAlbumId(input);
+    if (albumId != null && SpotifyImportDao.parsePlaylistId(input) == null) {
+      await _load(() => _dao.fetchAlbum(albumId), 'Spotify');
+      return;
+    }
     var id = SpotifyImportDao.parsePlaylistId(input);
     if (id == null && SpotifyImportDao.isShortLink(input)) {
       phase = SpotifyImportPhase.loading;
@@ -124,13 +138,38 @@ class SpotifyImportController extends ChangeNotifier {
       } catch (_) {}
     }
     if (id == null) {
-      _fail(input.contains('/album/') || input.contains('/track/')
-          ? 'Por ahora solo se pueden importar playlists, no álbumes ni canciones sueltas.'
-          : 'Ese no parece un link de playlist de Spotify.');
+      _fail(input.contains('/track/')
+          ? 'Ese es el link de una sola canción. Pega el de una playlist o álbum, o búscala en Buscar.'
+          : 'Ese no parece un link de playlist o álbum de Spotify.');
       return;
     }
     final playlistId = id;
     await _load(() => _dao.fetchPlaylist(playlistId), 'Spotify');
+  }
+
+  /// Pulso: importa una lista de texto ("Artista - Canción", una por línea).
+  Future<void> startText(String text, {String? name}) async {
+    final tracks = SpotifyImportDao.parseTextList(text);
+    if (tracks.isEmpty) {
+      _fail('No encontramos canciones. Escribe una por línea, por ejemplo: «Karol G - Provenza».');
+      return;
+    }
+    final d = DateTime.now();
+    final title = (name == null || name.trim().isEmpty)
+        ? 'Mi lista ${d.day}/${d.month}/${d.year}'
+        : name.trim();
+    await _load(
+      () async => SpotifyPlaylistDto(
+        id: 'txt-${d.millisecondsSinceEpoch}',
+        name: title,
+        owner: 'Lista pegada',
+        coverUrl: null,
+        tracks: tracks,
+        source: ImportSource.text,
+        totalTracks: tracks.length,
+      ),
+      'la lista',
+    );
   }
 
   Future<void> _load(Future<SpotifyPlaylistDto> Function() fetch, String service) async {
