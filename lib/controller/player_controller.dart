@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'playback_retry_policy.dart';
 import 'volume_guard.dart';
+
 import 'dart:io';
 import 'dart:math';
 
@@ -8,6 +10,8 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../app/pulso_services.dart';
+import '../dao/next_queue_ranker.dart';
 import '../dao/apolo_audio_handler.dart';
 import '../dao/art_dao.dart';
 import '../dao/audio_proxy_dao.dart';
@@ -35,11 +39,11 @@ enum PlaybackRepeatMode {
 
   /// Short label for the UI.
   String get label => switch (this) {
-        PlaybackRepeatMode.off => 'Sin repetir',
-        PlaybackRepeatMode.all => 'Repetir todo',
-        PlaybackRepeatMode.once => 'Repetir 1 vez',
-        PlaybackRepeatMode.one => 'Repetir en bucle',
-      };
+    PlaybackRepeatMode.off => 'Sin repetir',
+    PlaybackRepeatMode.all => 'Repetir todo',
+    PlaybackRepeatMode.once => 'Repetir 1 vez',
+    PlaybackRepeatMode.one => 'Repetir en bucle',
+  };
 
   /// The current song plays again instead of advancing.
   bool get repeatsSong =>
@@ -139,8 +143,9 @@ class PlayerController extends ChangeNotifier {
   late final SleepTimerController sleepTimer = SleepTimerController(this);
 
   /// Android system equalizer applied to everything Apolo plays.
-  late final EqualizerController equalizer =
-      EqualizerController(_audioHandler.equalizer);
+  late final EqualizerController equalizer = EqualizerController(
+    _audioHandler.equalizer,
+  );
 
   Duration _position = Duration.zero;
   Duration _buffered = Duration.zero;
@@ -162,69 +167,80 @@ class PlayerController extends ChangeNotifier {
     _audioHandler.onSkipNext = skipNext;
     _audioHandler.onSkipPrevious = skipPrevious;
     _initAudioSession();
-    _subs.add(_player.positionStream.listen((pos) {
-      _position = pos;
-      if (pos > Duration.zero) {
-        _lastKnownPosition = pos;
-      }
-      _onPositionTick(pos);
-      notifyListeners();
-    }));
-    _subs.add(_player.bufferedPositionStream.listen((buf) {
-      _buffered = buf;
-      notifyListeners();
-    }));
-    _subs.add(_player.durationStream.listen((dur) {
-      if (dur != null) {
-        _duration = _expectedDuration(dur);
+    _subs.add(
+      _player.positionStream.listen((pos) {
+        _position = pos;
+        if (pos > Duration.zero) {
+          _lastKnownPosition = pos;
+        }
+        _onPositionTick(pos);
         notifyListeners();
-      }
-    }));
-    _subs.add(_player.playbackEventStream.listen(
-      (_) {},
-      onError: (Object err, StackTrace _) {
-        _handlePlaybackStreamError(err);
-      },
-    ));
-    _subs.add(_player.playerStateStream.listen((state) {
-      _isPlaying = state.playing;
-      final bufferingNow = state.processingState == ProcessingState.buffering ||
-          state.processingState == ProcessingState.loading;
-      _isBuffering = bufferingNow;
+      }),
+    );
+    _subs.add(
+      _player.bufferedPositionStream.listen((buf) {
+        _buffered = buf;
+        notifyListeners();
+      }),
+    );
+    _subs.add(
+      _player.durationStream.listen((dur) {
+        if (dur != null) {
+          _duration = _expectedDuration(dur);
+          notifyListeners();
+        }
+      }),
+    );
+    _subs.add(
+      _player.playbackEventStream.listen(
+        (_) {},
+        onError: (Object err, StackTrace _) {
+          _handlePlaybackStreamError(err);
+        },
+      ),
+    );
+    _subs.add(
+      _player.playerStateStream.listen((state) {
+        _isPlaying = state.playing;
+        final bufferingNow =
+            state.processingState == ProcessingState.buffering ||
+            state.processingState == ProcessingState.loading;
+        _isBuffering = bufferingNow;
 
-      if (bufferingNow && state.playing && !_loadingTrack) {
-        _statusHint = 'Cargando audio...';
-        _armStallWatchdog();
-      } else {
-        _cancelStallWatchdog();
-        if (state.processingState == ProcessingState.ready) {
-          _statusHint = null;
-          _autoRecoveryAttempts = 0;
-          if (state.playing && !_loadingTrack) {
-            _autoSkipFailures = 0;
-            _audioHandler.endTransition();
+        if (bufferingNow && state.playing && !_loadingTrack) {
+          _statusHint = 'Cargando audio...';
+          _armStallWatchdog();
+        } else {
+          _cancelStallWatchdog();
+          if (state.processingState == ProcessingState.ready) {
+            _statusHint = null;
+            _autoRecoveryAttempts = 0;
+            if (state.playing && !_loadingTrack) {
+              _autoSkipFailures = 0;
+              _audioHandler.endTransition();
+            }
           }
         }
-      }
 
-      if (_loadingTrack &&
-          (state.playing || state.processingState == ProcessingState.ready)) {
-        _loadingTrack = false;
-      }
-      // Re-arm the completion guard once playback leaves `completed` (e.g.
-      // repeat-one seeks back to 0 without starting a new generation), so the
-      // next natural end is handled again instead of silently pausing.
-      if (state.processingState != ProcessingState.completed) {
-        _completedGeneration = -1;
-      }
-      if (state.processingState == ProcessingState.completed &&
-          _completedGeneration != _playGeneration &&
-          !_loadingTrack) {
-        _completedGeneration = _playGeneration;
-        unawaited(_onTrackCompleted());
-      }
-      notifyListeners();
-    }));
+        if (_loadingTrack &&
+            (state.playing || state.processingState == ProcessingState.ready)) {
+          _loadingTrack = false;
+        }
+        // Re-arm the completion guard once playback leaves `completed` (e.g.
+        // repeat-one seeks back to 0 without starting a new generation), so the
+        // next natural end is handled again instead of silently pausing.
+        if (state.processingState != ProcessingState.completed) {
+          _completedGeneration = -1;
+        }
+        if (state.processingState == ProcessingState.completed &&
+            _completedGeneration != _playGeneration &&
+            !_loadingTrack) {
+          _completedGeneration = _playGeneration;
+          unawaited(_onTrackCompleted());
+        }
+        notifyListeners();
+      }),
+    );
   }
 
   Future<void> _initAudioSession() async {
@@ -236,8 +252,8 @@ class PlayerController extends ChangeNotifier {
 
   TrackDto? get currentTrack =>
       (_currentIndex >= 0 && _currentIndex < _queue.length)
-          ? _queue[_currentIndex]
-          : null;
+      ? _queue[_currentIndex]
+      : null;
 
   List<TrackDto> get queue => List.unmodifiable(_queue);
   int get currentIndex => _currentIndex;
@@ -348,7 +364,10 @@ class PlayerController extends ChangeNotifier {
 
   /// Reproduce una sesión continua (DJ Pulso): al acabarse la cola se sigue
   /// llenando sola con canciones similares (radio infinita).
-  Future<void> playEndlessSession(List<TrackDto> tracks, {String? title}) async {
+  Future<void> playEndlessSession(
+    List<TrackDto> tracks, {
+    String? title,
+  }) async {
     if (tracks.isEmpty) return;
     await playQueue(tracks);
     _radioMode = true;
@@ -411,6 +430,7 @@ class PlayerController extends ChangeNotifier {
     _noticeUntil = DateTime.now().add(const Duration(seconds: 6));
     Timer(const Duration(seconds: 6, milliseconds: 100), notifyListeners);
   }
+
   /// [reported] checked against the song's known length (see saneDuration).
   /// Local files are trusted as-is: their tags may be wrong, the file isn't.
   Duration _expectedDuration(Duration reported) {
@@ -472,8 +492,10 @@ class PlayerController extends ChangeNotifier {
     final id = ++_volumeRampId;
     final from = _player.volume;
     const step = Duration(milliseconds: 16);
-    final steps =
-        (over.inMilliseconds / step.inMilliseconds).ceil().clamp(1, 1000);
+    final steps = (over.inMilliseconds / step.inMilliseconds).ceil().clamp(
+      1,
+      1000,
+    );
     for (var i = 1; i <= steps; i++) {
       if (id != _volumeRampId) return;
       final t = i / steps;
@@ -489,7 +511,9 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Fades out over [over] and pauses; used by the sleep timer.
-  Future<void> fadeOutAndPause({Duration over = const Duration(seconds: 8)}) async {
+  Future<void> fadeOutAndPause({
+    Duration over = const Duration(seconds: 8),
+  }) async {
     if (!_isPlaying) return;
     final gen = _playGeneration;
     await _rampVolume(0, over);
@@ -591,8 +615,9 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> jumpToIndex(int index) async {
     if (index < 0 || index >= _queue.length) return;
-    _lastChangeDirection =
-        index > _currentIndex ? 1 : (index < _currentIndex ? -1 : 0);
+    _lastChangeDirection = index > _currentIndex
+        ? 1
+        : (index < _currentIndex ? -1 : 0);
     _currentIndex = index;
     await _loadAndPlayCurrent();
   }
@@ -763,7 +788,8 @@ class PlayerController extends ChangeNotifier {
     final over = remaining - const Duration(milliseconds: 250);
     if (over > Duration.zero) await _rampVolume(0, over);
     // The user skipped, paused or seeked back meanwhile.
-    final seekedBack = _duration - _position > fade + const Duration(seconds: 1);
+    final seekedBack =
+        _duration - _position > fade + const Duration(seconds: 1);
     if (gen != _playGeneration || !_isPlaying || seekedBack) {
       if (gen == _playGeneration) {
         ++_volumeRampId;
@@ -811,8 +837,15 @@ class PlayerController extends ChangeNotifier {
       ++_volumeRampId;
       await _player.setVolume(0);
       final left = _duration - _player.position;
-      unawaited(_fadeOutTail(tail, id, volume,
-          left > Duration.zero ? left : remaining, _audioHandler.pauseCount));
+      unawaited(
+        _fadeOutTail(
+          tail,
+          id,
+          volume,
+          left > Duration.zero ? left : remaining,
+          _audioHandler.pauseCount,
+        ),
+      );
       return true;
     } catch (_) {
       if (_tailPlayer == tail) _tailPlayer = null;
@@ -821,10 +854,18 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _fadeOutTail(AudioPlayer tail, int id, double from,
-      Duration over, int pauseMark) async {
+  Future<void> _fadeOutTail(
+    AudioPlayer tail,
+    int id,
+    double from,
+    Duration over,
+    int pauseMark,
+  ) async {
     const step = Duration(milliseconds: 40);
-    final steps = (over.inMilliseconds / step.inMilliseconds).ceil().clamp(1, 1000);
+    final steps = (over.inMilliseconds / step.inMilliseconds).ceil().clamp(
+      1,
+      1000,
+    );
     for (var i = 1; i <= steps; i++) {
       // Superseded, or the user paused: stop the tail right away.
       if (id != _tailId || _audioHandler.pauseCount != pauseMark) break;
@@ -882,8 +923,10 @@ class PlayerController extends ChangeNotifier {
         quality: await _currentQuality(net),
       );
       _prefetched
-        ..removeWhere((k, v) =>
-            DateTime.now().difference(v.at) > const Duration(minutes: 30))
+        ..removeWhere(
+          (k, v) =>
+              DateTime.now().difference(v.at) > const Duration(minutes: 30),
+        )
         ..[track.id] = (stream: stream, at: DateTime.now());
     } catch (_) {
       // It'll be resolved normally when it plays.
@@ -909,7 +952,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// No internet and the song isn't downloaded: jump to the next one that is.
-  bool _skipToOfflineWouldApply(TrackDto failed) => _settings.offlineSkip && _nextOfflineIndex() != null;
+  bool _skipToOfflineWouldApply(TrackDto failed) =>
+      _settings.offlineSkip && _nextOfflineIndex() != null;
 
   bool _skipToOffline(TrackDto failed) {
     if (!_settings.offlineSkip) return false;
@@ -958,7 +1002,9 @@ class PlayerController extends ChangeNotifier {
     _stallWatchdog = Timer(const Duration(seconds: 9), () {
       if (gen != _playGeneration) return;
       if (!_isBuffering || !_isPlaying || _loadingTrack) return;
-      _handlePlaybackStreamError(TimeoutException('Reproducción detenida por conexión lenta'));
+      _handlePlaybackStreamError(
+        TimeoutException('Reproducción detenida por conexión lenta'),
+      );
     });
   }
 
@@ -972,7 +1018,9 @@ class PlayerController extends ChangeNotifier {
     if (track == null || _loadingTrack) return;
     if (_currentStream?.isLocal == true) return;
 
-    final resumePos = _position > Duration.zero ? _position : _lastKnownPosition;
+    final resumePos = _position > Duration.zero
+        ? _position
+        : _lastKnownPosition;
 
     // Auto-recover up to 2 times from the exact timestamp where playback stalled,
     // switching to HLS if progressive streaming throttled/stalled.
@@ -982,27 +1030,28 @@ class PlayerController extends ChangeNotifier {
       _statusHint = 'Reconectando desde ${_fmtShort(resumePos)}...';
       _error = null;
       notifyListeners();
-      unawaited(
-        _loadAndPlayCurrent(
-          resumeAt: resumePos,
-          forceHls: preferHls,
-        ),
-      );
+      unawaited(_loadAndPlayCurrent(resumeAt: resumePos, forceHls: preferHls));
       return;
     }
 
     _cancelStallWatchdog();
     if (!_isNetworkError(err)) {
-      ErrorReportDao.report(err, StackTrace.current, tipo: 'reproduccion', extra: {
-        'video_id': track.id,
-        'detalle': 'Se detuvo tras 2 reintentos',
-        'posicion_s': resumePos.inSeconds,
-        'hls': _currentStream?.isHls,
-      });
+      ErrorReportDao.report(
+        err,
+        StackTrace.current,
+        tipo: 'reproduccion',
+        extra: {
+          'video_id': track.id,
+          'detalle': 'Se detuvo tras 2 reintentos',
+          'posicion_s': resumePos.inSeconds,
+          'hls': _currentStream?.isHls,
+        },
+      );
     }
     _isBuffering = false;
     _statusHint = null;
-    _error = 'La reproducción se detuvo en ${_fmtShort(resumePos)}. Toca Reintentar para continuar.';
+    _error =
+        'La reproducción se detuvo en ${_fmtShort(resumePos)}. Toca Reintentar para continuar.';
     notifyListeners();
   }
 
@@ -1022,6 +1071,7 @@ class PlayerController extends ChangeNotifier {
     bool skipOffline = false,
     Set<String> skipClients = const {},
     bool altRetried = false,
+    bool forceSubstitute = false,
     int? pauseMark,
   }) async {
     final pauses = pauseMark ?? _audioHandler.pauseCount;
@@ -1043,6 +1093,9 @@ class PlayerController extends ChangeNotifier {
     _loadingTrack = true;
     _isBuffering = false;
     _error = null;
+    // v1.0.6: la etiqueta de calidad (OPUS HQ…) es de la canción que suena;
+    // no se arrastra la de la anterior mientras esta carga o si falla.
+    _currentStream = null;
     if (resumeAt == null) {
       _autoRecoveryAttempts = 0;
       _position = Duration.zero;
@@ -1157,10 +1210,18 @@ class PlayerController extends ChangeNotifier {
           skipClients: skipClients,
           track: track,
           quality: await _currentQuality(net),
+          forceSubstitute: forceSubstitute,
         );
       }
       if (gen != _playGeneration) return;
       _currentStream = attempted = resolved;
+      if (resolved.substituteVideoId != null) {
+        // v1.0.6: la subida original no entrega audio completo (p. ej. «hecho
+        // para niños»): suena otra subida de la misma canción.
+        _showNotice(
+          'Reproduciendo otra subida de «${track.title}» (la original no se puede abrir).',
+        );
+      }
 
       try {
         if (resolved.isHls) {
@@ -1170,8 +1231,10 @@ class PlayerController extends ChangeNotifier {
               headers: resolved.headers,
             ),
           );
-          _currentSource =
-              (uri: Uri.parse(resolved.urlOrPath), headers: resolved.headers);
+          _currentSource = (
+            uri: Uri.parse(resolved.urlOrPath),
+            headers: resolved.headers,
+          );
         } else {
           final proxyUri = await _audioProxy.register(
             resolved,
@@ -1205,7 +1268,10 @@ class PlayerController extends ChangeNotifier {
                 AudioSource.uri(Uri.parse(hls.urlOrPath), headers: hls.headers),
               )
               .timeout(const Duration(seconds: 12));
-          _currentSource = (uri: Uri.parse(hls.urlOrPath), headers: hls.headers);
+          _currentSource = (
+            uri: Uri.parse(hls.urlOrPath),
+            headers: hls.headers,
+          );
         } else {
           rethrow;
         }
@@ -1256,39 +1322,52 @@ class PlayerController extends ChangeNotifier {
           forceHls: forceHls,
           client: attempted?.client,
           skipClients: skipClients,
+          substituteTried: forceSubstitute,
         );
         if (plan != null && !(network && _skipToOfflineWouldApply(track))) {
           _autoAdvance = automatic;
-          unawaited(_loadAndPlayCurrent(
-            resumeAt: resumeAt,
-            forceHls: plan.forceHls,
-            skipOffline: skipOffline || plan.skipOffline,
-            skipClients: plan.skipClients,
-            altRetried: true,
-            pauseMark: pauses,
-          ));
+          unawaited(
+            _loadAndPlayCurrent(
+              resumeAt: resumeAt,
+              forceHls: plan.forceHls,
+              skipOffline: skipOffline || plan.skipOffline,
+              skipClients: plan.skipClients,
+              altRetried: true,
+              forceSubstitute: plan.substitute,
+              pauseMark: pauses,
+            ),
+          );
           return;
         }
 
         if (network && _skipToOffline(track)) return;
 
         if (!network && !ageGate) {
-          ErrorReportDao.report(e, st, tipo: 'reproduccion', extra: {
-            'video_id': track.id,
-            'fuente': attempted?.sourceType.name,
-            'hls': attempted?.isHls,
-            'cliente': attempted?.client,
-            'itag': attempted?.itag,
-            'reintento_alterno': altRetried,
-            'automatico': automatic,
-          });
+          ErrorReportDao.report(
+            e,
+            st,
+            tipo: 'reproduccion',
+            extra: {
+              'video_id': track.id,
+              'fuente': attempted?.sourceType.name,
+              'hls': attempted?.isHls,
+              'cliente': attempted?.client,
+              'itag': attempted?.itag,
+              'reintento_alterno': altRetried,
+              'automatico': automatic,
+            },
+          );
         }
 
         // In the background (song ended on its own) don't stall the whole
         // playlist on one bad song: move on to the next one.
-        if (automatic && !network && _autoSkipFailures < 3 && peekNext != null) {
+        if (automatic &&
+            !network &&
+            _autoSkipFailures < 3 &&
+            peekNext != null) {
           _autoSkipFailures++;
-          _statusHint = 'No se pudo reproducir "${track.title}". Pasando a la siguiente...';
+          _statusHint =
+              'No se pudo reproducir "${track.title}". Pasando a la siguiente...';
           notifyListeners();
           _autoAdvance = true;
           unawaited(skipNext());
@@ -1299,7 +1378,8 @@ class PlayerController extends ChangeNotifier {
         _error = _friendlyError(e);
         if (!network && !ageGate) {
           // v1.0.5: dejar a la vista qué falló (cliente, directo/HLS, motivo).
-          _error = '$_error (${PlaybackRetryPolicy.describe(e, client: attempted?.client, hls: attempted?.isHls)})';
+          _error =
+              '$_error (${PlaybackRetryPolicy.describe(e, client: attempted?.client, hls: attempted?.isHls)})';
         }
       }
     } finally {
@@ -1397,12 +1477,14 @@ class PlayerController extends ChangeNotifier {
     });
   }
 
-
-  static bool _isNetworkError(Object e) => PlaybackRetryPolicy.isNetworkError(e);
+  static bool _isNetworkError(Object e) =>
+      PlaybackRetryPolicy.isNetworkError(e);
 
   /// Retries loading and playing the current track from where it left off.
   Future<void> retryCurrent() {
-    final resumePos = _position > Duration.zero ? _position : _lastKnownPosition;
+    final resumePos = _position > Duration.zero
+        ? _position
+        : _lastKnownPosition;
     _autoRecoveryAttempts = 0;
     return _loadAndPlayCurrent(
       resumeAt: resumePos > Duration.zero ? resumePos : null,
@@ -1432,7 +1514,8 @@ class PlayerController extends ChangeNotifier {
     try {
       Uri? artUri;
       final offline = _downloadDao.getEntry(track.id);
-      if (offline?.coverPath != null && File(offline!.coverPath!).existsSync()) {
+      if (offline?.coverPath != null &&
+          File(offline!.coverPath!).existsSync()) {
         artUri = Uri.file(offline.coverPath!);
       } else {
         final coverUrl = ArtDao.bestCoverUrl(track.thumbs, px: 512);
@@ -1481,6 +1564,7 @@ class PlayerController extends ChangeNotifier {
     try {
       final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
       final existingIds = _queue.map((t) => t.id).toSet();
+      final seed = _queue.where((t) => t.id == seedVideoId).firstOrNull;
       // Pulso: fuera lo que tiene "No me gusta" o se salta siempre.
       var fresh = TasteSignals.I
           .filter(tracks)
@@ -1489,13 +1573,33 @@ class PlayerController extends ChangeNotifier {
       // Radio drifts (rap mexicano → corridos): when the song it started from
       // is inside the profile's circle, keep only songs from that circle.
       final circle = TasteDao.active.value?.circle;
-      final seed = _queue.where((t) => t.id == seedVideoId).firstOrNull;
       if (circle != null &&
           !circle.isEmpty &&
           seed != null &&
           seed.artists.any(circle.containsArtist)) {
         final inCircle = fresh.where(circle.containsTrack).toList();
         if (inCircle.isNotEmpty) fresh = inCircle;
+      }
+      // v1.0.6: la cola «Siguiente» aprende de lo que escuchas: misma vibra
+      // que la canción actual, más afinidad aprendida (escuchas completas, Me
+      // gusta, saltos, No me gusta) y un balance de conocidas + nuevas.
+      if (seed != null) {
+        final signals = TasteSignals.I;
+        fresh = NextQueueRanker.rank(
+          current: seed,
+          candidates: fresh,
+          existingIds: existingIds,
+          isBlocked: signals.isBlocked,
+          affinity: signals.affinity,
+          trackScore: signals.trackAffinity,
+          isKnown: (t) =>
+              signals.isLiked(t.id) || signals.trackAffinity(t.id) > 0,
+          learnedStyles: PulsoServices.ready
+              ? (PulsoServices.I.discovery?.styles.learned ?? const {})
+              : const {},
+          seed: DateTime.now().millisecondsSinceEpoch & 0x3fffffff,
+          limit: 20,
+        );
       }
       if (fresh.isNotEmpty) {
         _queue.addAll(fresh);

@@ -1,3 +1,5 @@
+import '../../controller/discovery_controller.dart';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -12,6 +14,7 @@ import '../../dto/track_dto.dart';
 import '../../dao/track_dedupe.dart';
 import '../dj_pulso_view.dart';
 import '../widgets/artwork_image.dart';
+import 'pulso_widgets.dart';
 import '../widgets/track_context_menu.dart';
 
 /// v1.0.2 · diseño #6 «YT Music + Vidrio adaptativo»: piezas nuevas de Inicio.
@@ -22,7 +25,13 @@ class GlassChip extends StatelessWidget {
   final IconData icon;
   final bool active;
   final VoidCallback onTap;
-  const GlassChip({super.key, required this.label, required this.icon, required this.onTap, this.active = false});
+  const GlassChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -34,20 +43,34 @@ class GlassChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? PulsoBrand.accent.withValues(alpha: 0.28) : PulsoBrand.glassFill,
+          color: active
+              ? PulsoBrand.accent.withValues(alpha: 0.28)
+              : PulsoBrand.glassFill,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: active ? PulsoBrand.accent.withValues(alpha: 0.6) : PulsoBrand.glassBorderSoft, width: 0.8),
+          border: Border.all(
+            color: active
+                ? PulsoBrand.accent.withValues(alpha: 0.6)
+                : PulsoBrand.glassBorderSoft,
+            width: 0.8,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: active ? PulsoBrand.accent : const Color(0xE6FFFFFF)),
+            Icon(
+              icon,
+              size: 15,
+              color: active ? PulsoBrand.accent : const Color(0xE6FFFFFF),
+            ),
             const SizedBox(width: 6),
-            Text(label,
-                style: TextStyle(
-                    color: active ? PulsoBrand.accent : const Color(0xF2FFFFFF),
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              label,
+              style: TextStyle(
+                color: active ? PulsoBrand.accent : const Color(0xF2FFFFFF),
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),
@@ -61,19 +84,23 @@ class GlassChip extends StatelessWidget {
 class GlassHomeChips extends StatelessWidget {
   final HomeFilter filter;
   final ValueChanged<HomeFilter> onFilter;
-  const GlassHomeChips({super.key, required this.filter, required this.onFilter});
+  const GlassHomeChips({
+    super.key,
+    required this.filter,
+    required this.onFilter,
+  });
 
   @override
   Widget build(BuildContext context) {
     Widget chip(HomeFilter f, String label, IconData icon) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: GlassChip(
-            label: label,
-            icon: icon,
-            active: filter == f,
-            onTap: () => onFilter(filter == f ? HomeFilter.all : f),
-          ),
-        );
+      padding: const EdgeInsets.only(right: 8),
+      child: GlassChip(
+        label: label,
+        icon: icon,
+        active: filter == f,
+        onTap: () => onFilter(filter == f ? HomeFilter.all : f),
+      ),
+    );
     return SizedBox(
       height: 38,
       child: ListView(
@@ -81,11 +108,19 @@ class GlassHomeChips extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
           chip(HomeFilter.all, 'Todo', CupertinoIcons.square_grid_2x2_fill),
-          chip(HomeFilter.offline, 'Sin conexión', CupertinoIcons.arrow_down_circle),
+          chip(
+            HomeFilter.offline,
+            'Sin conexión',
+            CupertinoIcons.arrow_down_circle,
+          ),
           chip(HomeFilter.dj, 'DJ Pulso', CupertinoIcons.waveform),
           chip(HomeFilter.energy, 'Energía', CupertinoIcons.bolt_fill),
           chip(HomeFilter.mixes, 'Mixes', CupertinoIcons.sparkles),
-          chip(HomeFilter.forgotten, 'Éxitos olvidados', CupertinoIcons.clock_fill),
+          chip(
+            HomeFilter.forgotten,
+            'Éxitos olvidados',
+            CupertinoIcons.clock_fill,
+          ),
         ],
       ),
     );
@@ -118,27 +153,42 @@ class GlassDjCard extends StatelessWidget {
                   height: 46,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
-                    gradient: const LinearGradient(colors: [PulsoBrand.accent, PulsoBrand.softFuchsia]),
+                    gradient: const LinearGradient(
+                      colors: [PulsoBrand.accent, PulsoBrand.softFuchsia],
+                    ),
                   ),
-                  child: const Icon(CupertinoIcons.waveform, color: CupertinoColors.white, size: 24),
+                  child: const Icon(
+                    CupertinoIcons.waveform,
+                    color: CupertinoColors.white,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Empezar DJ',
-                          style: TextStyle(color: CupertinoColors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                      const Text(
+                        'Empezar DJ',
+                        style: TextStyle(
+                          color: CupertinoColors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         vibe != null
                             ? 'Vibra: ${vibe!.label}'
                             : dj.vibe == null
-                                ? 'Tu mezcla: favoritas, olvidadas y descubrimientos'
-                                : 'Vibra: ${dj.vibe!.label}',
+                            ? 'Tu mezcla: favoritas, olvidadas y descubrimientos'
+                            : 'Vibra: ${dj.vibe!.label}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12.5),
+                        style: const TextStyle(
+                          color: Color(0xB3FFFFFF),
+                          fontSize: 12.5,
+                        ),
                       ),
                     ],
                   ),
@@ -156,10 +206,17 @@ class GlassDjCard extends StatelessWidget {
                   child: Container(
                     width: 48,
                     height: 48,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: CupertinoColors.white),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: CupertinoColors.white,
+                    ),
                     child: dj.building
                         ? const CupertinoActivityIndicator()
-                        : const Icon(CupertinoIcons.play_fill, color: Color(0xFF0B0B0E), size: 24),
+                        : const Icon(
+                            CupertinoIcons.play_fill,
+                            color: Color(0xFF0B0B0E),
+                            size: 24,
+                          ),
                   ),
                 ),
               ],
@@ -182,29 +239,46 @@ class GlassSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 24, 16, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(title,
-                  style: const TextStyle(
-                      color: CupertinoColors.white, fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+    padding: const EdgeInsets.fromLTRB(16, 24, 16, 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: CupertinoColors.white,
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
             ),
-            if (action != null)
-              GestureDetector(
-                onTap: onAction,
-                child: Text(action!, style: const TextStyle(color: PulsoBrand.accent, fontSize: 13.5, fontWeight: FontWeight.w600)),
-              ),
-          ],
+          ),
         ),
-      );
+        if (action != null)
+          GestureDetector(
+            onTap: onAction,
+            child: Text(
+              action!,
+              style: const TextStyle(
+                color: PulsoBrand.accent,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 /// «Volver a escuchar»: grilla de portadas cuadradas redondeadas.
 class ListenAgainGrid extends StatelessWidget {
   final List<TrackDto> tracks;
   final PlayerController player;
-  const ListenAgainGrid({super.key, required this.tracks, required this.player});
+  const ListenAgainGrid({
+    super.key,
+    required this.tracks,
+    required this.player,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -232,17 +306,32 @@ class ListenAgainGrid extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: ArtworkImage(thumbs: t.thumbs, size: box.maxWidth, borderRadius: 12),
+                    child: ArtworkImage(
+                      thumbs: t.thumbs,
+                      size: box.maxWidth,
+                      borderRadius: 12,
+                    ),
                   ),
                   const SizedBox(height: 6),
-                  Text(t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: CupertinoColors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                  Text(t.artistLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 11.5)),
+                  Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    t.artistLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0x99FFFFFF),
+                      fontSize: 11.5,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -260,7 +349,13 @@ class QuickPicksList extends StatelessWidget {
   final PlayerController player;
   final DownloadController downloads;
   final int limit;
-  const QuickPicksList({super.key, required this.tracks, required this.player, required this.downloads, this.limit = 5});
+  const QuickPicksList({
+    super.key,
+    required this.tracks,
+    required this.player,
+    required this.downloads,
+    this.limit = 5,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -273,28 +368,41 @@ class QuickPicksList extends StatelessWidget {
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => player.playTrack(t, contextQueue: shown),
-              onLongPress: () => showTrackContextMenu(context,
-                  track: t, playerController: player, downloadController: downloads),
+              onLongPress: () => showTrackContextMenu(
+                context,
+                track: t,
+                playerController: player,
+                downloadController: downloads,
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: ArtworkImage(thumbs: t.thumbs, size: 46, borderRadius: 8),
+                      child: ArtworkImage(
+                        thumbs: t.thumbs,
+                        size: 46,
+                        borderRadius: 8,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(t.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: player.currentTrack?.id == t.id ? PulsoBrand.accent : CupertinoColors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600)),
+                          Text(
+                            t.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: player.currentTrack?.id == t.id
+                                  ? PulsoBrand.accent
+                                  : CupertinoColors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           Row(
                             children: [
@@ -302,16 +410,24 @@ class QuickPicksList extends StatelessWidget {
                                 Container(
                                   width: 7,
                                   height: 7,
-                                  decoration: const BoxDecoration(shape: BoxShape.circle, color: PulsoBrand.downloaded),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: PulsoBrand.downloaded,
+                                  ),
                                 ),
                                 const SizedBox(width: 5),
                               ],
                               Expanded(
                                 child: Text(
-                                  downloads.isDownloaded(t.id) ? 'Descargado · ${t.artistLine}' : t.artistLine,
+                                  downloads.isDownloaded(t.id)
+                                      ? 'Descargado · ${t.artistLine}'
+                                      : t.artistLine,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 12.5),
+                                  style: const TextStyle(
+                                    color: Color(0x99FFFFFF),
+                                    fontSize: 12.5,
+                                  ),
                                 ),
                               ),
                             ],
@@ -322,9 +438,17 @@ class QuickPicksList extends StatelessWidget {
                     CupertinoButton(
                       padding: const EdgeInsets.all(6),
                       minimumSize: const Size(32, 32),
-                      onPressed: () => showTrackContextMenu(context,
-                          track: t, playerController: player, downloadController: downloads),
-                      child: const Icon(CupertinoIcons.ellipsis_vertical, size: 18, color: Color(0xB3FFFFFF)),
+                      onPressed: () => showTrackContextMenu(
+                        context,
+                        track: t,
+                        playerController: player,
+                        downloadController: downloads,
+                      ),
+                      child: const Icon(
+                        CupertinoIcons.ellipsis_vertical,
+                        size: 18,
+                        color: Color(0xB3FFFFFF),
+                      ),
                     ),
                   ],
                 ),
@@ -342,13 +466,16 @@ class HeaderSearchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(34, 34),
-        onPressed: PulsoNav.openSearch,
-        child: const Icon(CupertinoIcons.search, color: CupertinoColors.white, size: 22),
-      );
+    padding: EdgeInsets.zero,
+    minimumSize: const Size(34, 34),
+    onPressed: PulsoNav.openSearch,
+    child: const Icon(
+      CupertinoIcons.search,
+      color: CupertinoColors.white,
+      size: 22,
+    ),
+  );
 }
-
 
 /// Inicio registra aquí cómo obtener los «Éxitos olvidados».
 class ForgottenSource {
@@ -356,12 +483,15 @@ class ForgottenSource {
   static List<TrackDto> Function()? hits;
 }
 
-
 /// Carrusel horizontal compacto de canciones («Éxitos olvidados»).
 class GlassTrackCarousel extends StatelessWidget {
   final List<TrackDto> tracks;
   final PlayerController player;
-  const GlassTrackCarousel({super.key, required this.tracks, required this.player});
+  const GlassTrackCarousel({
+    super.key,
+    required this.tracks,
+    required this.player,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -385,17 +515,32 @@ class GlassTrackCarousel extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: ArtworkImage(thumbs: t.thumbs, size: size, borderRadius: 12),
+                    child: ArtworkImage(
+                      thumbs: t.thumbs,
+                      size: size,
+                      borderRadius: 12,
+                    ),
                   ),
                   const SizedBox(height: 6),
-                  Text(t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: CupertinoColors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                  Text(t.artistLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 11.5)),
+                  Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    t.artistLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0x99FFFFFF),
+                      fontSize: 11.5,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -413,9 +558,94 @@ class GlassEmptyNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
-        child: Text(text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 14, height: 1.35)),
-      );
+    padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Color(0x99FFFFFF),
+        fontSize: 14,
+        height: 1.35,
+      ),
+    ),
+  );
+}
+
+/// v1.0.6 «Por estilo y vibra»: tarjetas compactas con los estilos reales del
+/// usuario + estados de ánimo. Tocar una inicia una estación coherente de ese
+/// estilo (tus canciones + similares nuevas), sin mezclar otros géneros.
+class GlassStyleRow extends StatelessWidget {
+  final DiscoveryController discovery;
+  const GlassStyleRow({super.key, required this.discovery});
+
+  static IconData iconFor(String id) => switch (id) {
+    'rap' => CupertinoIcons.mic_fill,
+    'regional' => CupertinoIcons.music_house_fill,
+    'urbano' => CupertinoIcons.flame_fill,
+    'romantico' => CupertinoIcons.heart_fill,
+    'rock' => CupertinoIcons.guitars,
+    'electronica' => CupertinoIcons.bolt_fill,
+    'chill' => CupertinoIcons.moon_stars_fill,
+    'relax' => CupertinoIcons.moon_zzz_fill,
+    'energy' => CupertinoIcons.bolt_horizontal_fill,
+    _ => CupertinoIcons.music_note_2,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: discovery,
+      builder: (context, _) {
+        final clusters = discovery.styles.clusters.take(4).toList();
+        final busy = discovery.buildingStation;
+        Widget pill(String id, String label, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: GlassChip(
+            label: busy == id ? '$label…' : label,
+            icon: busy == id ? CupertinoIcons.hourglass : iconFor(id),
+            active: busy == id,
+            onTap: () {
+              if (busy != null) return;
+              onTap();
+            },
+          ),
+        );
+        return SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final c in clusters)
+                pill(c.style.id, c.style.short, () async {
+                  await discovery.startStyle(c);
+                  final m = discovery.message;
+                  if (m != null && context.mounted) {
+                    showPulsoToast(
+                      context,
+                      m,
+                      icon: CupertinoIcons.info_circle_fill,
+                    );
+                    discovery.clearMessage();
+                  }
+                }),
+              for (final m in Mood.values)
+                pill(m.name, m.label, () async {
+                  await discovery.startMood(m);
+                  final msg = discovery.message;
+                  if (msg != null && context.mounted) {
+                    showPulsoToast(
+                      context,
+                      msg,
+                      icon: CupertinoIcons.info_circle_fill,
+                    );
+                    discovery.clearMessage();
+                  }
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

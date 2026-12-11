@@ -1,3 +1,4 @@
+import '../controller/discovery_controller.dart';
 import '../controller/dj_controller.dart';
 import '../controller/download_controller.dart';
 import '../controller/listening_stats_controller.dart';
@@ -26,6 +27,7 @@ class PulsoServices {
     this.taste,
     this.account,
     this.spotify,
+    this.discovery,
   );
 
   final YtmDao ytm;
@@ -39,6 +41,9 @@ class PulsoServices {
   final TasteSignalsController taste;
   final YtmAccountController account;
   final SpotifyAccountController spotify;
+
+  /// v1.0.6: descubrimientos y estaciones por estilo (null en tests).
+  final DiscoveryController? discovery;
 
   static PulsoServices? _instance;
   static PulsoServices get I {
@@ -61,8 +66,21 @@ class PulsoServices {
     required TasteSignalsController taste,
     required YtmAccountController account,
     required SpotifyAccountController spotify,
+    DiscoveryController? discovery,
   }) {
     _instance = PulsoServices._(
-        ytm, player, downloads, playlists, history, profiles, stats, dj, taste, account, spotify);
+      ytm,
+      player,
+      downloads,
+      playlists,
+      history,
+      profiles,
+      stats,
+      dj,
+      taste,
+      account,
+      spotify,
+      discovery,
+    );
   }
 }

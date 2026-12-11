@@ -95,12 +95,18 @@ class ListeningStatsController extends ChangeNotifier {
 
     final entry = _tracks.putIfAbsent(
       track.id,
-      () => {'t': _compact(track), 's': 0, 'p': 0, 'last': now.toIso8601String()},
+      () => {
+        't': _compact(track),
+        's': 0,
+        'p': 0,
+        'last': now.toIso8601String(),
+      },
     );
     entry['s'] = ((entry['s'] as num?)?.toInt() ?? 0) + 1;
     entry['last'] = now.toIso8601String();
 
-    final countNow = !_sessionCounted && _sessionSeconds >= _countPlayAfter.inSeconds;
+    final countNow =
+        !_sessionCounted && _sessionSeconds >= _countPlayAfter.inSeconds;
     if (countNow) {
       _sessionCounted = true;
       entry['p'] = ((entry['p'] as num?)?.toInt() ?? 0) + 1;
@@ -156,7 +162,10 @@ class ListeningStatsController extends ChangeNotifier {
       for (var i = 6; i >= 0; i--)
         () {
           final d = now.subtract(Duration(days: i));
-          return (label: names[d.weekday - 1], minutes: (_daySeconds[_dayKey(d)] ?? 0) ~/ 60);
+          return (
+            label: names[d.weekday - 1],
+            minutes: (_daySeconds[_dayKey(d)] ?? 0) ~/ 60,
+          );
         }(),
     ];
   }
@@ -179,12 +188,13 @@ class ListeningStatsController extends ChangeNotifier {
   /// La racha más larga registrada.
   int get bestStreak {
     if (_daySeconds.isEmpty) return 0;
-    final days = _daySeconds.entries
-        .where((e) => e.value >= 60)
-        .map((e) => DateTime.tryParse(e.key))
-        .whereType<DateTime>()
-        .toList()
-      ..sort();
+    final days =
+        _daySeconds.entries
+            .where((e) => e.value >= 60)
+            .map((e) => DateTime.tryParse(e.key))
+            .whereType<DateTime>()
+            .toList()
+          ..sort();
     var best = 0, run = 0;
     DateTime? prev;
     for (final d in days) {
@@ -204,7 +214,9 @@ class ListeningStatsController extends ChangeNotifier {
         final s = (e['s'] as num?)?.toInt() ?? 0;
         final p = (e['p'] as num?)?.toInt() ?? 0;
         final title = TrackDedupe.normalize(t.title);
-        final key = title.isEmpty ? 'id:${t.id}' : TrackDedupe.titleArtistKey(t);
+        final key = title.isEmpty
+            ? 'id:${t.id}'
+            : TrackDedupe.titleArtistKey(t);
         final old = byKey[key];
         if (old == null) {
           byKey[key] = TrackListenStat(t, s, p);
@@ -237,10 +249,15 @@ class ListeningStatsController extends ChangeNotifier {
       } else {
         final name = e.value[0] > (best[k] ?? 0) ? e.key : old.name;
         if (e.value[0] > (best[k] ?? 0)) best[k] = e.value[0];
-        merged[k] = ArtistListenStat(name, old.seconds + e.value[0], old.plays + e.value[1]);
+        merged[k] = ArtistListenStat(
+          name,
+          old.seconds + e.value[0],
+          old.plays + e.value[1],
+        );
       }
     }
-    final list = merged.values.toList()..sort((a, b) => b.seconds.compareTo(a.seconds));
+    final list = merged.values.toList()
+      ..sort((a, b) => b.seconds.compareTo(a.seconds));
     return list.take(limit).toList();
   }
 
@@ -262,13 +279,13 @@ class ListeningStatsController extends ChangeNotifier {
   }
 
   Map<String, dynamic> toJson() => {
-        'v': 1,
-        'total': _totalSeconds,
-        'since': _since?.toIso8601String(),
-        'days': _daySeconds,
-        'tracks': _tracks,
-        'artists': _artists,
-      };
+    'v': 1,
+    'total': _totalSeconds,
+    'since': _since?.toIso8601String(),
+    'days': _daySeconds,
+    'tracks': _tracks,
+    'artists': _artists,
+  };
 
   void _fromJson(Map<String, dynamic> j) {
     _totalSeconds = (j['total'] as num?)?.toInt() ?? 0;
@@ -347,7 +364,11 @@ class ListeningStatsController extends ChangeNotifier {
     // Limita el tamaño: conserva las canciones más escuchadas.
     if (_tracks.length > _maxTracks) {
       final keep = _tracks.entries.toList()
-        ..sort((a, b) => ((b.value['s'] as num?) ?? 0).compareTo((a.value['s'] as num?) ?? 0));
+        ..sort(
+          (a, b) => ((b.value['s'] as num?) ?? 0).compareTo(
+            (a.value['s'] as num?) ?? 0,
+          ),
+        );
       _tracks
         ..clear()
         ..addEntries(keep.take(_maxTracks));

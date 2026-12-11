@@ -16,11 +16,12 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// iOS: start as soon as AVPlayer can play instead of waiting to buffer
   /// a large chunk first (that wait made every song take seconds to begin).
-  static const AudioLoadConfiguration loadConfiguration = AudioLoadConfiguration(
-    darwinLoadControl: DarwinLoadControl(
-      automaticallyWaitsToMinimizeStalling: false,
-    ),
-  );
+  static const AudioLoadConfiguration loadConfiguration =
+      AudioLoadConfiguration(
+        darwinLoadControl: DarwinLoadControl(
+          automaticallyWaitsToMinimizeStalling: false,
+        ),
+      );
 
   late final AudioPlayer player = AudioPlayer(
     audioLoadConfiguration: loadConfiguration,
@@ -32,10 +33,13 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   /// v1.0.5: «Hey Google, reproduce … en Pulso Music» (MediaSession
   /// `playFromSearch`: Asistente, Android Auto). Si llega antes de que la app
   /// termine de iniciar, se guarda y se entrega al registrar el manejador.
-  Future<void> Function(String query, Map<String, dynamic>? extras)? _onPlayFromSearch;
+  Future<void> Function(String query, Map<String, dynamic>? extras)?
+  _onPlayFromSearch;
   ({String query, Map<String, dynamic>? extras})? _pendingSearch;
 
-  set onPlayFromSearch(Future<void> Function(String query, Map<String, dynamic>? extras)? h) {
+  set onPlayFromSearch(
+    Future<void> Function(String query, Map<String, dynamic>? extras)? h,
+  ) {
     _onPlayFromSearch = h;
     final p = _pendingSearch;
     if (h != null && p != null) {
@@ -45,7 +49,10 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+  Future<void> playFromSearch(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async {
     final h = _onPlayFromSearch;
     if (h == null) {
       _pendingSearch = (query: query, extras: extras);
@@ -98,7 +105,9 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   ApoloAudioHandler() {
     player.playbackEventStream.listen(_broadcastState);
-    player.playerStateStream.listen((_) => _broadcastState(player.playbackEvent));
+    player.playerStateStream.listen(
+      (_) => _broadcastState(player.playbackEvent),
+    );
     player.durationStream.listen((dur) {
       final current = mediaItem.value;
       if (current == null || dur == null) return;
@@ -113,12 +122,9 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Publishes rich metadata (title, artist, album, duration, artwork) to the
   /// OS MediaSession for the lock screen and notification media widget.
-  void updateNowPlaying(
-    TrackDto track, {
-    Uri? artUri,
-    Duration? duration,
-  }) {
-    final resolvedDuration = duration ??
+  void updateNowPlaying(TrackDto track, {Uri? artUri, Duration? duration}) {
+    final resolvedDuration =
+        duration ??
         (track.durationSeconds != null && track.durationSeconds! > 0
             ? Duration(seconds: track.durationSeconds!)
             : null);
@@ -138,13 +144,15 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   void _broadcastState(PlaybackEvent event) {
     try {
       final playing = player.playing || _transitioning;
-      var procState = const {
-        ProcessingState.idle: AudioProcessingState.idle,
-        ProcessingState.loading: AudioProcessingState.loading,
-        ProcessingState.buffering: AudioProcessingState.buffering,
-        ProcessingState.ready: AudioProcessingState.ready,
-        ProcessingState.completed: AudioProcessingState.completed,
-      }[player.processingState] ?? AudioProcessingState.idle;
+      var procState =
+          const {
+            ProcessingState.idle: AudioProcessingState.idle,
+            ProcessingState.loading: AudioProcessingState.loading,
+            ProcessingState.buffering: AudioProcessingState.buffering,
+            ProcessingState.ready: AudioProcessingState.ready,
+            ProcessingState.completed: AudioProcessingState.completed,
+          }[player.processingState] ??
+          AudioProcessingState.idle;
       if (_transitioning && procState != AudioProcessingState.ready) {
         procState = AudioProcessingState.buffering;
       }
@@ -220,7 +228,10 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
     if (name == favoriteAction) {
       await onToggleFavorite?.call();
       return null;

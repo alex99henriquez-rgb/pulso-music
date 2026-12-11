@@ -2,14 +2,17 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+
 import 'controller/cloud_sync_controller.dart';
 import 'controller/smart_download_controller.dart';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app/apple_music_theme.dart';
 import 'app/pulso_services.dart';
+import 'controller/discovery_controller.dart';
 import 'controller/dj_controller.dart';
 import 'controller/listening_stats_controller.dart';
 import 'controller/taste_signals_controller.dart';
@@ -67,8 +70,7 @@ Future<void> main() async {
   _globalAudioHandler = await AudioService.init(
     builder: () => ApoloAudioHandler(),
     config: const AudioServiceConfig(
-      androidNotificationChannelId:
-          'com.nexodigital.pulsomusic.channel.audio',
+      androidNotificationChannelId: 'com.nexodigital.pulsomusic.channel.audio',
       androidNotificationChannelName: 'Pulso Music',
       androidNotificationChannelDescription:
           'Controles de reproducción de Pulso',
@@ -98,6 +100,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   // DAOs
   late final ApoloAudioHandler _audioHandler;
   late final VoiceCommandController _voiceController;
+  late final DiscoveryController _discoveryController;
   late final InnerTubeDao _innerTubeDao;
   late final YtmDao _ytmDao;
   late final StreamDao _streamDao;
@@ -198,6 +201,14 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _playlistController,
       _downloadController,
     );
+    _discoveryController = DiscoveryController(
+      _ytmDao,
+      _historyController,
+      _downloadController,
+      _profileController,
+      _playerController,
+      _playlistController,
+    );
     PulsoServices.init(
       ytm: _ytmDao,
       player: _playerController,
@@ -210,6 +221,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       taste: _tasteController,
       account: _accountController,
       spotify: _spotifyController,
+      discovery: _discoveryController,
     );
 
     // "Buscar" without internet looks through the songs on the phone.
@@ -245,7 +257,10 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
         ...LocalMusicController.instance.tracks,
       ],
       searchOnline: (q) => _ytmDao.searchTracks(q),
-      play: (t, queue) => _playerController.playTrack(t, contextQueue: queue.length > 1 ? queue : null),
+      play: (t, queue) => _playerController.playTrack(
+        t,
+        contextQueue: queue.length > 1 ? queue : null,
+      ),
       resume: () async {
         if (_playerController.currentTrack == null) return false;
         if (!_playerController.isPlaying) await _audioHandler.play();
@@ -268,7 +283,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
         await _initFuture;
       } catch (_) {}
       final pending = await VoiceSearchDao.consumePending();
-      if (pending != null) unawaited(_voiceController.handle(pending.$1, pending.$2));
+      if (pending != null)
+        unawaited(_voiceController.handle(pending.$1, pending.$2));
     }());
   }
 
@@ -304,7 +320,9 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     final nowFavorite = await _playlistController.toggleFavorite(track);
     _syncFavoriteStar();
     // Same as the star in the app: a favorite is also saved offline.
-    if (nowFavorite && !track.isLocal && !_downloadController.isDownloaded(track.id)) {
+    if (nowFavorite &&
+        !track.isLocal &&
+        !_downloadController.isDownloaded(track.id)) {
       unawaited(_downloadController.downloadTrack(track));
     }
   }
@@ -312,7 +330,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   void _syncFavoriteStar() {
     final track = _playerController.currentTrack;
     _audioHandler.setFavorite(
-        track != null && _playlistController.isFavorite(track.id));
+      track != null && _playlistController.isFavorite(track.id),
+    );
   }
 
   @override

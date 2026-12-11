@@ -12,7 +12,15 @@ class RetryPlan {
   final bool forceHls;
   final Set<String> skipClients;
   final bool skipOffline;
-  const RetryPlan({required this.forceHls, this.skipClients = const {}, this.skipOffline = false});
+
+  /// v1.0.6: último recurso, otra subida de la misma canción.
+  final bool substitute;
+  const RetryPlan({
+    required this.forceHls,
+    this.skipClients = const {},
+    this.skipOffline = false,
+    this.substitute = false,
+  });
 }
 
 class PlaybackRetryPolicy {
@@ -33,7 +41,10 @@ class PlaybackRetryPolicy {
   /// true si el error indica que googlevideo rechazó la URL de ese cliente.
   static bool isForbidden(Object e) {
     final m = e.toString();
-    return m.contains('HTTP 403') || m.contains('HTTP 404') || m.contains('HTTP 410') || m.contains('rechazado');
+    return m.contains('HTTP 403') ||
+        m.contains('HTTP 404') ||
+        m.contains('HTTP 410') ||
+        m.contains('rechazado');
   }
 
   /// Plan del reintento, o null si no hay nada más que intentar.
@@ -46,11 +57,27 @@ class PlaybackRetryPolicy {
     required bool forceHls,
     String? client,
     Set<String> skipClients = const {},
+    bool substituteTried = false,
   }) {
-    if (ageGate || altRetried) return null;
+    if (ageGate) return null;
+    if (altRetried) {
+      // v1.0.6: directo → HLS → (cliente alterno) y, como último recurso, otra
+      // subida de la misma canción, ANTES de mostrar el aviso de error.
+      if (substituteTried || attemptedLocal || isNetworkError(error))
+        return null;
+      return RetryPlan(
+        forceHls: false,
+        skipClients: skipClients,
+        substitute: true,
+      );
+    }
     if (attemptedLocal) {
       // Una descarga dañada vuelve a streaming.
-      return RetryPlan(forceHls: forceHls, skipClients: skipClients, skipOffline: true);
+      return RetryPlan(
+        forceHls: forceHls,
+        skipClients: skipClients,
+        skipOffline: true,
+      );
     }
     if (isNetworkError(error)) {
       // Cortón de red: un reintento igual, sin saltar nada.
@@ -73,11 +100,18 @@ class PlaybackRetryPolicy {
 
   /// Texto corto para el aviso de error (qué cliente y qué falló).
   static String describe(Object e, {String? client, bool? hls}) {
-    var m = e.toString().replaceFirst(RegExp(r'^(Exception|Error|PlatformException)[:(]\s*'), '');
+    var m = e.toString().replaceFirst(
+      RegExp(r'^(Exception|Error|PlatformException)[:(]\s*'),
+      '',
+    );
     m = m.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (m.length > 70) m = '${m.substring(0, 70)}…';
     final src = hls == null ? '' : (hls ? 'HLS' : 'directo');
-    final parts = [if (client != null) client, if (src.isNotEmpty) src, if (m.isNotEmpty) m];
+    final parts = [
+      if (client != null) client,
+      if (src.isNotEmpty) src,
+      if (m.isNotEmpty) m,
+    ];
     return parts.join(' · ');
   }
 }

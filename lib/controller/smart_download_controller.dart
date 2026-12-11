@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../app/pulso_services.dart';
+import '../dao/storage_usage.dart';
 import '../dao/network_dao.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dto/track_dto.dart';
@@ -75,13 +76,35 @@ class SmartDownloadController extends ChangeNotifier {
   bool get paused => _paused;
   String? get status => _status;
   int get usedMb => _usedBytes ~/ (1024 * 1024);
+
+  /// Bytes reales de las descargas en disco (se refresca al abrir «Sin
+  /// conexión» y al terminar o borrar una descarga).
+  int get usedBytes => _usedBytes;
+
+  bool _measuring = false;
+
+  Future<void> refreshUsed() async {
+    if (_measuring || !PulsoServices.ready) return;
+    _measuring = true;
+    try {
+      final bytes = await _measureUsed();
+      if (bytes != _usedBytes) {
+        _usedBytes = bytes;
+        notifyListeners();
+      }
+    } finally {
+      _measuring = false;
+    }
+  }
+
   List<SmartItem> get items => List.unmodifiable(_items);
   int count(SmartItemState s) => _items.where((i) => i.state == s).length;
 
   static const List<int> limitOptionsMb = [1024, 2048, 4096, 8192, 16384];
 
-  static Future<File> _file() async =>
-      File('${(await getApplicationSupportDirectory()).path}/pulso_smart_download.json');
+  static Future<File> _file() async => File(
+    '${(await getApplicationSupportDirectory()).path}/pulso_smart_download.json',
+  );
 
   Future<void> init() async {
     try {
@@ -95,17 +118,33 @@ class SmartDownloadController extends ChangeNotifier {
         (j['days'] as Map? ?? const {}).forEach((k, v) {
           rule.listenDays[k as String] = {...(v as List).whereType<String>()};
         });
-        rule.queuedOnce.addAll((j['queued'] as List? ?? const []).whereType<String>());
+        rule.queuedOnce.addAll(
+          (j['queued'] as List? ?? const []).whereType<String>(),
+        );
         for (final m in (j['items'] as List? ?? const []).whereType<Map>()) {
           try {
-            final t = TrackDto.fromJson(Map<String, dynamic>.from(m['track'] as Map));
-            final st = SmartItemState.values.firstWhere((e) => e.name == m['state'], orElse: () => SmartItemState.pending);
-            _items.add(SmartItem(t, st == SmartItemState.downloading ? SmartItemState.pending : st, m['note'] as String?));
+            final t = TrackDto.fromJson(
+              Map<String, dynamic>.from(m['track'] as Map),
+            );
+            final st = SmartItemState.values.firstWhere(
+              (e) => e.name == m['state'],
+              orElse: () => SmartItemState.pending,
+            );
+            _items.add(
+              SmartItem(
+                t,
+                st == SmartItemState.downloading ? SmartItemState.pending : st,
+                m['note'] as String?,
+              ),
+            );
           } catch (_) {}
         }
       }
     } catch (_) {}
-    _timer = Timer.periodic(const Duration(minutes: 3), (_) => unawaited(process()));
+    _timer = Timer.periodic(
+      const Duration(minutes: 3),
+      (_) => unawaited(process()),
+    );
     notifyListeners();
     unawaited(process());
   }
@@ -114,23 +153,34 @@ class SmartDownloadController extends ChangeNotifier {
     try {
       final f = await _file();
       // Solo se guardan los últimos 60 días de escuchas por canción.
-      await f.writeAsString(jsonEncode({
-        'enabled': _enabled,
-        'wifi': _wifiOnly,
-        'max_mb': _maxMb,
-        'paused': _paused,
-        'days': {for (final e in rule.listenDays.entries) e.key: e.value.toList()},
-        'queued': rule.queuedOnce.toList(),
-        'items': [
-          for (final i in _items) {'track': i.track.toJson(), 'state': i.state.name, 'note': i.note},
-        ],
-      }));
+      await f.writeAsString(
+        jsonEncode({
+          'enabled': _enabled,
+          'wifi': _wifiOnly,
+          'max_mb': _maxMb,
+          'paused': _paused,
+          'days': {
+            for (final e in rule.listenDays.entries) e.key: e.value.toList(),
+          },
+          'queued': rule.queuedOnce.toList(),
+          'items': [
+            for (final i in _items)
+              {
+                'track': i.track.toJson(),
+                'state': i.state.name,
+                'note': i.note,
+              },
+          ],
+        }),
+      );
     } catch (_) {}
   }
 
   void setEnabled(bool v) {
     _enabled = v;
-    _status = v ? 'Activada: bajará lo que escuches de verdad.' : 'Desactivada.';
+    _status = v
+        ? 'Activada: bajará lo que escuches de verdad.'
+        : 'Desactivada.';
     notifyListeners();
     unawaited(_save());
     if (v) unawaited(process());
@@ -168,7 +218,8 @@ class SmartDownloadController extends ChangeNotifier {
   /// Reintenta las fallidas (y las «No disponible» si se pide).
   void retry({bool includeUnavailable = false}) {
     for (final i in _items) {
-      if (i.state == SmartItemState.failed || (includeUnavailable && i.state == SmartItemState.unavailable)) {
+      if (i.state == SmartItemState.failed ||
+          (includeUnavailable && i.state == SmartItemState.unavailable)) {
         i.state = SmartItemState.pending;
         i.note = null;
       }
@@ -184,7 +235,8 @@ class SmartDownloadController extends ChangeNotifier {
     if (t.isLocal || t.id.isEmpty) return;
     final queueNow = rule.record(t.id, fraction, DateTime.now());
     if (queueNow) {
-      final downloaded = PulsoServices.ready && PulsoServices.I.downloads.isDownloaded(t.id);
+      final downloaded =
+          PulsoServices.ready && PulsoServices.I.downloads.isDownloaded(t.id);
       if (!downloaded && !TasteSignals.I.isDisliked(t.id)) {
         _items.add(SmartItem(t, SmartItemState.pending));
       }
@@ -194,14 +246,10 @@ class SmartDownloadController extends ChangeNotifier {
   }
 
   Future<int> _measureUsed() async {
-    var total = 0;
     if (!PulsoServices.ready) return 0;
-    for (final d in PulsoServices.I.downloads.downloads) {
-      try {
-        total += await File(d.audioPath).length();
-      } catch (_) {}
-    }
-    return total;
+    return StorageUsage.measure([
+      for (final d in PulsoServices.I.downloads.downloads) d.audioPath,
+    ]);
   }
 
   /// Procesa la cola: una canción a la vez.
@@ -210,7 +258,9 @@ class SmartDownloadController extends ChangeNotifier {
     _working = true;
     try {
       while (true) {
-        final next = _items.where((i) => i.state == SmartItemState.pending).firstOrNull;
+        final next = _items
+            .where((i) => i.state == SmartItemState.pending)
+            .firstOrNull;
         if (next == null) break;
         final dl = PulsoServices.I.downloads;
         if (TasteSignals.I.isDisliked(next.track.id)) {
@@ -234,22 +284,30 @@ class SmartDownloadController extends ChangeNotifier {
         if (_usedBytes >= _maxMb * 1024 * 1024) {
           // Se pausa la cola; NUNCA se borran archivos.
           _paused = true;
-          _status = 'Límite de espacio alcanzado ($usedMb MB de $_maxMb MB). Cola en pausa; sube el límite o libera espacio.';
+          _status =
+              'Límite de espacio alcanzado ($usedMb MB de $_maxMb MB). Cola en pausa; sube el límite o libera espacio.';
           break;
         }
         next.state = SmartItemState.downloading;
         _status = 'Descargando «${next.track.title}»…';
         notifyListeners();
         await dl.downloadTrack(next.track);
+        unawaited(refreshUsed());
         if (dl.isDownloaded(next.track.id)) {
           next.state = SmartItemState.done;
           next.note = null;
         } else {
           final err = dl.taskFor(next.track.id)?.error ?? '';
-          final unavailable = RegExp(r'edad|age|no disponible|unavailable|bloque|privad|LOGIN_REQUIRED', caseSensitive: false)
-              .hasMatch(err);
-          next.state = unavailable ? SmartItemState.unavailable : SmartItemState.failed;
-          next.note = unavailable ? 'No disponible sin conexión' : (err.isEmpty ? 'Falló la descarga' : err);
+          final unavailable = RegExp(
+            r'edad|age|no disponible|unavailable|bloque|privad|LOGIN_REQUIRED',
+            caseSensitive: false,
+          ).hasMatch(err);
+          next.state = unavailable
+              ? SmartItemState.unavailable
+              : SmartItemState.failed;
+          next.note = unavailable
+              ? 'No disponible sin conexión'
+              : (err.isEmpty ? 'Falló la descarga' : err);
         }
         notifyListeners();
         await _save();

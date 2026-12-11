@@ -1,10 +1,6 @@
 // Audio stream DTOs (ported from ytm-rs/src/innertube.rs & backend.rs).
 
-enum AudioSourceType {
-  localFile,
-  visionOsProgressive,
-  visionOsHls,
-}
+enum AudioSourceType { localFile, visionOsProgressive, visionOsHls }
 
 class ResolvedAudioDto {
   final AudioSourceType sourceType;
@@ -22,6 +18,12 @@ class ResolvedAudioDto {
   /// Set for non-audio streams (the Canvas video), e.g. `video/mp4`.
   final String? mimeType;
 
+  /// v1.0.6: si la subida original no entrega audio completo (p. ej. videos
+  /// «hechos para niños»: solo IOS/ANDROID responden y cortan a ~1 min sin PO
+  /// Token), este es el `videoId` de OTRA subida de la misma canción que sí.
+  final String? substituteVideoId;
+  final String? substituteTitle;
+
   const ResolvedAudioDto({
     required this.sourceType,
     required this.urlOrPath,
@@ -33,7 +35,25 @@ class ResolvedAudioDto {
     this.itag,
     this.client,
     this.mimeType,
+    this.substituteVideoId,
+    this.substituteTitle,
   });
+
+  ResolvedAudioDto withSubstitute(String videoId, String title) =>
+      ResolvedAudioDto(
+        sourceType: sourceType,
+        urlOrPath: urlOrPath,
+        headers: headers,
+        sizeBytes: sizeBytes,
+        durationMs: durationMs,
+        loudnessDb: loudnessDb,
+        isOpus: isOpus,
+        itag: itag,
+        client: client,
+        mimeType: mimeType,
+        substituteVideoId: videoId,
+        substituteTitle: title,
+      );
 
   bool get isLocal => sourceType == AudioSourceType.localFile;
   bool get isHls => sourceType == AudioSourceType.visionOsHls;
@@ -69,9 +89,10 @@ class StreamRefusedException implements Exception {
   /// caller has to look for another upload of the same song.
   bool get isAgeGate =>
       status.startsWith('AGE_') ||
-      RegExp(r'confirm your age|age[- ]restricted|inappropriate for some users',
-              caseSensitive: false)
-          .hasMatch(reason);
+      RegExp(
+        r'confirm your age|age[- ]restricted|inappropriate for some users',
+        caseSensitive: false,
+      ).hasMatch(reason);
 
   @override
   String toString() => '$status: $reason';

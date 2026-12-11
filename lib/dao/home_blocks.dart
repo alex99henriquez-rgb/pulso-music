@@ -11,11 +11,20 @@ class HomeBlocks {
   final List<TrackDto> listenAgain;
   final List<TrackDto> quickPicks;
   final List<TrackDto> forgotten;
-  const HomeBlocks({this.listenAgain = const [], this.quickPicks = const [], this.forgotten = const []});
+
+  /// v1.0.6 «Descubrimientos para ti»: música nueva, nada del historial.
+  final List<TrackDto> discover;
+  const HomeBlocks({
+    this.listenAgain = const [],
+    this.quickPicks = const [],
+    this.forgotten = const [],
+    this.discover = const [],
+  });
 
   Set<String> get allIds => {
-        for (final t in [...listenAgain, ...quickPicks, ...forgotten]) t.id,
-      };
+    for (final t in [...listenAgain, ...quickPicks, ...forgotten, ...discover])
+      t.id,
+  };
 }
 
 /// Aproximación de «energía» de una canción a partir de lo que sabemos de
@@ -25,13 +34,52 @@ class HomeEnergy {
   HomeEnergy._();
 
   static const _hot = [
-    'remix', 'reggaeton', 'perreo', 'fiesta', 'bailar', 'baila', 'party', 'trap', 'dembow', 'electro',
-    'edm', 'dance', 'club', 'hype', 'workout', 'gym', 'rave', 'techno', 'house', 'bounce', 'banger',
-    'turn up', 'sandungueo', 'urbano', 'rock', 'punk', 'metal',
+    'remix',
+    'reggaeton',
+    'perreo',
+    'fiesta',
+    'bailar',
+    'baila',
+    'party',
+    'trap',
+    'dembow',
+    'electro',
+    'edm',
+    'dance',
+    'club',
+    'hype',
+    'workout',
+    'gym',
+    'rave',
+    'techno',
+    'house',
+    'bounce',
+    'banger',
+    'turn up',
+    'sandungueo',
+    'urbano',
+    'rock',
+    'punk',
+    'metal',
   ];
   static const _calm = [
-    'acústic', 'acustic', 'piano', 'lofi', 'lo-fi', 'chill', 'relax', 'sleep', 'dormir', 'balada',
-    'ballad', 'instrumental', 'slow', 'lento', 'unplugged', 'lullaby', 'calm',
+    'acústic',
+    'acustic',
+    'piano',
+    'lofi',
+    'lo-fi',
+    'chill',
+    'relax',
+    'sleep',
+    'dormir',
+    'balada',
+    'ballad',
+    'instrumental',
+    'slow',
+    'lento',
+    'unplugged',
+    'lullaby',
+    'calm',
   ];
 
   /// 0..1 (0.5 = neutro).
@@ -67,10 +115,18 @@ class HomeBlocksBuilder {
 
   /// Semilla de rotación: cambia con la sesión, la franja del día (6 h) y
   /// cada refresco manual.
-  static int seedFor({required int sessionSeed, required int refreshCount, required DateTime now}) {
+  static int seedFor({
+    required int sessionSeed,
+    required int refreshCount,
+    required DateTime now,
+  }) {
     final slot = now.hour ~/ 6;
     final day = now.difference(DateTime(now.year, 1, 1)).inDays;
-    return (sessionSeed * 31 + refreshCount * 7919 + slot * 104729 + day * 1299709) & 0x3fffffff;
+    return (sessionSeed * 31 +
+            refreshCount * 7919 +
+            slot * 104729 +
+            day * 1299709) &
+        0x3fffffff;
   }
 
   static HomeBlocks build({
@@ -78,6 +134,7 @@ class HomeBlocksBuilder {
     required List<TrackDto> liked,
     required List<TrackDto> discoveries,
     required List<TrackDto> forgottenPool,
+    List<TrackDto> discoverPool = const [],
     required double Function(TrackDto) affinity,
     required bool Function(TrackDto) isDisliked,
     required bool Function(TrackDto) isDownloaded,
@@ -86,6 +143,7 @@ class HomeBlocksBuilder {
     int listenAgainCount = 6,
     int quickCount = 5,
     int forgottenCount = 10,
+    int discoverCount = 8,
     int maxPerArtist = 2,
   }) {
     final rng = math.Random(seed);
@@ -93,13 +151,16 @@ class HomeBlocksBuilder {
     final energy = filter == HomeFilter.energy;
 
     bool ok(TrackDto t) =>
-        t.id.isNotEmpty && !isDisliked(t) && (!offline || t.isLocal || isDownloaded(t));
+        t.id.isNotEmpty &&
+        !isDisliked(t) &&
+        (!offline || t.isLocal || isDownloaded(t));
 
     final used = <String>{}; // ids
     final usedKeys = <String>{}; // título + artista
 
     bool free(TrackDto t) =>
-        !used.contains(t.id) && !usedKeys.contains(TrackDedupe.titleArtistKey(t));
+        !used.contains(t.id) &&
+        !usedKeys.contains(TrackDedupe.titleArtistKey(t));
     void take(TrackDto t) {
       used.add(t.id);
       usedKeys.add(TrackDedupe.titleArtistKey(t));
@@ -124,7 +185,12 @@ class HomeBlocksBuilder {
     for (final t in liked.take(80)) {
       if (!ok(t) || listenWeight.containsKey(t.id)) continue;
       listenPool.add(t);
-      listenWeight[t.id] = _w(base: 0.5, like: true, affinity: affinity(t), energy: energy ? HomeEnergy.score(t) : null);
+      listenWeight[t.id] = _w(
+        base: 0.5,
+        like: true,
+        affinity: affinity(t),
+        energy: energy ? HomeEnergy.score(t) : null,
+      );
     }
     final listenAgain = _sample(
       TrackDedupe.unique(listenPool),
@@ -155,13 +221,23 @@ class HomeBlocksBuilder {
     for (final t in liked) {
       if (!ok(t) || !free(t) || quickWeight.containsKey(t.id)) continue;
       quickPool.add(t);
-      quickWeight[t.id] = _w(base: 0.9, like: true, affinity: affinity(t), energy: energy ? HomeEnergy.score(t) : null);
+      quickWeight[t.id] = _w(
+        base: 0.9,
+        like: true,
+        affinity: affinity(t),
+        energy: energy ? HomeEnergy.score(t) : null,
+      );
     }
     for (var i = 0; i < recentPool.length; i++) {
       final t = recentPool[i];
       if (!ok(t) || !free(t) || quickWeight.containsKey(t.id)) continue;
       quickPool.add(t);
-      quickWeight[t.id] = _w(base: 0.5, like: false, affinity: affinity(t), energy: energy ? HomeEnergy.score(t) : null);
+      quickWeight[t.id] = _w(
+        base: 0.5,
+        like: false,
+        affinity: affinity(t),
+        energy: energy ? HomeEnergy.score(t) : null,
+      );
     }
     final quickPicks = _sample(
       TrackDedupe.unique(quickPool),
@@ -196,11 +272,46 @@ class HomeBlocksBuilder {
       maxPerArtist + 1,
     );
 
-    return HomeBlocks(listenAgain: listenAgain, quickPicks: quickPicks, forgotten: forgotten);
+    // ---- Descubrimientos para ti: música nueva (el pool ya excluye historial,
+    // Me gusta, descargas y «No me gusta»), rotada con la misma semilla y con
+    // tope por artista; nunca repite lo de los otros bloques.
+    final discPool = <TrackDto>[];
+    final discWeight = <String, double>{};
+    for (final t in discoverPool) {
+      if (!ok(t) || !free(t) || discWeight.containsKey(t.id)) continue;
+      discPool.add(t);
+      discWeight[t.id] = _w(
+        base: 1.0,
+        like: false,
+        affinity: affinity(t),
+        energy: energy ? HomeEnergy.score(t) : null,
+      );
+    }
+    final discover = _sample(
+      TrackDedupe.unique(discPool),
+      (t) => discWeight[t.id] ?? 0.3,
+      discoverCount,
+      rng,
+      free,
+      take,
+      maxPerArtist,
+    );
+
+    return HomeBlocks(
+      listenAgain: listenAgain,
+      quickPicks: quickPicks,
+      forgotten: forgotten,
+      discover: discover,
+    );
   }
 
   /// Peso positivo de una canción a partir de sus señales.
-  static double _w({required double base, required bool like, required double affinity, double? energy}) {
+  static double _w({
+    required double base,
+    required bool like,
+    required double affinity,
+    double? energy,
+  }) {
     var w = base;
     if (like) w *= 1.5;
     // Afinidad: sube con escuchas completas/Me gusta; baja con saltos
@@ -222,7 +333,13 @@ class HomeBlocksBuilder {
   ) {
     final keyed = <(double, TrackDto)>[
       for (final t in pool)
-        if (free(t)) (math.pow(rng.nextDouble().clamp(1e-9, 1.0), 1 / weight(t)).toDouble(), t),
+        if (free(t))
+          (
+            math
+                .pow(rng.nextDouble().clamp(1e-9, 1.0), 1 / weight(t))
+                .toDouble(),
+            t,
+          ),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
     final out = <TrackDto>[];
     final perArtist = <String, int>{};
@@ -231,7 +348,9 @@ class HomeBlocksBuilder {
       if (out.length >= count) break;
       final t = e.$2;
       if (!free(t)) continue;
-      final a = TrackDedupe.normalize(t.artists.isEmpty ? '' : t.artists.first.name);
+      final a = TrackDedupe.normalize(
+        t.artists.isEmpty ? '' : t.artists.first.name,
+      );
       if (a.isNotEmpty && (perArtist[a] ?? 0) >= maxPerArtist) {
         skipped.add(t);
         continue;

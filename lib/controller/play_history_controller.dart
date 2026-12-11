@@ -123,7 +123,9 @@ class PlayHistoryController extends ChangeNotifier {
     final key = TrackDedupe.titleArtistKey(track);
     var i = _entries.indexWhere((e) => e.track.id == track.id);
     if (i < 0 && key != '|') {
-      i = _entries.indexWhere((e) => TrackDedupe.titleArtistKey(e.track) == key);
+      i = _entries.indexWhere(
+        (e) => TrackDedupe.titleArtistKey(e.track) == key,
+      );
     }
     final plays = i >= 0 ? _entries[i].plays + 1 : 1;
     if (i >= 0) _entries.removeAt(i);
@@ -152,11 +154,13 @@ class PlayHistoryController extends ChangeNotifier {
     for (var i = 0; i < tracks.length; i++) {
       final t = tracks[i];
       if (t.isLocal || !have.add(t.id)) continue;
-      _entries.add(PlayHistoryEntry(
-        track: t,
-        lastPlayed: now.subtract(Duration(hours: 1 + i)),
-        plays: (tracks.length - i) > tracks.length * 0.66 ? 3 : 2,
-      ));
+      _entries.add(
+        PlayHistoryEntry(
+          track: t,
+          lastPlayed: now.subtract(Duration(hours: 1 + i)),
+          plays: (tracks.length - i) > tracks.length * 0.66 ? 3 : 2,
+        ),
+      );
       added++;
     }
     if (added == 0) return;
@@ -183,7 +187,10 @@ class PlayHistoryController extends ChangeNotifier {
     }
     _entries
       ..clear()
-      ..addAll(byId.values.toList()..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed)));
+      ..addAll(
+        byId.values.toList()
+          ..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed)),
+      );
     if (_entries.length > _maxEntries) {
       _entries.removeRange(_maxEntries, _entries.length);
     }

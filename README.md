@@ -20,6 +20,17 @@
 
 ---
 
+## Novedades en v1.0.6
+
+versionCode: 17
+
+1. **«Mi Pollito Amarillito» (y otros videos «hechos para niños») ya se reproducen.** Causa: YouTube rechaza esos videos para VISIONOS y ANDROID_VR («This video is not available»), y los únicos clientes que responden (IOS y ANDROID) entregan URLs sin PO Token que googlevideo corta con 403 pasado el primer minuto (~1 MiB), así que la app rechazaba todos los candidatos y mostraba «No se pudo abrir el audio directo…». Ahora, cuando ningún cliente da audio completo, se busca OTRA subida de la misma canción (mismo título; mismo artista, o de otro canal con la misma duración ±5 s), se verifica y suena esa, con un aviso. Además, si el audio no abre en el reproductor, la cadena es directo → HLS → otra subida, y solo entonces el aviso de error. La etiqueta de calidad («OPUS HQ»…) ya no se arrastra de la canción anterior.
+2. **Descubrimientos para ti:** bloque nuevo en Inicio con música NUEVA (radio de YouTube Music de tus artistas top) sin nada de tu historial, Me gusta, descargas ni «No me gusta»; rota con la sesión, la franja del día y el refresco, con tope por artista. Sin internet muestra lo último guardado, sin errores.
+3. **Por estilo y vibra:** Inicio detecta tus estilos reales (Rap conciencia, Regional / Banda, Reggaetón / Urbano, Románticas, Rock, Electrónica, Chill; los artistas de nicho se agrupan por con quién los escuchas) y los estados de ánimo «Para relajarse» y «Con energía». Al tocar uno suena una estación coherente: tus canciones de ese estilo + similares nuevas, sin mezclar otros géneros.
+4. **La cola «Siguiente» aprende de ti:** al reproducir una canción (Buscar, Inicio, Biblioteca o voz), las siguientes siguen la vibra de la actual, priorizan los artistas y canciones con más afinidad aprendida (escuchas completas, Me gusta), penalizan lo que sueles saltar, excluyen «No me gusta» y mezclan conocidas con descubrimientos nuevos.
+5. **Sin conexión → «Límite de espacio»:** ya no se queda en `0 MB`: se suman los bytes reales de los archivos descargados (sin bloquear la pantalla), se actualiza al entrar y al terminar o borrar una descarga, y se muestra `XXX MB / 16 GB` o `X.XX GB / 16 GB`.
+6. Se mantiene todo lo de v1.0.5 (voz, Perfil sin duplicados, Inicio dinámico).
+
 ## Novedades en v1.0.5
 
 1. **Reproducir una canción encontrada en Buscar.** Desde la caja probé 5 búsquedas (canciones, videos y «sin filtros», en calidad alta, normal y ahorro): todas se resolvieron en menos de 1 segundo con el mismo buscador y resolvedor de la app, y el proxy local respondió 206 con el arranque y con un salto en la mitad. El fallo solo aparece en el teléfono, así que se endureció el camino que podía quedarse sin salida:

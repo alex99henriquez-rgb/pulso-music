@@ -24,7 +24,7 @@ class StreamDao {
   final http.Client _http;
 
   StreamDao(this._api, {http.Client? client})
-      : _http = client ?? _api.httpClient;
+    : _http = client ?? _api.httpClient;
 
   /// Song search used to find another upload of an age-restricted track
   /// (wired to `YtmDao.searchTracks` in main).
@@ -50,8 +50,7 @@ class StreamDao {
       name: 'IOS',
       id: '5',
       version: '20.10.4',
-      userAgent:
-          'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+      userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
       extra: {
         'deviceMake': 'Apple',
         'deviceModel': 'iPhone16,2',
@@ -63,8 +62,7 @@ class StreamDao {
       name: 'ANDROID_VR',
       id: '28',
       version: '1.62.27',
-      userAgent:
-          'com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      userAgent: 'com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
       extra: {
         'deviceMake': 'Oculus',
         'deviceModel': 'Quest 3',
@@ -93,24 +91,107 @@ class StreamDao {
     Set<String> skipClients = const {},
     TrackDto? track,
     StreamQuality quality = StreamQuality.high,
+    bool forceSubstitute = false,
   }) async {
+    // v1.0.6: reintento final del reproductor (la subida original ya falló
+    // al abrirse con directo y con HLS): se va directo a otra subida.
+    if (forceSubstitute && track != null) {
+      final sub = await _resolveSubstitute(
+        track,
+        preferOpus: preferOpus,
+        preferHls: preferHls,
+        quality: quality,
+      );
+      if (sub != null) return sub;
+    }
     try {
-      return await _resolveAudio(videoId,
-          preferOpus: preferOpus,
-          preferHls: preferHls,
-          skipClients: skipClients,
-          quality: quality);
+      return await _resolveAudio(
+        videoId,
+        preferOpus: preferOpus,
+        preferHls: preferHls,
+        skipClients: skipClients,
+        quality: quality,
+      );
     } on StreamRefusedException catch (e, st) {
-      if (!e.isAgeGate || track == null) rethrow;
-      final sub = await _resolveSubstitute(track,
-          preferOpus: preferOpus, preferHls: preferHls, quality: quality);
+      // Restricción de edad O «este video no está disponible» (p. ej. hecho
+      // para niños: VISIONOS y ANDROID_VR lo rechazan): otra subida.
+      if (track == null || e.isBotCheck) rethrow;
+      final sub = await _resolveSubstitute(
+        track,
+        preferOpus: preferOpus,
+        preferHls: preferHls,
+        quality: quality,
+      );
+      if (sub == null) Error.throwWithStackTrace(e, st);
+      return sub;
+    } catch (e, st) {
+      // Ningún cliente entregó un stream completo (todos rechazados o
+      // cortados a ~1 min sin PO Token): otra subida de la misma canción.
+      if (track == null || !isNoFullStream(e)) rethrow;
+      final sub = await _resolveSubstitute(
+        track,
+        preferOpus: preferOpus,
+        preferHls: preferHls,
+        quality: quality,
+      );
       if (sub == null) Error.throwWithStackTrace(e, st);
       return sub;
     }
   }
 
-  /// Tries up to three other uploads of [track] (same title and artist,
-  /// similar length) and returns the first one that resolves.
+  /// true si el error significa «esta subida no tiene audio completo»
+  /// (y no «no hay internet»).
+  static bool isNoFullStream(Object e) {
+    final m = e.toString();
+    return m.contains('No se pudo abrir el audio directo') ||
+        m.contains('No se encontró stream');
+  }
+
+  /// Otras subidas de la misma canción, de la más parecida a la menos:
+  /// 1) mismo título y artista; 2) otro artista/canal pero título y duración
+  /// (±5 s) iguales. Excluye la subida original.
+  static List<TrackDto> pickSubstitutes(
+    TrackDto track,
+    Iterable<TrackDto> found, {
+    int limit = 5,
+  }) {
+    final artist = track.artists.isNotEmpty ? track.artists.first.name : '';
+    final wantTitle = _norm(track.title);
+    final wantArtist = _norm(artist);
+    if (wantTitle.isEmpty) return const [];
+    final a = track.durationSeconds;
+    final sameArtist = <TrackDto>[];
+    final other = <TrackDto>[];
+    final seen = <String>{track.id};
+    for (final t in found) {
+      if (t.isLocal || !seen.add(t.id)) continue;
+      final title = _norm(t.title);
+      if (title.isEmpty ||
+          !(title.contains(wantTitle) || wantTitle.contains(title)))
+        continue;
+      final b = t.durationSeconds;
+      final hasDur = a != null && a > 0 && b != null && b > 0;
+      final artistOk =
+          wantArtist.isEmpty ||
+          t.artists.any((x) {
+            final n = _norm(x.name);
+            return n.isNotEmpty &&
+                (n.contains(wantArtist) || wantArtist.contains(n));
+          });
+      if (artistOk) {
+        if (hasDur && (a - b).abs() > 10) continue;
+        sameArtist.add(t);
+      } else {
+        // Otro canal: solo con duración conocida y casi idéntica.
+        if (!hasDur || (a - b).abs() > 5) continue;
+        other.add(t);
+      }
+    }
+    return [...sameArtist, ...other].take(limit).toList();
+  }
+
+  /// Busca otras subidas de [track] y devuelve el primer audio completo y
+  /// verificado de ellas (o null).
   Future<ResolvedAudioDto?> _resolveSubstitute(
     TrackDto track, {
     required bool preferOpus,
@@ -120,39 +201,23 @@ class StreamDao {
     final search = substituteSearch;
     if (search == null) return null;
     final artist = track.artists.isNotEmpty ? track.artists.first.name : '';
-    List<TrackDto> found;
-    try {
-      found = await search('${track.title} $artist'.trim());
-    } catch (_) {
-      return null;
-    }
-    final wantTitle = _norm(track.title);
-    final wantArtist = _norm(artist);
-    if (wantTitle.isEmpty) return null;
-    final candidates = found.where((t) {
-      if (t.id == track.id || t.isLocal) return false;
-      final title = _norm(t.title);
-      if (!(title.contains(wantTitle) || wantTitle.contains(title))) {
-        return false;
-      }
-      if (wantArtist.isNotEmpty &&
-          !t.artists.any((a) {
-            final n = _norm(a.name);
-            return n.contains(wantArtist) || wantArtist.contains(n);
-          })) {
-        return false;
-      }
-      final a = track.durationSeconds, b = t.durationSeconds;
-      if (a != null && a > 0 && b != null && b > 0 && (a - b).abs() > 10) {
-        return false;
-      }
-      return true;
-    }).take(3);
-
-    for (final c in candidates) {
+    final found = <TrackDto>[];
+    for (final q in {'${track.title} $artist'.trim(), track.title.trim()}) {
+      if (q.isEmpty) continue;
       try {
-        return await _resolveAudio(c.id,
-            preferOpus: preferOpus, preferHls: preferHls, quality: quality);
+        found.addAll(await search(q));
+      } catch (_) {}
+      if (pickSubstitutes(track, found).isNotEmpty) break;
+    }
+    for (final c in pickSubstitutes(track, found)) {
+      try {
+        final r = await _resolveAudio(
+          c.id,
+          preferOpus: preferOpus,
+          preferHls: preferHls,
+          quality: quality,
+        );
+        return r.withSubstitute(c.id, c.title);
       } catch (_) {}
     }
     return null;
@@ -185,12 +250,19 @@ class StreamDao {
     final fast = _lastFastClient;
     final order = fast == null
         ? _clients
-        : [..._clients.where((c) => c.name == fast), ..._clients.where((c) => c.name != fast)];
+        : [
+            ..._clients.where((c) => c.name == fast),
+            ..._clients.where((c) => c.name != fast),
+          ];
     for (var round = 0; round < _clients.length; round++) {
       final Map<String, dynamic> resp;
       final _YtClient client;
       try {
-        (resp, client) = await _playerWithFallback(videoId, tried, order: order);
+        (resp, client) = await _playerWithFallback(
+          videoId,
+          tried,
+          order: order,
+        );
       } catch (e) {
         if (lastError != null) break;
         rethrow;
@@ -203,8 +275,12 @@ class StreamDao {
       // ningún cliente entrega uno válido... salvo en un REINTENTO explícito
       // ([preferHls]): ahí se intenta HLS primero, porque el directo acaba de
       // fallar en el reproductor.
-      final progressive = _extractProgressiveAudio(resp, client,
-          preferOpus: preferOpus, quality: quality);
+      final progressive = _extractProgressiveAudio(
+        resp,
+        client,
+        preferOpus: preferOpus,
+        quality: quality,
+      );
       Future<ResolvedAudioDto?> safeHls() async {
         try {
           return await _extractHlsAudio(resp, client);
@@ -218,7 +294,8 @@ class StreamDao {
       ResolvedAudioDto? hlsFallback;
       if (preferHls) {
         hlsFallback = await safeHls();
-        if (hlsFallback != null && await probeHls(hlsFallback)) return hlsFallback;
+        if (hlsFallback != null && await probeHls(hlsFallback))
+          return hlsFallback;
       }
 
       if (progressive != null) {
@@ -246,7 +323,8 @@ class StreamDao {
       }
 
       lastError = Exception(
-          'No se pudo abrir el audio directo del cliente ${client.name} (rechazado o sin respuesta)');
+        'No se pudo abrir el audio directo del cliente ${client.name} (rechazado o sin respuesta)',
+      );
     }
     if (softCandidate != null) return softCandidate;
     if (hlsCandidate != null) return hlsCandidate;
@@ -266,7 +344,8 @@ class StreamDao {
           .map((l) => l.trim())
           .firstWhere((l) => l.startsWith('http'), orElse: () => '');
       if (seg.isEmpty) return pl.body.contains('#EXT');
-      final req = http.Request('GET', Uri.parse(seg))..headers.addAll(hls.headers);
+      final req = http.Request('GET', Uri.parse(seg))
+        ..headers.addAll(hls.headers);
       final resp = await _http.send(req).timeout(const Duration(seconds: 4));
       final ok = resp.statusCode >= 200 && resp.statusCode < 300;
       unawaited(resp.stream.drain<void>().catchError((_) {}));
@@ -284,17 +363,18 @@ class StreamDao {
   }) async {
     final (resp, client) = await _playerWithFallback(videoId, const {});
     final streaming = resp['streamingData'] as Map<String, dynamic>?;
-    final formats = (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .where((f) {
-          final url = f['url'] as String?;
-          final mime = (f['mimeType'] as String? ?? '').toLowerCase();
-          return url != null &&
-              url.isNotEmpty &&
-              mime.startsWith('video/mp4') &&
-              mime.contains('avc1');
-        })
-        .toList();
+    final formats =
+        (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .where((f) {
+              final url = f['url'] as String?;
+              final mime = (f['mimeType'] as String? ?? '').toLowerCase();
+              return url != null &&
+                  url.isNotEmpty &&
+                  mime.startsWith('video/mp4') &&
+                  mime.contains('avc1');
+            })
+            .toList();
     // Wi-Fi: 720p, then 480p; mobile data: 480p. 360p/240p as last resort.
     final itags = highQuality
         ? const [136, 135, 134, 133]
@@ -324,8 +404,9 @@ class StreamDao {
   /// throttles or cuts progressive googlevideo URLs at 1 MiB.
   Future<ResolvedAudioDto> resolveHlsAudio(String videoId) async {
     // Only VISIONOS and IOS return an HLS manifest.
-    final (resp, client) =
-        await _playerWithFallback(videoId, const {'ANDROID_VR'});
+    final (resp, client) = await _playerWithFallback(videoId, const {
+      'ANDROID_VR',
+    });
     final hls = await _extractHlsAudio(resp, client);
     if (hls == null) {
       throw Exception('No hay manifiesto HLS disponible para $videoId');
@@ -344,8 +425,9 @@ class StreamDao {
     Set<String> skipClients, {
     List<_YtClient>? order,
   }) async {
-    final clients =
-        (order ?? _clients).where((c) => !skipClients.contains(c.name)).toList();
+    final clients = (order ?? _clients)
+        .where((c) => !skipClients.contains(c.name))
+        .toList();
     if (clients.isEmpty) clients.add(_clients.first);
 
     Object? firstError;
@@ -428,13 +510,18 @@ class StreamDao {
         ? math.max(0, math.min(size - 16384, 1300000))
         : 1300000;
     final results = await Future.wait([at(0), if (deep > 0) at(deep)]);
-    return combineProbe(results.first, results.length > 1 ? results[1] : ProbeResult.ok);
+    return combineProbe(
+      results.first,
+      results.length > 1 ? results[1] : ProbeResult.ok,
+    );
   }
 
   /// 403/404/410 = URL mala; cualquier otra cosa (timeout, reset, 5xx) = red.
   static ProbeResult classifyProbeError(Object e) {
     final m = e.toString();
-    if (m.contains('HTTP 403') || m.contains('HTTP 404') || m.contains('HTTP 410')) {
+    if (m.contains('HTTP 403') ||
+        m.contains('HTTP 404') ||
+        m.contains('HTTP 410')) {
       return ProbeResult.forbidden;
     }
     return ProbeResult.unreachable;
@@ -444,7 +531,8 @@ class StreamDao {
     if (start == ProbeResult.forbidden || deep == ProbeResult.forbidden) {
       return ProbeResult.forbidden;
     }
-    if (start == ProbeResult.ok && deep == ProbeResult.ok) return ProbeResult.ok;
+    if (start == ProbeResult.ok && deep == ProbeResult.ok)
+      return ProbeResult.ok;
     if (start == ProbeResult.ok) return ProbeResult.slow;
     return ProbeResult.unreachable;
   }
@@ -517,7 +605,9 @@ class StreamDao {
 
     final resp = await _http
         .post(
-          Uri.parse('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
+          Uri.parse(
+            'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+          ),
           headers: {
             'User-Agent': client.userAgent,
             'X-YouTube-Client-Name': client.id,
@@ -538,7 +628,8 @@ class StreamDao {
     final playability = json['playabilityStatus'] as Map<String, dynamic>?;
     final status = (playability?['status'] as String?) ?? 'UNPLAYABLE';
     if (status != 'OK') {
-      final reason = (playability?['reason'] as String?) ?? 'No playable stream';
+      final reason =
+          (playability?['reason'] as String?) ?? 'No playable stream';
       throw StreamRefusedException(status, reason);
     }
     return json;
@@ -572,12 +663,14 @@ class StreamDao {
     // Data saver: 249/250 = ~50/70 kbps Opus, 139 = 48 kbps HE-AAC.
     final itags = switch (quality) {
       StreamQuality.saver => const [250, 249, 139, 140, 251, 141],
-      StreamQuality.normal => preferOpus
-          ? const [140, 251, 250, 141, 139]
-          : const [140, 141, 251, 250, 139],
-      StreamQuality.high => preferOpus
-          ? const [141, 251, 140, 250, 139]
-          : const [141, 140, 251, 250, 139],
+      StreamQuality.normal =>
+        preferOpus
+            ? const [140, 251, 250, 141, 139]
+            : const [140, 141, 251, 250, 139],
+      StreamQuality.high =>
+        preferOpus
+            ? const [141, 251, 140, 250, 139]
+            : const [141, 140, 251, 250, 139],
     };
 
     for (final wanted in itags) {
@@ -591,10 +684,12 @@ class StreamDao {
         final aDef = (a['audioTrack']?['audioIsDefault'] == true) ? 1 : 0;
         final bDef = (b['audioTrack']?['audioIsDefault'] == true) ? 1 : 0;
         if (aDef != bDef) return bDef.compareTo(aDef);
-        final aRate = (a['averageBitrate'] as num?)?.toInt() ??
+        final aRate =
+            (a['averageBitrate'] as num?)?.toInt() ??
             (a['bitrate'] as num?)?.toInt() ??
             0;
-        final bRate = (b['averageBitrate'] as num?)?.toInt() ??
+        final bRate =
+            (b['averageBitrate'] as num?)?.toInt() ??
             (b['bitrate'] as num?)?.toInt() ??
             0;
         return bRate.compareTo(aRate);
@@ -619,10 +714,12 @@ class StreamDao {
 
     // Generic fallback: pick highest-bitrate audio format available
     formats.sort((a, b) {
-      final aRate = (a['averageBitrate'] as num?)?.toInt() ??
+      final aRate =
+          (a['averageBitrate'] as num?)?.toInt() ??
           (a['bitrate'] as num?)?.toInt() ??
           0;
-      final bRate = (b['averageBitrate'] as num?)?.toInt() ??
+      final bRate =
+          (b['averageBitrate'] as num?)?.toInt() ??
           (b['bitrate'] as num?)?.toInt() ??
           0;
       return bRate.compareTo(aRate);
@@ -658,14 +755,18 @@ class StreamDao {
       return null;
     }
 
-    final mediaUrl = _findHlsAudioPlaylist(masterResp.body, '234') ??
+    final mediaUrl =
+        _findHlsAudioPlaylist(masterResp.body, '234') ??
         _findHlsAudioPlaylist(masterResp.body, '233') ??
         masterUrl;
 
-    final formats = (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
-    final aac = formats.where((f) => (f['itag'] as num?)?.toInt() == 140).firstOrNull;
+    final formats =
+        (streaming?['adaptiveFormats'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+    final aac = formats
+        .where((f) => (f['itag'] as num?)?.toInt() == 140)
+        .firstOrNull;
     final durMs = int.tryParse('${aac?['approxDurationMs'] ?? ''}') ?? 0;
 
     return ResolvedAudioDto(
@@ -703,10 +804,12 @@ class StreamDao {
     final audioCfg =
         resp['playerConfig']?['audioConfig'] as Map<String, dynamic>?;
     if (audioCfg == null) return null;
-    final track = (audioCfg['trackAbsoluteLoudnessLkfs'] as num?)?.toDouble() ??
+    final track =
+        (audioCfg['trackAbsoluteLoudnessLkfs'] as num?)?.toDouble() ??
         (audioCfg['perceptualLoudnessDb'] as num?)?.toDouble();
     if (track == null) return null;
-    final target = (audioCfg['loudnessTargetLkfs'] as num?)?.toDouble() ?? -14.0;
+    final target =
+        (audioCfg['loudnessTargetLkfs'] as num?)?.toDouble() ?? -14.0;
     return track - target;
   }
 
@@ -728,7 +831,10 @@ class StreamDao {
     final mnRaw = param('mn');
     final fvip = param('fvip');
     if (mnRaw == null || fvip == null) return null;
-    final clusters = mnRaw.replaceAll('%2C', ',').replaceAll('%2c', ',').split(',');
+    final clusters = mnRaw
+        .replaceAll('%2C', ',')
+        .replaceAll('%2c', ',')
+        .split(',');
     if (clusters.length < 2) return null;
     final cluster = clusters[1];
     if (!cluster.startsWith('sn-')) return null;

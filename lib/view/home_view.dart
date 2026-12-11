@@ -1,8 +1,10 @@
 import 'pulso/glass_home_sections.dart';
+import '../controller/discovery_controller.dart';
 import '../dao/home_blocks.dart';
 import '../controller/dj_controller.dart';
 import 'offline_view.dart';
 import '../app/pulso_brand.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -76,6 +78,10 @@ class _HomeViewState extends State<HomeView>
   /// "Para ti", owned by the root shell).
   DailyMixController get _mixes => widget.mixes;
 
+  /// v1.0.6: descubrimientos y estaciones por estilo.
+  DiscoveryController? get _discovery =>
+      PulsoServices.ready ? PulsoServices.I.discovery : null;
+
   RadarController? _paraTiRadar;
 
   /// One turn of the records every 5 s while music plays.
@@ -83,7 +89,6 @@ class _HomeViewState extends State<HomeView>
     vsync: this,
     duration: const Duration(seconds: 5),
   );
-
 
   @override
   void initState() {
@@ -98,6 +103,7 @@ class _HomeViewState extends State<HomeView>
       () => _offset.value = _scroll.hasClients ? _scroll.offset : 0,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_discovery?.ensureFresh(refresh: _refreshCount));
       if (mounted &&
           widget.controller.page.shelves.isEmpty &&
           !widget.controller.loading) {
@@ -181,10 +187,6 @@ class _HomeViewState extends State<HomeView>
     if (!widget.controller.isOfflineMode) unawaited(_mixes.ensureFresh());
   }
 
-
-
-
-
   @override
   Widget build(BuildContext context) {
     final playlistCtrl = PlaylistScope.maybeOf(context);
@@ -199,6 +201,7 @@ class _HomeViewState extends State<HomeView>
           widget.profiles,
           widget.history,
           _mixes,
+          if (_discovery != null) _discovery!,
           if (playlistCtrl != null) playlistCtrl,
         ]),
         builder: (context, _) {
@@ -207,10 +210,7 @@ class _HomeViewState extends State<HomeView>
           // Songs for "Tu selección" and the mix: personalized first.
           final personal = widget.controller.personalizedShelves;
           ShelfDto? songsShelf;
-          for (final s in [
-            ...personal,
-            ...page.shelves,
-          ]) {
+          for (final s in [...personal, ...page.shelves]) {
             if (s.kind == ShelfKind.songs && s.tracks.length >= 3) {
               songsShelf = s;
               break;
@@ -218,10 +218,14 @@ class _HomeViewState extends State<HomeView>
           }
           final blocks = _homeBlocks(personal, songsShelf);
           final f = _filter;
-          final hasAnyBlock = blocks.listenAgain.isNotEmpty ||
+          final hasAnyBlock =
+              blocks.listenAgain.isNotEmpty ||
               blocks.quickPicks.isNotEmpty ||
-              blocks.forgotten.isNotEmpty;
-          final showMixes = (f == HomeFilter.all || f == HomeFilter.mixes) && _mixes.mixes.isNotEmpty;
+              blocks.forgotten.isNotEmpty ||
+              blocks.discover.isNotEmpty;
+          final showMixes =
+              (f == HomeFilter.all || f == HomeFilter.mixes) &&
+              _mixes.mixes.isNotEmpty;
 
           return Stack(
             children: [
@@ -260,7 +264,15 @@ class _HomeViewState extends State<HomeView>
                         _refreshCount++;
                         _blocksKey = null;
                       });
-                      await _loadHome(chipParams: widget.controller.activeChipParams);
+                      unawaited(
+                        _discovery?.ensureFresh(
+                          force: true,
+                          refresh: _refreshCount,
+                        ),
+                      );
+                      await _loadHome(
+                        chipParams: widget.controller.activeChipParams,
+                      );
                     },
                   ),
                   // 1 · Chips filtrables.
@@ -274,8 +286,14 @@ class _HomeViewState extends State<HomeView>
                     ),
                   ),
                   // 2 · Tarjeta compacta «Empezar DJ».
-                  if (f == HomeFilter.all || f == HomeFilter.dj || f == HomeFilter.energy)
-                    SliverToBoxAdapter(child: GlassDjCard(vibe: f == HomeFilter.energy ? DjVibe.energia : null)),
+                  if (f == HomeFilter.all ||
+                      f == HomeFilter.dj ||
+                      f == HomeFilter.energy)
+                    SliverToBoxAdapter(
+                      child: GlassDjCard(
+                        vibe: f == HomeFilter.energy ? DjVibe.energia : null,
+                      ),
+                    ),
                   if (f == HomeFilter.offline)
                     SliverToBoxAdapter(
                       child: Padding(
@@ -287,16 +305,35 @@ class _HomeViewState extends State<HomeView>
                         ),
                       ),
                     ),
+                  // v1.0.6 · Por estilo y vibra (estilos reales + estados de ánimo).
+                  if (_discovery != null &&
+                      (f == HomeFilter.all || f == HomeFilter.dj)) ...[
+                    const GlassSectionTitle('Por estilo y vibra').asSliver,
+                    SliverToBoxAdapter(
+                      child: GlassStyleRow(discovery: _discovery!),
+                    ),
+                  ],
                   // 3 · Volver a escuchar (grilla 3×2).
                   if (blocks.listenAgain.length >= 3 &&
-                      (f == HomeFilter.all || f == HomeFilter.offline || f == HomeFilter.energy)) ...[
+                      (f == HomeFilter.all ||
+                          f == HomeFilter.offline ||
+                          f == HomeFilter.energy)) ...[
                     GlassSectionTitle(
-                      f == HomeFilter.offline ? 'Volver a escuchar · sin conexión' : 'Volver a escuchar',
+                      f == HomeFilter.offline
+                          ? 'Volver a escuchar · sin conexión'
+                          : 'Volver a escuchar',
                     ).asSliver,
-                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: blocks.listenAgain, player: widget.player)),
+                    SliverToBoxAdapter(
+                      child: ListenAgainGrid(
+                        tracks: blocks.listenAgain,
+                        player: widget.player,
+                      ),
+                    ),
                   ],
                   // 4 · Selecciones rápidas (5 filas).
-                  if (blocks.quickPicks.length >= 2 && f != HomeFilter.mixes && f != HomeFilter.forgotten) ...[
+                  if (blocks.quickPicks.length >= 2 &&
+                      f != HomeFilter.mixes &&
+                      f != HomeFilter.forgotten) ...[
                     const GlassSectionTitle('Selecciones rápidas').asSliver,
                     SliverToBoxAdapter(
                       child: QuickPicksList(
@@ -320,11 +357,53 @@ class _HomeViewState extends State<HomeView>
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: Text('De tus favoritos antiguos',
-                            style: TextStyle(color: Color(0x99FFFFFF), fontSize: 13)),
+                        child: Text(
+                          'De tus favoritos antiguos',
+                          style: TextStyle(
+                            color: Color(0x99FFFFFF),
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     ),
-                    SliverToBoxAdapter(child: GlassTrackCarousel(tracks: blocks.forgotten, player: widget.player)),
+                    SliverToBoxAdapter(
+                      child: GlassTrackCarousel(
+                        tracks: blocks.forgotten,
+                        player: widget.player,
+                      ),
+                    ),
+                  ],
+                  // v1.0.6 · Descubrimientos para ti: música nueva, sin nada de tu historial.
+                  if (blocks.discover.length >= 3 &&
+                      (f == HomeFilter.all ||
+                          f == HomeFilter.energy ||
+                          f == HomeFilter.dj)) ...[
+                    GlassSectionTitle(
+                      'Descubrimientos para ti',
+                      action: 'Reproducir',
+                      onAction: () => widget.player.playEndlessSession(
+                        blocks.discover,
+                        title: 'Descubrimientos para ti',
+                      ),
+                    ).asSliver,
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: Text(
+                          'Música nueva cerca de lo que más escuchas',
+                          style: TextStyle(
+                            color: Color(0x99FFFFFF),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: GlassTrackCarousel(
+                        tracks: blocks.discover,
+                        player: widget.player,
+                      ),
+                    ),
                   ],
                   if (showMixes) ...[
                     GlassSectionTitle(
@@ -338,7 +417,10 @@ class _HomeViewState extends State<HomeView>
                             downloads: widget.downloads,
                             profiles: widget.profiles,
                             mixes: _mixes,
-                            radar: _paraTiRadar ??= RadarController(widget.ytmDao, widget.profiles),
+                            radar: _paraTiRadar ??= RadarController(
+                              widget.ytmDao,
+                              widget.profiles,
+                            ),
                           ),
                         ),
                       ),
@@ -358,10 +440,10 @@ class _HomeViewState extends State<HomeView>
                       child: GlassEmptyNote(
                         f == HomeFilter.offline
                             ? 'Aún no tienes canciones descargadas que mostrar aquí. '
-                                'Descarga tus favoritas para escucharlas sin conexión.'
+                                  'Descarga tus favoritas para escucharlas sin conexión.'
                             : widget.history.loaded
-                                ? 'Escucha algunas canciones y tu Inicio se llenará con lo que más te gusta.'
-                                : 'Preparando tu Inicio…',
+                            ? 'Escucha algunas canciones y tu Inicio se llenará con lo que más te gusta.'
+                            : 'Preparando tu Inicio…',
                       ),
                     ),
                   const SliverToBoxAdapter(child: SizedBox(height: 140)),
@@ -403,16 +485,19 @@ class _HomeViewState extends State<HomeView>
     ]);
     // Descubrimientos relacionados: lo armado con tus gustos + tus mixes.
     final discoveries = TrackDedupe.unique([
-      if (songsShelf != null && personal.contains(songsShelf)) ...songsShelf.tracks,
+      if (songsShelf != null && personal.contains(songsShelf))
+        ...songsShelf.tracks,
       for (final sh in personal)
         if (sh.kind == ShelfKind.songs) ...sh.tracks,
       for (final m in _mixes.mixes) ...m.tracks.take(12),
     ]);
     final forgotten = _forgottenHits(limit: 60);
+    final discoverPool = _discovery?.freshPool ?? const <TrackDto>[];
 
-    final key = '${widget.profiles.activeProfileId}|$_filter|$_refreshCount|'
-        '${recentAll.isNotEmpty}|${liked.isNotEmpty}|${discoveries.isNotEmpty}|${forgotten.isNotEmpty}|'
-        '${_mixes.mixes.length}|${widget.downloads.downloads.length ~/ 25}';
+    final key =
+        '${widget.profiles.activeProfileId}|$_filter|$_refreshCount|'
+        '${recentAll.isNotEmpty}|${liked.isNotEmpty}|${discoveries.isNotEmpty}|${forgotten.isNotEmpty}|${discoverPool.length}|${discoverPool.isEmpty ? '' : discoverPool.first.id}|'
+        '${TasteSignals.I.completes ~/ 6}|${TasteSignals.I.skips ~/ 6}|${_mixes.mixes.length}|${widget.downloads.downloads.length ~/ 25}';
     if (_blocks != null && _blocksKey == key) return _blocks!;
     final seed = HomeBlocksBuilder.seedFor(
       sessionSeed: _sessionSeed,
@@ -425,6 +510,7 @@ class _HomeViewState extends State<HomeView>
       liked: liked,
       discoveries: discoveries,
       forgottenPool: forgotten,
+      discoverPool: discoverPool,
       affinity: signals.affinity,
       isDisliked: (t) => signals.isDisliked(t.id),
       isDownloaded: (t) => widget.downloads.isDownloaded(t.id),
@@ -434,7 +520,6 @@ class _HomeViewState extends State<HomeView>
     _blocksKey = key;
     return _blocks!;
   }
-
 
   List<TrackDto> _forgottenHits({int limit = 30}) {
     if (!PulsoServices.ready) return const [];
@@ -451,13 +536,14 @@ class _HomeViewState extends State<HomeView>
       liked: liked,
       ytmHistory: s.account.historyTracks,
       pulsoHistory: [for (final e in entries) (e.track, e.plays, e.lastPlayed)],
-      recentPulsoIds: {for (final e in entries) if (e.lastPlayed.isAfter(cut)) e.track.id},
+      recentPulsoIds: {
+        for (final e in entries)
+          if (e.lastPlayed.isAfter(cut)) e.track.id,
+      },
       isDisliked: (id) => TasteSignals.I.isDisliked(id),
       limit: limit,
     );
   }
-
-
 
   List<Widget> _topActions(BuildContext context) => [
     ProfileAvatarButton(
@@ -509,11 +595,8 @@ class _HomeViewState extends State<HomeView>
     ),
   ];
 
-
-
   /// Offline Home experience: shows the active profile's custom playlists,
   /// downloaded albums, and downloaded songs ready to play with zero internet.
-
 }
 
 /// Pinned top bar: transparent over the greeting, frosted glass with a small
