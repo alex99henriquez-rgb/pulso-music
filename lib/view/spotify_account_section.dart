@@ -10,6 +10,7 @@ import '../controller/spotify_account_controller.dart';
 import '../dto/spotify_import_dto.dart';
 import 'pulso/pulso_widgets.dart';
 import 'spotify_import_view.dart';
+import '../dao/spotify_login_policy.dart';
 
 const Color _spotifyGreen = Color(0xFF1DB954);
 
@@ -541,10 +542,10 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
   bool _done = false;
   int _progress = 0;
 
-  /// v1.0.2: Chrome de escritorio. Con el agente móvil, open.spotify.com
-  /// mostraba «Reproducción deshabilitada» y no cargaba el reproductor web.
-  static const _ua =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  /// v1.0.3: el mismo agente que el login de YouTube Music (Chrome para
+  /// Android sin «wv»). El agente de escritorio de v1.0.2 hacía que Google
+  /// bloqueara «Continuar con Google» («navegador o app no seguros»).
+  static const _ua = SpotifyLoginPolicy.userAgent;
   int _polls = 0;
 
   // Engancha fetch/XHR para leer el encabezado Authorization del reproductor
@@ -585,14 +586,40 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
-        onPageStarted: (_) => _inject(),
-        onPageFinished: (_) => _inject(),
+        // Todo http/https se queda dentro del WebView (el flujo de Google
+        // no se pierde); solo se bloquean esquemas externos (intent://…).
+        onNavigationRequest: (req) => SpotifyLoginPolicy.allowNavigation(req.url)
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+        onPageStarted: (url) {
+          _noteUrl(url);
+          _inject();
+        },
+        onPageFinished: (url) {
+          _noteUrl(url);
+          _inject();
+          unawaited(_checkCookie());
+        },
+        onUrlChange: (c) {
+          _noteUrl(c.url);
+          unawaited(_checkCookie());
+        },
       ));
     unawaited(_prepareSpotify());
   }
 
   bool _spReady = false;
   String? _initialDc;
+  bool _sawGoogle = false;
+  bool _returnedFromGoogle = false;
+
+  void _noteUrl(String? url) {
+    if (SpotifyLoginPolicy.isGoogleHost(url)) {
+      _sawGoogle = true;
+    } else if (_sawGoogle && SpotifyLoginPolicy.isSpotifyHost(url)) {
+      _returnedFromGoogle = true;
+    }
+  }
 
   /// v1.0.2: limpiar SIEMPRE cookies, caché y almacenamiento antes del login.
   Future<void> _prepareSpotify() async {
@@ -600,7 +627,7 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
     await WebViewSessionDao.clearController(_web);
     final c = await SpotifyAccountController.readWebViewCookies();
     _initialDc = c == null ? null : SpotifyAccountController.spDcFrom(c);
-    await _web.loadRequest(Uri.parse(SpotifyAccountController.webUrl));
+    await _web.loadRequest(Uri.parse(SpotifyLoginPolicy.loginUrl));
     _spReady = true;
     _poll = Timer.periodic(const Duration(seconds: 2), (_) {
       _inject();
@@ -635,8 +662,17 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
       final t = res.toString().replaceAll('"', '').trim();
       if (t.length > 40 && t != 'null') bearer = t;
     } catch (_) {}
-    // Dar un par de vueltas para capturar también el token; luego basta sp_dc.
-    if (bearer == null && _polls < 3) return;
+    // Con token, o al volver de Google, basta sp_dc (el token sale de
+    // sp_dc + TOTP). Si no, se esperan un par de vueltas por si aparece.
+    if (!SpotifyLoginPolicy.shouldConnect(
+      dc: dc,
+      initialDc: _initialDc,
+      hasBearer: bearer != null,
+      polls: _polls,
+      returnedFromGoogle: _returnedFromGoogle,
+    )) {
+      return;
+    }
     if (_done) return;
     _done = true;
     _poll?.cancel();
@@ -695,7 +731,7 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
                 color: const Color(0xFF14141C),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 child: const Text(
-                  'Inicia sesión. Cuando veas tu inicio de Spotify, toca cualquier playlist si no se conecta solo.',
+                  'Inicia sesión con «Continuar con Google» o con tu correo. Al volver a Spotify, la cuenta se conecta sola.',
                   style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5),
                 ),
               ),

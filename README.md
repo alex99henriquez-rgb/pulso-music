@@ -20,6 +20,16 @@
 
 ---
 
+## Novedades en v1.0.3
+
+1. **Corregido: «Continuar con Google» en Spotify.** Google mostraba «No puedes acceder — Es posible que no sean seguros este navegador o la app» porque el inicio de sesión de Spotify usaba un agente de Chrome de escritorio (Windows) dentro del navegador de Android. Ahora usa el mismo agente que el inicio de sesión de YouTube Music (Chrome para Android), que Google sí acepta.
+2. **Conexión automática al volver de Google.** El login de Spotify abre directamente la página de inicio de sesión de Spotify. En cuanto aparece la cookie de sesión `sp_dc` al volver de Google a Spotify, la cuenta se conecta sola, sin esperar a que cargue el reproductor web. Después la sincronización obtiene el token con `sp_dc`.
+3. **El flujo de Google se queda dentro de Pulso.** Las páginas http/https (Google y Spotify) siempre se abren en el mismo navegador interno, incluidas las ventanas emergentes (`target="_blank"` / `window.open`). Solo se bloquean los enlaces que intentan abrir otra app.
+4. **Se lee la sesión en todos los sitios de Spotify** (open.spotify.com, accounts.spotify.com y www.spotify.com), por si la cookie quedó solo en uno de ellos.
+5. Se mantienen todas las funciones y correcciones de v1.0.2.
+
+versionName: 1.0.3 · versionCode: 14 · Firmada con la misma llave que v1.0.0, v1.0.1 y v1.0.2 (se instala encima, sin desinstalar).
+
 ## Novedades en v1.0.2
 
 1. **Nuevo diseño #6 «YT Music + Vidrio adaptativo».** Fondo carbón profundo, superficies de vidrio translúcido con bordes finos, acentos violeta/fucsia suave y verde claro para «Descargado». Se conservan todas las funciones y datos.

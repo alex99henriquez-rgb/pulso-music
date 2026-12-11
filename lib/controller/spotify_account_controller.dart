@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dao/account_merge.dart';
 import '../dao/spotify_web_dao.dart';
+import '../dao/spotify_login_policy.dart';
 import '../dao/webview_session_dao.dart';
 import '../dao/spotify_import_dao.dart';
 import '../dao/taste_dao.dart';
@@ -76,11 +77,15 @@ class SpotifyAccountController extends ChangeNotifier {
 
   /// Cookies del WebView para open.spotify.com.
   static Future<String?> readWebViewCookies() async {
-    try {
-      return await _cookies.invokeMethod<String>('get', {'url': webUrl});
-    } catch (_) {
-      return null;
+    // v1.0.3: leer también accounts.spotify.com y unir, por si `sp_dc`
+    // quedó solo ahí al volver de «Continuar con Google».
+    final found = <String?>[];
+    for (final url in SpotifyLoginPolicy.cookieUrls) {
+      try {
+        found.add(await _cookies.invokeMethod<String>('get', {'url': url}));
+      } catch (_) {}
     }
+    return SpotifyLoginPolicy.mergeCookies(found);
   }
 
   SpotifyAccountController(this._ytm, this._playlists, this._downloads);
