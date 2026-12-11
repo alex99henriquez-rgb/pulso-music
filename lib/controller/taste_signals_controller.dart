@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dto/track_dto.dart';
 import 'download_controller.dart';
+import 'smart_download_controller.dart';
 import 'player_controller.dart';
 import 'playlist_controller.dart';
 import 'profile_controller.dart';
@@ -76,6 +77,8 @@ class TasteSignalsController extends ChangeNotifier {
     if (durMs <= 0) return;
     final fraction = (_maxPos.inMilliseconds / durMs).clamp(0.0, 1.0);
     lastSignal = TasteSignals.I.recordListen(t, fraction: fraction, seconds: _maxPos.inSeconds);
+    // Descarga inteligente: escucha REAL (los saltos hacia el final no cuentan).
+    SmartDownloadController.I.onListen(t, fraction);
     _track = null;
   }
 
@@ -98,19 +101,49 @@ class TasteSignalsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// "No me gusta": no se vuelve a recomendar; si es la que suena, pasa a la
-  /// siguiente.
+  /// "No me gusta": no se vuelve a recomendar (queda guardado aunque se
+  /// reinicie la app), se quita de la cola del DJ y, si es la que suena, pasa
+  /// a la siguiente. NUNCA borra el archivo descargado. Se puede deshacer.
   Future<void> toggleDislike(TrackDto t) async {
     final disliked = !isDisliked(t);
     TasteSignals.I.setDisliked(t, disliked);
+    var wasFavorite = false;
     if (disliked && _playlists.isFavorite(t.id)) {
+      wasFavorite = true;
       await _playlists.toggleFavorite(t);
     }
+    var wasPlaying = false;
+    var removed = const <int>[];
+    if (disliked) {
+      removed = _player.removeUpcoming(t.id);
+      wasPlaying = _player.currentTrack?.id == t.id;
+      _lastDislike = (t, wasFavorite, wasPlaying || removed.isNotEmpty);
+    } else {
+      _lastDislike = null;
+    }
     notifyListeners();
-    if (disliked && _player.currentTrack?.id == t.id) {
+    if (disliked && wasPlaying) {
       _track = null; // ya contó como "No me gusta"
       await _player.skipNext();
     }
+  }
+
+  (TrackDto, bool, bool)? _lastDislike;
+
+  /// Hay un "No me gusta" reciente que se puede deshacer.
+  bool get canUndoDislike => _lastDislike != null;
+
+  /// «Deshacer»: quita el No me gusta, devuelve el favorito y la vuelve a
+  /// poner a continuación en la cola si estaba en ella.
+  Future<void> undoDislike() async {
+    final last = _lastDislike;
+    if (last == null) return;
+    _lastDislike = null;
+    final (t, wasFavorite, inQueue) = last;
+    TasteSignals.I.setDisliked(t, false);
+    if (wasFavorite && !_playlists.isFavorite(t.id)) await _playlists.toggleFavorite(t);
+    if (inQueue) _player.insertNext(t);
+    notifyListeners();
   }
 
   void blockArtist(String name, bool blocked) {

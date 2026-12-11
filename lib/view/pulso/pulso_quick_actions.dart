@@ -2,6 +2,9 @@ import 'package:flutter/cupertino.dart';
 
 import '../../app/pulso_brand.dart';
 import '../../app/pulso_services.dart';
+import '../../controller/cloud_sync_controller.dart';
+import '../cloud_account_view.dart';
+import '../offline_view.dart';
 import '../../dto/spotify_import_dto.dart';
 import '../artist_picker_view.dart';
 import '../dj_pulso_view.dart';
@@ -19,7 +22,7 @@ class PulsoQuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = PulsoServices.I;
     return ListenableBuilder(
-      listenable: Listenable.merge([s.dj, s.account, s.spotify]),
+      listenable: Listenable.merge([s.dj, s.account, s.spotify, s.downloads, CloudSyncController.I]),
       builder: (context, _) {
         final items = <_QuickItem>[
           _QuickItem(
@@ -28,6 +31,13 @@ class PulsoQuickActions extends StatelessWidget {
             CupertinoIcons.waveform_circle_fill,
             const [PulsoBrand.coral, PulsoBrand.fuchsia],
             () => DjPulsoView.open(context),
+          ),
+          _QuickItem(
+            'Sin conexión',
+            '${s.downloads.downloads.length} listas · Descarga inteligente',
+            CupertinoIcons.arrow_down_circle_fill,
+            const [Color(0xFF34D399), Color(0xFF0EA5E9)],
+            () => OfflineView.open(context),
           ),
           _QuickItem(
             'Importar playlist',
@@ -58,6 +68,13 @@ class PulsoQuickActions extends StatelessWidget {
             () => YtmAccountView.open(context, tab: 1),
           ),
           _QuickItem(
+            'Nube',
+            CloudSyncController.I.signedIn ? 'Respaldo activo' : 'Opcional',
+            CupertinoIcons.cloud_fill,
+            const [Color(0xFF60A5FA), PulsoBrand.violet],
+            () => CloudAccountView.open(context),
+          ),
+          _QuickItem(
             'Tus artistas',
             'Afina tus recomendaciones',
             CupertinoIcons.person_2_fill,
@@ -65,7 +82,38 @@ class PulsoQuickActions extends StatelessWidget {
             () => ArtistPickerView.open(context, ytmDao: s.ytm, profiles: s.profiles),
           ),
         ];
-        return SizedBox(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Botón grande y visible «Empezar DJ».
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: GestureDetector(
+                onTap: () {
+                  s.dj.start();
+                  DjPulsoView.open(context);
+                },
+                child: Container(
+                  height: 64,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [PulsoBrand.coral, PulsoBrand.fuchsia, PulsoBrand.violet]),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      s.dj.building
+                          ? const CupertinoActivityIndicator(color: CupertinoColors.white)
+                          : const Icon(CupertinoIcons.play_circle_fill, color: CupertinoColors.white, size: 30),
+                      const SizedBox(width: 10),
+                      const Text('Empezar DJ',
+                          style: TextStyle(color: CupertinoColors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
           height: 96,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
@@ -74,6 +122,8 @@ class PulsoQuickActions extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, i) => _QuickTile(item: items[i]),
           ),
+        ),
+          ],
         );
       },
     );

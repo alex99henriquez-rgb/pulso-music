@@ -320,6 +320,56 @@ void showPulsoToast(BuildContext context, String text, {IconData icon = Cupertin
   });
 }
 
+/// Aviso con botón de acción (p. ej. «Deshacer»), visible 4 s.
+void showPulsoUndoToast(BuildContext context, String text, VoidCallback onUndo,
+    {String action = 'Deshacer', IconData icon = CupertinoIcons.hand_thumbsdown_fill}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => Positioned(
+      left: 16,
+      right: 16,
+      bottom: MediaQuery.paddingOf(ctx).bottom + 150,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: const Color(0xF21E1B2B),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: PulsoBrand.cardBorder),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: PulsoBrand.coral, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(text,
+                  style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 14,
+                      decoration: TextDecoration.none,
+                      fontWeight: FontWeight.w500)),
+            ),
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              onPressed: () {
+                if (entry.mounted) entry.remove();
+                onUndo();
+              },
+              child: Text(action,
+                  style: const TextStyle(color: PulsoBrand.coral, fontWeight: FontWeight.w700, fontSize: 15)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  Future<void>.delayed(const Duration(seconds: 4), () {
+    if (entry.mounted) entry.remove();
+  });
+}
+
 /// Formatea minutos como "12 h 30 min" / "45 min".
 String pulsoMinutes(int minutes) {
   if (minutes < 60) return '$minutes min';

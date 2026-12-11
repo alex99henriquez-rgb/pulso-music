@@ -1,4 +1,8 @@
 import '../app/pulso_services.dart';
+import '../controller/cloud_sync_controller.dart';
+import '../controller/smart_download_controller.dart';
+import 'cloud_account_view.dart';
+import 'offline_view.dart';
 import 'artist_picker_view.dart';
 import 'backup_json_view.dart';
 import 'dj_pulso_view.dart';
@@ -504,6 +508,20 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 child: Column(
                   children: [
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.cloud, color: AppleMusicTheme.accent),
+                      title: Text('Cuenta en la nube', style: TextStyle(color: primary)),
+                      additionalInfo: Text(CloudSyncController.I.signedIn ? 'Conectada' : 'Opcional'),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => CloudAccountView.open(context),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.arrow_down_circle, color: AppleMusicTheme.accent),
+                      title: Text('Sin conexión y Descarga inteligente', style: TextStyle(color: primary)),
+                      additionalInfo: Text(SmartDownloadController.I.enabled ? 'Activa' : 'Apagada'),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => OfflineView.open(context),
+                    ),
                     CupertinoListTile(
                       leading: const Icon(CupertinoIcons.music_note_2, color: AppleMusicTheme.accent),
                       title: Text('YouTube Music', style: TextStyle(color: primary)),

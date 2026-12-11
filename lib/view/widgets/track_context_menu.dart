@@ -1,4 +1,5 @@
 import '../../app/pulso_services.dart';
+import '../pulso/pulso_widgets.dart';
 import '../../dao/taste_signals_dao.dart';
 import 'dart:ui';
 
@@ -183,7 +184,12 @@ Future<void> showTrackContextMenu(
                                     : CupertinoIcons.hand_thumbsdown,
                                 onTap: () {
                                   Navigator.pop(ctx);
-                                  PulsoServices.I.taste.toggleDislike(track);
+                                  final taste = PulsoServices.I.taste;
+                                  final willDislike = !taste.isDisliked(track);
+                                  taste.toggleDislike(track);
+                                  if (willDislike && context.mounted) {
+                                    showPulsoUndoToast(context, 'No me gusta: fuera de tus recomendaciones', taste.undoDislike);
+                                  }
                                 },
                               ),
                               if (track.artists.isNotEmpty && track.artists.first.name.trim().isNotEmpty) ...[

@@ -1350,7 +1350,7 @@ class _LikeDislike extends StatelessWidget {
                 HapticFeedback.lightImpact();
                 final willDislike = !disliked;
                 taste.toggleDislike(track);
-                if (willDislike) showPulsoToast(context, 'No te la volveremos a recomendar', icon: CupertinoIcons.hand_thumbsdown_fill);
+                if (willDislike) showPulsoUndoToast(context, 'No te la volveremos a recomendar (el archivo no se borra)', taste.undoDislike);
               },
               child: Icon(
                 disliked ? CupertinoIcons.hand_thumbsdown_fill : CupertinoIcons.hand_thumbsdown,

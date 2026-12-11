@@ -310,6 +310,32 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pulso: quita de lo que viene TODAS las apariciones de [trackId]
+  /// (no la que suena). Devuelve las posiciones quitadas (para Deshacer).
+  List<int> removeUpcoming(String trackId) {
+    final removed = <int>[];
+    for (var i = _queue.length - 1; i > _currentIndex; i--) {
+      if (_queue[i].id == trackId) {
+        _queue.removeAt(i);
+        removed.add(i);
+      }
+    }
+    if (removed.isNotEmpty) {
+      if (_shuffle) _pickShuffleNext();
+      notifyListeners();
+    }
+    return removed.reversed.toList();
+  }
+
+  /// Pulso: vuelve a poner [track] justo después de la que suena.
+  void insertNext(TrackDto track) {
+    if (_queue.isEmpty) return;
+    final at = (_currentIndex + 1).clamp(0, _queue.length);
+    _queue.insert(at, track);
+    if (_shuffle) _pickShuffleNext();
+    notifyListeners();
+  }
+
   /// Limpia lo que viene después de la canción actual.
   void clearUpNext() {
     if (_currentIndex < 0 || _currentIndex >= _queue.length) return;

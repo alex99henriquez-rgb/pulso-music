@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../app/pulso_services.dart';
+import '../dao/network_dao.dart';
 import '../dao/playlist_dao.dart';
 import '../dao/taste_dao.dart';
 import '../dao/taste_signals_dao.dart';
@@ -38,6 +40,13 @@ enum DjMixPreset {
 
 /// Ambientes de las sesiones DJ (estilo "DJ" de Spotify).
 enum DjVibe {
+  mezcla(
+    'Tu mezcla',
+    'Favoritas, olvidadas y descubrimientos',
+    CupertinoIcons.play_circle_fill,
+    [Color(0xFFFF4D6D), Color(0xFF7C3AED)],
+    [],
+  ),
   energia(
     'Energía',
     'Para moverte y entrenar',
@@ -133,19 +142,39 @@ class DjController extends ChangeNotifier {
     return startVibe(options[_rng.nextInt(options.length)]);
   }
 
+  /// «Empezar DJ»: la mezcla personal (favoritas + hace rato no escuchadas
+  /// + descubrimientos).
+  Future<void> start() => startVibe(DjVibe.mezcla);
+
+  /// La sesión actual va sin internet (solo canciones en el teléfono).
+  bool _offline = false;
+  bool get offline => _offline;
+
+  /// Aviso de poca variedad sin conexión.
+  String? _notice;
+  String? get notice => _notice;
+
   Future<void> startVibe(DjVibe vibe) async {
     final gen = ++_gen;
+    _notice = null;
     _vibe = vibe;
     _building = true;
     _error = null;
     _announcement = null;
     notifyListeners();
     try {
-      final tracks = await _buildSession(vibe);
+      final net = await NetworkDao.status();
+      _offline = !net.connected;
+      final tracks = _offline ? _offlineSession(vibe) : spaceArtists(await _buildSession(vibe));
       if (gen != _gen) return;
       if (tracks.isEmpty) {
-        _error = 'No pude armar la sesión. Revisa tu conexión e intenta de nuevo.';
+        _error = _offline
+            ? 'Sin internet y sin canciones descargadas: descarga algunas (o activa Descarga inteligente) para usar el DJ sin conexión.'
+            : 'No pude armar la sesión. Revisa tu conexión e intenta de nuevo.';
         return;
+      }
+      if (_offline && tracks.length < 12) {
+        _notice = 'Sin conexión solo hay ${tracks.length} canciones en el teléfono: la sesión será corta.';
       }
       // Una mezcla suave por defecto si el mezclador estaba apagado.
       if (_player.settings.crossfadeSeconds == 0 && vibe != DjVibe.chill) {
@@ -154,7 +183,12 @@ class DjController extends ChangeNotifier {
         _player.setCrossfade(DjMixPreset.suave.seconds);
       }
       _announcement = _phrase(vibe, tracks);
-      await _player.playEndlessSession(tracks, title: 'DJ Pulso · ${vibe.label}');
+      if (_offline) {
+        // Sin internet: nada de radio infinita (no hay de dónde cargar).
+        await _player.playQueue(tracks);
+      } else {
+        await _player.playEndlessSession(tracks, title: 'DJ Pulso · ${vibe.label}');
+      }
       unawaited(_saveLastVibe(vibe));
     } catch (_) {
       if (gen == _gen) {
@@ -239,6 +273,29 @@ class DjController extends ChangeNotifier {
     final pools = <List<TrackDto>>[];
 
     switch (vibe) {
+      case DjVibe.mezcla:
+        // 1) favoritas, 2) hace rato no escuchadas, 3) descubrimientos.
+        final fav = personal.take(25).toList()..shuffle(_rng);
+        pools.add(fav);
+        final cutoff = DateTime.now().subtract(const Duration(days: 14));
+        final forgotten = _history.entries
+            .where((e) => e.lastPlayed.isBefore(cutoff) && !e.track.isLocal && e.plays >= 1)
+            .map((e) => e.track)
+            .toList()
+          ..shuffle(_rng);
+        pools.add(TasteSignals.I.filter(forgotten).take(15).toList());
+        final known = {...personal.map((t) => t.id), ..._history.entries.map((e) => e.track.id)};
+        final fresh = <TrackDto>[];
+        for (final seed in fav.take(3)) {
+          fresh.addAll((await _radio(seed, limit: 20)).where((t) => !known.contains(t.id)));
+        }
+        fresh.shuffle(_rng);
+        pools.add(fresh);
+        if (fav.length < 5) {
+          for (final a in _topArtists(3)) {
+            pools.add(await _search(a, take: 6));
+          }
+        }
       case DjVibe.favoritas:
         // Las 30 con más afinidad, en orden variado.
         final mine = personal.take(30).toList()..shuffle(_rng);
@@ -319,6 +376,7 @@ class DjController extends ChangeNotifier {
         .toList();
     final who = artists.isEmpty ? '' : ' con ${artists.join(', ')}';
     return switch (vibe) {
+      DjVibe.mezcla => 'Tu mezcla: favoritas, algunas que hace rato no escuchas y descubrimientos$who. Arrancamos con "${first.title}".',
       DjVibe.energia => '¡Subimos la energía! Arrancamos con "${first.title}"$who y no paramos.',
       DjVibe.chill => 'Bajamos las luces. Empieza "${first.title}" y seguimos tranquilos$who.',
       DjVibe.nostalgia => 'Viaje al pasado: "${first.title}" abre una sesión de recuerdos$who.',
@@ -326,6 +384,43 @@ class DjController extends ChangeNotifier {
       DjVibe.favoritas => 'Puras favoritas tuyas, mezcladas sin pausa. Empezamos con "${first.title}".',
       DjVibe.fiesta => '¡Modo Fiesta activado! "${first.title}" abre la pista$who.',
     };
+  }
+
+  /// Sesión SIN internet: solo canciones descargadas o locales que existen
+  /// en el disco, sin "No me gusta", mezcladas y sin repetir.
+  List<TrackDto> _offlineSession(DjVibe vibe) {
+    final signals = TasteSignals.I;
+    final seen = <String>{};
+    final all = <TrackDto>[];
+    try {
+      for (final d in PulsoServices.I.downloads.downloads) {
+        if (File(d.audioPath).existsSync() && seen.add(d.track.id)) all.add(d.track);
+      }
+    } catch (_) {}
+    for (final e in _history.entries) {
+      final t = e.track;
+      if (t.isLocal && File(t.id).existsSync() && seen.add(t.id)) all.add(t);
+    }
+    final ok = all.where((t) => !signals.isDisliked(t.id) && !signals.isBlocked(t)).toList();
+    // Favoritas primero en "Tus favoritas", el resto bien mezclado.
+    final ranked = vibe == DjVibe.favoritas ? signals.rank(ok) : (ok..shuffle(_rng));
+    return spaceArtists(ranked);
+  }
+
+  /// Reordena para no repetir artista seguido cuando hay alternativas, y
+  /// quita canciones repetidas (misma sesión = cada canción una vez).
+  static List<TrackDto> spaceArtists(List<TrackDto> input) {
+    String artist(TrackDto t) => t.artists.isEmpty ? '' : t.artists.first.name.trim().toLowerCase();
+    final seen = <String>{};
+    final pending = [for (final t in input) if (seen.add(t.id)) t];
+    final out = <TrackDto>[];
+    while (pending.isNotEmpty) {
+      final prev = out.isEmpty ? null : artist(out.last);
+      var idx = pending.indexWhere((t) => prev == null || artist(t) != prev || artist(t).isEmpty);
+      if (idx < 0) idx = 0; // no hay alternativa: se permite
+      out.add(pending.removeAt(idx));
+    }
+    return out;
   }
 
   // ------------------------------------------------------------ Persistencia

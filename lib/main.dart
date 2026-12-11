@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'controller/cloud_sync_controller.dart';
+import 'controller/smart_download_controller.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -246,6 +248,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await _tasteController.init();
     unawaited(_accountController.init());
     unawaited(_spotifyController.init());
+    unawaited(CloudSyncController.I.init());
+    unawaited(SmartDownloadController.I.init());
     await EasterEggDao.load();
     _telemetryDao.start();
     unawaited(_noticeController.start());

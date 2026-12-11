@@ -8,12 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/pulso_brand.dart';
-import '../app/pulso_services.dart';
-import '../dao/playback_settings_dao.dart';
-import '../dao/taste_dao.dart';
-import '../dao/taste_signals_dao.dart';
-import '../dto/playlist_dto.dart';
-import '../dto/taste_dto.dart';
+import '../dao/snapshot_dao.dart';
 import 'pulso/pulso_widgets.dart';
 
 /// Exportar / importar un respaldo portátil en un solo archivo .json
@@ -34,36 +29,8 @@ class _BackupJsonViewState extends State<BackupJsonView> {
   bool _busy = false;
   String? _status;
 
-  static const int format = 1;
 
-  Future<Map<String, dynamic>> _build() async {
-    final s = PulsoServices.I;
-    final profile = s.profiles.activeProfile;
-    final settings = await PlaybackSettingsDao.load();
-    Map<String, dynamic>? eq;
-    Map<String, dynamic>? taste;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = File('${dir.path}/apolo_equalizer.json');
-      if (await f.exists()) eq = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      taste = (await TasteDao.load(profile.id))?.toJson();
-    } catch (_) {}
-    return {
-      'app': PulsoBrand.appName,
-      'format': format,
-      'created': DateTime.now().toIso8601String(),
-      'profile': {'id': profile.id, 'name': profile.name},
-      'playlists': s.playlists.playlists.map((p) => p.toJson()).toList(),
-      'history': s.history.entries.map((e) => e.toJson()).toList(),
-      'stats': s.stats.toJson(),
-      'taste_signals': TasteSignals.I.toJson(),
-      'taste': ?taste,
-      'settings': {
-        'playback': settings.toJson(),
-        'equalizer': ?eq,
-      },
-    };
-  }
+  Future<Map<String, dynamic>> _build() => SnapshotDao.build();
 
   Future<void> _export() async {
     setState(() {
@@ -123,38 +90,8 @@ class _BackupJsonViewState extends State<BackupJsonView> {
       if (j is! Map<String, dynamic> || j['app'] != PulsoBrand.appName || j['playlists'] is! List) {
         throw const FormatException('El archivo no es un respaldo de Pulso Music.');
       }
-      final s = PulsoServices.I;
-      final pls = <LocalPlaylistDto>[];
-      for (final m in (j['playlists'] as List).whereType<Map>()) {
-        try {
-          pls.add(LocalPlaylistDto.fromJson(Map<String, dynamic>.from(m)));
-        } catch (_) {}
-      }
-      final nPl = await s.playlists.mergeImported(pls);
-      final nHist = await s.history.restoreEntries(j['history'] as List? ?? const []);
-      if (j['stats'] is Map) await s.stats.restoreFrom(Map<String, dynamic>.from(j['stats'] as Map));
-      if (j['taste_signals'] is Map) {
-        await TasteSignals.I.restoreFrom(Map<String, dynamic>.from(j['taste_signals'] as Map));
-      }
-      final dir = await getApplicationDocumentsDirectory();
-      if (j['taste'] is Map) {
-        await TasteDao.save(
-          s.profiles.activeProfileId,
-          TasteProfileDto.fromJson(Map<String, dynamic>.from(j['taste'] as Map)),
-        );
-      }
-      final settings = j['settings'];
-      if (settings is Map) {
-        if (settings['playback'] is Map) {
-          await PlaybackSettingsDao.save(
-            PlaybackSettings.fromJson(Map<String, dynamic>.from(settings['playback'] as Map)),
-          );
-          await s.player.reloadSettings();
-        }
-        if (settings['equalizer'] is Map) {
-          await File('${dir.path}/apolo_equalizer.json').writeAsString(jsonEncode(settings['equalizer']));
-        }
-      }
+      // El archivo .json manda: misma restauración que antes (reemplazo).
+      final (nPl, nHist) = await SnapshotDao.restore(j, replace: true);
       if (!mounted) return;
       setState(() => _status =
           'Listo: $nPl playlists y $nHist canciones del historial restauradas. '

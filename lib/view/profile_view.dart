@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import '../controller/cloud_sync_controller.dart';
+import 'cloud_account_view.dart';
+import 'pulso/pulso_widgets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -212,6 +215,18 @@ class _ProfileViewState extends State<ProfileView> {
             padding: const EdgeInsets.fromLTRB(0, 100, 0, 140),
             children: [
               _header(context),
+              const SizedBox(height: 14),
+              // Pulso: cuenta en la nube (opcional) desde Perfil.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: PulsoGhostButton(
+                  label: CloudSyncController.I.signedIn
+                      ? 'Cuenta en la nube · ${CloudSyncController.I.email ?? 'conectada'}'
+                      : 'Cuenta en la nube (opcional)',
+                  icon: CupertinoIcons.cloud,
+                  onPressed: () => CloudAccountView.open(context),
+                ),
+              ),
               const SizedBox(height: 22),
               _statsRow(
                 context,

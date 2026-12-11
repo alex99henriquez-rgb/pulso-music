@@ -96,6 +96,7 @@ class _Hero extends StatelessWidget {
               dj.building
                   ? 'Preparando la mezcla…'
                   : dj.error ??
+                      (dj.notice != null ? '${dj.notice}\n${dj.announcement ?? ''}' : null) ??
                       dj.announcement ??
                       'Tu DJ personal: elige una vibra y la música no para. '
                           'Aprende de lo que escuchas completo, lo que saltas y tus Me gusta.',
