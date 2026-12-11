@@ -322,7 +322,9 @@ void showPulsoToast(BuildContext context, String text, {IconData icon = Cupertin
 
 /// Aviso con botón de acción (p. ej. «Deshacer»), visible 4 s.
 void showPulsoUndoToast(BuildContext context, String text, VoidCallback onUndo,
-    {String action = 'Deshacer', IconData icon = CupertinoIcons.hand_thumbsdown_fill}) {
+    {String action = 'Deshacer',
+    IconData icon = CupertinoIcons.hand_thumbsdown_fill,
+    Duration duration = const Duration(seconds: 4)}) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
   late OverlayEntry entry;
@@ -365,7 +367,7 @@ void showPulsoUndoToast(BuildContext context, String text, VoidCallback onUndo,
     ),
   );
   overlay.insert(entry);
-  Future<void>.delayed(const Duration(seconds: 4), () {
+  Future<void>.delayed(duration, () {
     if (entry.mounted) entry.remove();
   });
 }

@@ -25,7 +25,7 @@ import 'widgets/swipe_artwork_carousel.dart';
 import 'widgets/favorite_star_button.dart';
 import 'widgets/volume_slider.dart';
 
-enum _NowPlayingMode { artwork, lyrics, queue }
+enum _NowPlayingMode { artwork, lyrics, queue, similar }
 
 /// Full-screen Apple Music Now Playing sheet with animated looping gradient backdrop,
 /// animated cover art, synced karaoke lyrics, active playlist jump-back, and Up Next queue.
@@ -511,6 +511,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                             _NowPlayingMode.queue => QueueView(
                               player: widget.player,
                             ),
+                            _NowPlayingMode.similar => QueueView(
+                              player: widget.player,
+                            ),
                           },
                         ),
 
@@ -536,6 +539,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                             const SizedBox(height: 4),
                         ],
 
+                        // Barra inferior estilo YT Music: SIGUIENTE · LETRA · SIMILARES
+                        _buildYtTabs(track),
+                        const SizedBox(height: 6),
                         // Bottom Apple Music mode bar (Lyrics, Download, Queue)
                         _buildBottomBar(track, downloaded, dlTask),
                       ],
@@ -704,6 +710,14 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
                 ),
             ],
           ),
+          // v1.0.2 · diseño #6: píldoras de vidrio con icono + etiqueta.
+          if (PulsoServices.ready && track is TrackDto)
+            _GlassActionPills(
+              track: track,
+              downloaded: widget.downloads.isDownloaded(track.id),
+              downloads: widget.downloads,
+              player: widget.player,
+            ),
           if (widget.player.statusHint != null && widget.player.error == null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -993,6 +1007,65 @@ class _NowPlayingSheetState extends State<NowPlayingSheet>
               player.cycleRepeat();
             },
           ),
+        ],
+      ),
+    );
+  }
+
+  /// Pestaña SIMILARES: agrega canciones parecidas a la cola y la muestra.
+  Future<void> _openSimilar() async {
+    setState(() => _mode = _NowPlayingMode.similar);
+    final n = await widget.player.appendSimilar();
+    if (!mounted) return;
+    if (n == 0) showPulsoToast(context, 'No encontré similares ahora. Prueba el DJ Pulso.');
+  }
+
+  Widget _buildYtTabs(dynamic track) {
+    Widget tab(String label, bool active, VoidCallback onTap) => Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label,
+                    style: TextStyle(
+                      color: active ? CupertinoColors.white : const Color(0x99FFFFFF),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                    )),
+                const SizedBox(height: 5),
+                Container(
+                  height: 2.5,
+                  width: 28,
+                  decoration: BoxDecoration(
+                    color: active ? PulsoBrand.accent : CupertinoColors.transparent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Row(
+        children: [
+          tab('SIGUIENTE', _mode == _NowPlayingMode.queue,
+              () => setState(() => _mode = _mode == _NowPlayingMode.queue ? _NowPlayingMode.artwork : _NowPlayingMode.queue)),
+          tab('LETRA', _mode == _NowPlayingMode.lyrics,
+              () => setState(() => _mode = _mode == _NowPlayingMode.lyrics ? _NowPlayingMode.artwork : _NowPlayingMode.lyrics)),
+          tab('SIMILARES', _mode == _NowPlayingMode.similar, () {
+            if (_mode == _NowPlayingMode.similar) {
+              setState(() => _mode = _NowPlayingMode.artwork);
+            } else {
+              _openSimilar();
+            }
+          }),
         ],
       ),
     );
@@ -1350,7 +1423,14 @@ class _LikeDislike extends StatelessWidget {
                 HapticFeedback.lightImpact();
                 final willDislike = !disliked;
                 taste.toggleDislike(track);
-                if (willDislike) showPulsoUndoToast(context, 'No te la volveremos a recomendar (el archivo no se borra)', taste.undoDislike);
+                if (willDislike) showPulsoUndoToast(
+                  context,
+                  taste.dislikeWillDeleteDownload(track)
+                      ? 'Se eliminará la descarga y no la volveremos a recomendar'
+                      : 'No me gusta: no la volveremos a recomendar',
+                  taste.undoDislike,
+                  duration: const Duration(seconds: 5),
+                );
               },
               child: Icon(
                 disliked ? CupertinoIcons.hand_thumbsdown_fill : CupertinoIcons.hand_thumbsdown,
@@ -1361,6 +1441,133 @@ class _LikeDislike extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// v1.0.2 · diseño #6: fila de píldoras translúcidas del reproductor.
+class _GlassActionPills extends StatelessWidget {
+  final TrackDto track;
+  final bool downloaded;
+  final DownloadController downloads;
+  final PlayerController player;
+  const _GlassActionPills({
+    required this.track,
+    required this.downloaded,
+    required this.downloads,
+    required this.player,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final taste = PulsoServices.I.taste;
+    return ListenableBuilder(
+      listenable: Listenable.merge([taste, TasteSignals.I, downloads, player.equalizer, player.sleepTimer]),
+      builder: (context, _) {
+        final liked = taste.isLiked(track);
+        final disliked = taste.isDisliked(track);
+        final timer = player.sleepTimer;
+        return SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            children: [
+              _GlassPill(
+                icon: liked ? CupertinoIcons.hand_thumbsup_fill : CupertinoIcons.hand_thumbsup,
+                label: 'Me gusta',
+                active: liked,
+                onTap: () => taste.toggleLike(track),
+              ),
+              _GlassPill(
+                icon: disliked ? CupertinoIcons.hand_thumbsdown_fill : CupertinoIcons.hand_thumbsdown,
+                label: 'No me gusta',
+                active: disliked,
+                onTap: () {
+                  final willDislike = !disliked;
+                  taste.toggleDislike(track);
+                  if (willDislike) {
+                    showPulsoUndoToast(
+                      context,
+                      taste.dislikeWillDeleteDownload(track)
+                          ? 'Se eliminará la descarga y no la volveremos a recomendar'
+                          : 'No me gusta: no la volveremos a recomendar',
+                      taste.undoDislike,
+                      duration: const Duration(seconds: 5),
+                    );
+                  }
+                },
+              ),
+              _GlassPill(
+                icon: downloaded ? CupertinoIcons.arrow_down_circle_fill : CupertinoIcons.arrow_down_circle,
+                label: downloaded ? 'Descargado' : 'Descargar',
+                active: downloaded,
+                activeColor: PulsoBrand.downloaded,
+                onTap: () {
+                  if (!downloaded) downloads.downloadTrack(track);
+                },
+              ),
+              _GlassPill(
+                icon: CupertinoIcons.slider_horizontal_3,
+                label: 'Ecualizador',
+                active: player.equalizer.enabled,
+                onTap: () => EqualizerSheet.show(context, player.equalizer),
+              ),
+              _GlassPill(
+                icon: timer.isActive ? CupertinoIcons.moon_zzz_fill : CupertinoIcons.moon_zzz,
+                label: timer.isActive ? 'Temporizador · ${timer.isEndOfTrack ? 'Fin' : timer.label}' : 'Temporizador',
+                active: timer.isActive,
+                onTap: () => SleepTimerSheet.show(context, timer),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _GlassPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final Color? activeColor;
+  final VoidCallback onTap;
+  const _GlassPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.activeColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = active ? (activeColor ?? PulsoBrand.accent) : const Color(0xF2FFFFFF);
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            color: active ? c.withValues(alpha: 0.22) : const Color(0x1FFFFFFF),
+            borderRadius: BorderRadius.circular(19),
+            border: Border.all(color: active ? c.withValues(alpha: 0.55) : const Color(0x2EFFFFFF), width: 0.8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: c),
+              const SizedBox(width: 6),
+              Text(label, style: TextStyle(color: c, fontSize: 13, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

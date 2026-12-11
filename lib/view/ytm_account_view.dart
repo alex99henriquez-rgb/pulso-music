@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../dao/webview_session_dao.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -214,7 +215,7 @@ class _ConnectedState extends State<_Connected> {
               children: [
                 Expanded(
                   child: PulsoGhostButton(
-                    label: 'Agregar otra cuenta',
+                    label: 'Agregar cuenta',
                     icon: CupertinoIcons.person_add_solid,
                     onPressed: () => _YtmLoginPage.addAccount(context),
                   ),
@@ -223,7 +224,7 @@ class _ConnectedState extends State<_Connected> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: PulsoGradientButton(
-                      label: 'Sincronizar todas',
+                      label: 'Sincronizar',
                       icon: CupertinoIcons.arrow_2_circlepath,
                       busy: account.syncing,
                       onPressed: account.syncAll,
@@ -660,6 +661,10 @@ class _YtmLoginPageState extends State<_YtmLoginPage> {
   static const _ua =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
+  bool _ready = false;
+  bool _sawGoogleLogin = false;
+  String? _initialCookie;
+
   @override
   void initState() {
     super.initState();
@@ -671,16 +676,44 @@ class _YtmLoginPageState extends State<_YtmLoginPage> {
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
-        onPageFinished: (url) => _check(),
-      ))
-      ..loadRequest(Uri.parse(_loginUrl));
+        onPageFinished: (url) {
+          _noteUrl(url);
+          _check();
+        },
+        onUrlChange: (c) => _noteUrl(c.url),
+      ));
+    unawaited(_prepare());
+  }
+
+  /// v1.0.2: limpiar SIEMPRE cookies, caché y almacenamiento antes de abrir
+  /// el login, y recordar la cookie inicial para no capturar una vieja.
+  Future<void> _prepare() async {
+    await WebViewSessionDao.clearAll();
+    await WebViewSessionDao.clearController(_web);
+    _initialCookie = await YtmAccountController.readWebViewCookies();
+    if (_initialCookie != null && !YtmAccountController.hasAuthCookies(_initialCookie!)) {
+      _initialCookie = null;
+    }
+    await _web.loadRequest(Uri.parse(_loginUrl));
+    _ready = true;
     _poll = Timer.periodic(const Duration(seconds: 2), (_) => _check());
   }
 
+  void _noteUrl(String? url) {
+    if (url == null) return;
+    final host = Uri.tryParse(url)?.host ?? '';
+    if (host.contains('accounts.google.') || host.contains('accounts.youtube.')) {
+      _sawGoogleLogin = true;
+    }
+  }
+
   Future<void> _check() async {
-    if (_done) return;
+    if (_done || !_ready) return;
     final cookie = await YtmAccountController.readWebViewCookies();
     if (cookie == null || !YtmAccountController.hasAuthCookies(cookie) || _done) return;
+    // No capturar cookies que ya existían antes de abrir el login, salvo
+    // que el usuario haya pasado por la pantalla de Google.
+    if (_initialCookie != null && cookie == _initialCookie && !_sawGoogleLogin) return;
     _done = true;
     _poll?.cancel();
     final ok = await PulsoServices.I.account.connectWithCookie(cookie);

@@ -177,11 +177,16 @@ class StreamDao {
     // la cuenta de YouTube Music.
     final tried = <String>{...skipClients};
     Object? lastError;
+    ResolvedAudioDto? hlsCandidate;
+    final fast = _lastFastClient;
+    final order = fast == null
+        ? _clients
+        : [..._clients.where((c) => c.name == fast), ..._clients.where((c) => c.name != fast)];
     for (var round = 0; round < _clients.length; round++) {
       final Map<String, dynamic> resp;
       final _YtClient client;
       try {
-        (resp, client) = await _playerWithFallback(videoId, tried);
+        (resp, client) = await _playerWithFallback(videoId, tried, order: order);
       } catch (e) {
         if (lastError != null) break;
         rethrow;
@@ -190,23 +195,26 @@ class StreamDao {
       if (tried.contains(client.name)) break;
       tried.add(client.name);
 
-      if (preferHls) {
-        final hls = await _extractHlsAudio(resp, client);
-        if (hls != null && await probeHls(hls)) return hls;
-      }
-
+      // v1.0.2: SIEMPRE primero el audio directo (audio/webm, audio/mp4).
+      // HLS solo si ningún cliente entrega un directo válido, porque
+      // ExoPlayer tarda mucho más en arrancar HLS (manifiesto + segmentos).
       final progressive = _extractProgressiveAudio(resp, client,
           preferOpus: preferOpus, quality: quality);
       if (progressive != null && await probeProgressive(progressive)) {
+        _lastFastClient = client.name;
         return progressive;
       }
 
       final hlsFallback = await _extractHlsAudio(resp, client);
-      if (hlsFallback != null && await probeHls(hlsFallback)) return hlsFallback;
+      // Guardar el HLS válido por si ningún cliente da directo.
+      if (hlsFallback != null && hlsCandidate == null && await probeHls(hlsFallback)) {
+        hlsCandidate = hlsFallback;
+      }
 
       lastError = Exception(
           'HTTP 403: YouTube cortó el audio del cliente ${client.name}');
     }
+    if (hlsCandidate != null) return hlsCandidate;
     throw lastError ??
         Exception('No se encontró stream de audio para $videoId');
   }
@@ -216,7 +224,7 @@ class StreamDao {
     try {
       final pl = await _http
           .get(Uri.parse(hls.urlOrPath), headers: hls.headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 4));
       if (pl.statusCode != 200) return false;
       final seg = pl.body
           .split('\n')
@@ -224,7 +232,7 @@ class StreamDao {
           .firstWhere((l) => l.startsWith('http'), orElse: () => '');
       if (seg.isEmpty) return pl.body.contains('#EXT');
       final req = http.Request('GET', Uri.parse(seg))..headers.addAll(hls.headers);
-      final resp = await _http.send(req).timeout(const Duration(seconds: 10));
+      final resp = await _http.send(req).timeout(const Duration(seconds: 4));
       final ok = resp.statusCode >= 200 && resp.statusCode < 300;
       unawaited(resp.stream.drain<void>().catchError((_) {}));
       return ok;
@@ -293,12 +301,16 @@ class StreamDao {
   /// Calls `/player` with each client in turn until one returns a playable
   /// response. A refusal (bot check, region block...) moves to the next
   /// client; a transport error is retried once with fresh visitorData.
+  /// Último cliente InnerTube cuyo audio directo pasó la prueba (se intenta primero).
+  String? _lastFastClient;
+
   Future<(Map<String, dynamic>, _YtClient)> _playerWithFallback(
     String videoId,
-    Set<String> skipClients,
-  ) async {
+    Set<String> skipClients, {
+    List<_YtClient>? order,
+  }) async {
     final clients =
-        _clients.where((c) => !skipClients.contains(c.name)).toList();
+        (order ?? _clients).where((c) => !skipClients.contains(c.name)).toList();
     if (clients.isEmpty) clients.add(_clients.first);
 
     Object? firstError;
@@ -359,6 +371,7 @@ class StreamDao {
           start + 16383,
           headers: stream.headers,
           maxAttempts: 2,
+          timeout: const Duration(seconds: 3),
         );
         return res.bytes.isNotEmpty;
       } catch (_) {
@@ -382,6 +395,7 @@ class StreamDao {
     int end, {
     Map<String, String> headers = const {'User-Agent': visionOsUa},
     int maxAttempts = 4,
+    Duration timeout = const Duration(seconds: 20),
   }) async {
     var currentUrl = url;
     var switchedHost = false;
@@ -392,7 +406,7 @@ class StreamDao {
       try {
         final resp = await _http
             .get(Uri.parse(rangedUrl), headers: headers)
-            .timeout(const Duration(seconds: 20));
+            .timeout(timeout);
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           return (bytes: resp.bodyBytes, usedUrl: currentUrl);
         }

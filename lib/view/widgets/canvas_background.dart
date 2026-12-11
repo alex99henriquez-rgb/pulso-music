@@ -27,7 +27,20 @@ class CanvasBackground extends StatefulWidget {
     this.onReadyChanged,
   });
 
-  static bool get supported => Platform.isAndroid || Platform.isIOS;
+  static bool get supported =>
+      debugSupportedOverride ?? (Platform.isAndroid || Platform.isIOS);
+
+  /// Solo para pruebas: simula Android/iOS en la VM de tests.
+  @visibleForTesting
+  static bool? debugSupportedOverride;
+
+  /// Canciones cuyo Canvas falló en esta sesión: no se reintenta (evita el
+  /// parpadeo carátula → negro → carátula).
+  static final Set<String> _failedTracks = {};
+
+  @visibleForTesting
+  static void debugResetFailures() => _failedTracks.clear();
+
 
   @override
   State<CanvasBackground> createState() => _CanvasBackgroundState();
@@ -42,6 +55,14 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
   bool _ready = false;
   int _loadId = 0;
 
+  /// Vigilancia: si el video deja de avanzar (se cortó la fuente, error
+  /// silencioso, textura perdida) se descarta y vuelve la carátula.
+  Timer? _watchdog;
+  Duration _lastPos = Duration.zero;
+  int _stalledTicks = 0;
+  static const Duration _watchEvery = Duration(seconds: 2);
+  static const int _stallLimit = 3; // ~6 s sin avanzar
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +73,7 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
   @override
   void dispose() {
     widget.player.removeListener(_onPlayer);
+    _watchdog?.cancel();
     _loadId++;
     unawaited(_video?.dispose());
     super.dispose();
@@ -86,6 +108,7 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
 
     final track = widget.player.currentTrack;
     if (track == null || !CanvasBackground.supported) return;
+    if (CanvasBackground._failedTracks.contains(track.id)) return;
     final uri = await widget.player.resolveCanvas(track);
     if (uri == null || id != _loadId || !mounted) return;
 
@@ -109,7 +132,7 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
       if (start + _loop > total) start = Duration.zero;
       _start = start;
       await v.seekTo(start);
-      v.addListener(() => _keepLooping(v));
+      v.addListener(() => _onVideo(v));
       if (widget.player.isPlaying) await v.play();
       if (id != _loadId || !mounted) {
         await v.dispose();
@@ -120,6 +143,7 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
         _ready = true;
       });
       _report(true);
+      _startWatchdog(v);
     } catch (_) {
       await v.dispose();
     }
@@ -131,6 +155,57 @@ class _CanvasBackgroundState extends State<CanvasBackground> {
     if (cb == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _ready == ready) cb(ready);
+    });
+  }
+
+  /// El video falló: se quita y la carátula y el fondo vuelven.
+  void _fail(VideoPlayerController v) {
+    if (v != _video) return;
+    final id = _trackId;
+    if (id != null) CanvasBackground._failedTracks.add(id);
+    _watchdog?.cancel();
+    _watchdog = null;
+    _video = null;
+    _ready = false;
+    unawaited(v.dispose().catchError((_) {}));
+    if (mounted) setState(() {});
+    _report(false);
+  }
+
+  void _onVideo(VideoPlayerController v) {
+    if (v != _video) return;
+    if (v.value.hasError) {
+      _fail(v);
+      return;
+    }
+    _keepLooping(v);
+  }
+
+  void _startWatchdog(VideoPlayerController v) {
+    _watchdog?.cancel();
+    _lastPos = v.value.position;
+    _stalledTicks = 0;
+    _watchdog = Timer.periodic(_watchEvery, (_) {
+      if (v != _video || !_ready) return;
+      if (v.value.hasError) {
+        _fail(v);
+        return;
+      }
+      // En pausa no se vigila: el video también está pausado a propósito.
+      if (!widget.player.isPlaying) {
+        _stalledTicks = 0;
+        _lastPos = v.value.position;
+        return;
+      }
+      final pos = v.value.position;
+      final moved = (pos - _lastPos).abs() > const Duration(milliseconds: 150);
+      _lastPos = pos;
+      if (moved && !v.value.isBuffering) {
+        _stalledTicks = 0;
+        return;
+      }
+      _stalledTicks++;
+      if (_stalledTicks >= _stallLimit) _fail(v);
     });
   }
 

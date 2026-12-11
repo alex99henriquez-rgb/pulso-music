@@ -188,7 +188,14 @@ Future<void> showTrackContextMenu(
                                   final willDislike = !taste.isDisliked(track);
                                   taste.toggleDislike(track);
                                   if (willDislike && context.mounted) {
-                                    showPulsoUndoToast(context, 'No me gusta: fuera de tus recomendaciones', taste.undoDislike);
+                                    showPulsoUndoToast(
+                  context,
+                  taste.dislikeWillDeleteDownload(track)
+                      ? 'Se eliminará la descarga y no la volveremos a recomendar'
+                      : 'No me gusta: no la volveremos a recomendar',
+                  taste.undoDislike,
+                  duration: const Duration(seconds: 5),
+                );
                                   }
                                 },
                               ),

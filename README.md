@@ -20,6 +20,34 @@
 
 ---
 
+## Novedades en v1.0.2
+
+1. **Nuevo diseño #6 «YT Music + Vidrio adaptativo».** Fondo carbón profundo, superficies de vidrio translúcido con bordes finos, acentos violeta/fucsia suave y verde claro para «Descargado». Se conservan todas las funciones y datos.
+2. **Inicio renovado.**
+   - Encabezado con el logo de onda de Pulso Music, buscador rápido y perfil.
+   - Chips de vidrio: Sin conexión, DJ Pulso, Energía y Mixes, más el acceso «Para ti».
+   - Tarjeta translúcida «Empezar DJ» con botón de play.
+   - «Volver a escuchar» en grilla de portadas cuadradas.
+   - «Selecciones rápidas» en filas compactas, con punto verde «Descargado» y menú rápido.
+3. **Barra inferior nueva:** Inicio · Explorar · Biblioteca · Tu Pulso. El mini-reproductor de vidrio con barra de progreso se mantiene encima.
+4. **Reproductor a pantalla completa.**
+   - Fila de píldoras de vidrio: Me gusta, No me gusta, Descargado/Descargar, Ecualizador y Temporizador.
+   - Pestañas inferiores estilo YT Music: SIGUIENTE · LETRA · SIMILARES.
+5. **Corregido: la carátula desaparecía y el fondo quedaba negro a mitad de canción.** El video de fondo (Canvas) seguía marcado como «listo» aunque fallara o se congelara, y la carátula seguía oculta. Ahora, si el video da error o deja de avanzar unos 6 segundos, se descarta y vuelven la carátula y el fondo. Esa canción no vuelve a intentar el Canvas en la sesión.
+6. **Corregido: silencio después de pulsar DJ.** Un fundido de entrada de una carga anterior (por ejemplo, un crossfade que empezó justo antes) podía poner el volumen en 0 después de que la sesión del DJ ya había empezado. Ahora una carga vieja ya no toca el volumen, y una revisión de seguridad lo devuelve a 1 y reanuda la reproducción si quedó detenida sin motivo.
+7. **Corregido: Spotify «no devolvió datos».**
+   - Spotify cerró `get_access_token`. Ahora el token se renueva con `/api/token` y TOTP usando la cookie `sp_dc`.
+   - Si `api.spotify.com` rechaza el token, se usa la API web (GraphQL pathfinder) para leer perfil, Me gusta, recientes y playlists.
+   - El inicio de sesión de Spotify en el WebView usa un agente de Chrome de escritorio y permite contenido protegido, así ya no aparece «Reproducción deshabilitada».
+   - En cuanto existe la cookie `sp_dc`, la cuenta se conecta sola.
+   - Los errores muestran el código HTTP.
+8. **«No me gusta» en una canción descargada.** Aparece el aviso «Se eliminará la descarga y no la volveremos a recomendar» con «Deshacer» durante 5 segundos. Si no lo deshaces, la descarga se borra al cerrarse el aviso. «Deshacer» cancela el borrado y restaura tu gusto.
+
+9. **Corregido: «Agregar otra cuenta» se cerraba sola.** Antes de abrir el inicio de sesión de YouTube Music o Spotify (Conectar, Agregar otra cuenta o Reconectar), ahora se borran siempre las cookies, la caché y el almacenamiento del navegador interno. Las cuentas guardadas en Pulso no se tocan. Tampoco se capturan cookies que ya existían antes de abrir el login. Al desconectar la última cuenta de un proveedor también se limpian las cookies.
+10. **Botones de «Cuentas conectadas» completos.** Ahora dicen «Agregar cuenta» y «Sincronizar», sin cortarse.
+11. **Arranque más rápido de canciones online.** Siempre se usa primero el audio directo. HLS queda solo como último recurso, y si tarda más de 12 segundos en abrir se reintenta con audio directo en vez de quedarse en «Cargando canción…». Las pruebas de stream tienen un tiempo máximo de 3–4 segundos y se prueba primero el último cliente de InnerTube que funcionó rápido.
+12. **Nueva sección «Éxitos olvidados» en Inicio.** Reúne favoritos antiguos y canciones que escuchaste varias veces hace tiempo, sin las recientes (las últimas 30 del historial de YouTube Music o las de los últimos 14 días) ni las marcadas «No me gusta». Tiene el subtítulo «De tus favoritos antiguos», un botón «Reproducir» y un chip «Éxitos olvidados».
+
 ## Novedades en v1.0.1
 
 1. **Reproducción y descargas sin `HTTP 403`.** Pulso prueba cada stream a fondo (inicio y parte profunda del archivo) antes de usarlo. Si un cliente de YouTube falla, cambia a otro o a HLS, y el proxy renueva la URL a mitad de canción. Así el audio no se congela y adelantar funciona. Las cookies de la cuenta **nunca** se usan para `/player` ni para googlevideo.

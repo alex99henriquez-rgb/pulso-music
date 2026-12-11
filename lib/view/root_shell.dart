@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 
 import '../app/apple_music_theme.dart';
+import '../app/pulso_nav.dart';
+import 'tu_pulso_view.dart';
 import '../app/platform_ui.dart';
 import '../controller/daily_mix_controller.dart';
 import '../controller/download_controller.dart';
@@ -30,7 +32,6 @@ import 'artist_picker_view.dart';
 import 'artist_view.dart';
 import 'collection_view.dart';
 import 'desktop/desktop_shell.dart';
-import 'for_you_view.dart';
 import 'home_view.dart';
 import 'link_song_sheet.dart';
 import 'library_view.dart';
@@ -86,7 +87,7 @@ class _RootShellState extends State<RootShell> {
     GlobalKey<NavigatorState>(),
   ];
 
-  static const int _searchTab = 3;
+  static const int _searchTab = 1;
 
   /// Today's mixes and the weekly radar, shared by Inicio and "Para ti".
   late final DailyMixController _mixes = DailyMixController(
@@ -123,6 +124,7 @@ class _RootShellState extends State<RootShell> {
   void initState() {
     super.initState();
     widget.profileController.addListener(_syncTaste);
+    PulsoNav.requestedTab.addListener(_onTabRequested);
     _promoDao = AuthorPromoDao();
     ShareIntentDao.onShared = _handleShared;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -286,9 +288,16 @@ class _RootShellState extends State<RootShell> {
     unawaited(TasteDao.loadActive(id));
   }
 
-  @override
+  void _onTabRequested() {
+    final i = PulsoNav.requestedTab.value;
+    if (!mounted || i < 0) return;
+    _tabController.index = i;
+    _lastTabIndex = i;
+  }
+
   void dispose() {
     widget.profileController.removeListener(_syncTaste);
+    PulsoNav.requestedTab.removeListener(_onTabRequested);
     _mixes.dispose();
     _radar.dispose();
     _promoTimer?.cancel();
@@ -312,13 +321,12 @@ class _RootShellState extends State<RootShell> {
           mixes: _mixes,
           onOpenNowPlaying: () => _openNowPlaying(context),
         ),
-      1 => ForYouView(
+      // v1.0.2 · diseño #6: Inicio · Explorar · Biblioteca · Tu Pulso.
+      1 => SearchView(
+          controller: widget.searchController,
           ytmDao: widget.ytmDao,
           player: widget.playerController,
           downloads: widget.downloadController,
-          profiles: widget.profileController,
-          mixes: _mixes,
-          radar: _radar,
         ),
       2 => LibraryView(
           downloads: widget.downloadController,
@@ -327,12 +335,7 @@ class _RootShellState extends State<RootShell> {
           history: widget.historyController,
           ytmDao: widget.ytmDao,
         ),
-      _ => SearchView(
-          controller: widget.searchController,
-          ytmDao: widget.ytmDao,
-          player: widget.playerController,
-          downloads: widget.downloadController,
-        ),
+      _ => const TuPulsoView(),
     };
   }
 
@@ -346,9 +349,9 @@ class _RootShellState extends State<RootShell> {
             navKeys: _tabNavKeys,
             items: const [
               DesktopNavItem(CupertinoIcons.house_fill, 'Inicio'),
-              DesktopNavItem(CupertinoIcons.sparkles, 'Para ti'),
+              DesktopNavItem(CupertinoIcons.search, 'Explorar'),
               DesktopNavItem(CupertinoIcons.music_albums_fill, 'Biblioteca'),
-              DesktopNavItem(CupertinoIcons.search, 'Buscar'),
+              DesktopNavItem(CupertinoIcons.waveform, 'Tu Pulso'),
             ],
             searchIndex: _searchTab,
             pageBuilder: _buildTabPage,
@@ -377,6 +380,7 @@ class _RootShellState extends State<RootShell> {
             activeColor: AppleMusicTheme.accent,
             inactiveColor: AppleMusicTheme.labelSecondary(context),
             backgroundColor: AppleMusicTheme.tabBarBg(context),
+            // diseño #6: barra translúcida con desenfoque
             border: Border(
               top: BorderSide(
                 color: AppleMusicTheme.separator(context),
@@ -389,16 +393,16 @@ class _RootShellState extends State<RootShell> {
                 label: 'Inicio',
               ),
               BottomNavigationBarItem(
-                icon: Icon(CupertinoIcons.sparkles),
-                label: 'Para ti',
+                icon: Icon(CupertinoIcons.search),
+                label: 'Explorar',
               ),
               BottomNavigationBarItem(
                 icon: Icon(CupertinoIcons.music_albums_fill),
                 label: 'Biblioteca',
               ),
               BottomNavigationBarItem(
-                icon: Icon(CupertinoIcons.search),
-                label: 'Buscar',
+                icon: Icon(CupertinoIcons.waveform),
+                label: 'Tu Pulso',
               ),
             ],
           ),

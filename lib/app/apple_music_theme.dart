@@ -4,8 +4,20 @@ import 'package:flutter/cupertino.dart';
 /// (Class name kept from the base project so every screen picks it up.)
 class AppleMusicTheme {
   /// Pulso coral-pink accent (#FF2D55), start of the Pulso gradient.
-  static const Color accent = Color(0xFFFF2D55);
-  static const Color accentSoft = Color(0x33FF2D55);
+  /// v1.0.2 · diseño #6 «YT Music + Vidrio adaptativo»: violeta suave.
+  static const Color accent = Color(0xFFA78BFA);
+  static const Color accentSoft = Color(0x33A78BFA);
+
+  /// Fucsia suave de apoyo.
+  static const Color fuchsia = Color(0xFFE879C8);
+
+  /// Verde claro para el estado «Descargado».
+  static const Color downloaded = Color(0xFF86EFAC);
+
+  /// Superficies de vidrio translúcido.
+  static const Color glass = Color(0x14FFFFFF);
+  static const Color glassStrong = Color(0x24FFFFFF);
+  static const Color glassBorder = Color(0x26FFFFFF);
 
   /// Editorial serif for display titles (Noto Serif on Android, Georgia on
   /// Windows). Used sparingly: big headings and lyric cards only.
@@ -20,8 +32,9 @@ class AppleMusicTheme {
   static const Color gold = Color(0xFFE9C46A);
 
   // Dark palette constants (kept for backward compatibility & dark backdrops)
-  static const Color backgroundDark = Color(0xFF0A0A0F);
-  static const Color surfaceDark = Color(0xFF17171F);
+  /// Carbón profundo.
+  static const Color backgroundDark = Color(0xFF0B0B0E);
+  static const Color surfaceDark = Color(0xFF16161C);
   static const Color surfaceElevatedDark = Color(0xFF24242F);
   static const Color separatorDark = Color(0x33FFFFFF);
   static const Color labelPrimaryDark = Color(0xFFFFFFFF);
@@ -62,7 +75,7 @@ class AppleMusicTheme {
       isDark(context) ? labelTertiaryDark : labelTertiaryLight;
 
   static Color tabBarBg(BuildContext context) =>
-      isDark(context) ? const Color(0xD90E0E16) : const Color(0xE8F9F9FB);
+      isDark(context) ? const Color(0xB3141419) : const Color(0xE8F9F9FB);
 
   static Color miniPlayerBg(BuildContext context) =>
       isDark(context) ? const Color(0xC21E1B2B) : const Color(0xE6F2F2F7);

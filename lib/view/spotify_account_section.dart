@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../app/pulso_brand.dart';
+import '../dao/webview_session_dao.dart';
 import '../app/pulso_services.dart';
 import '../controller/spotify_account_controller.dart';
 import '../dto/spotify_import_dto.dart';
@@ -130,7 +131,7 @@ class _Connected extends StatelessWidget {
             children: [
               Expanded(
                 child: PulsoGhostButton(
-                  label: 'Agregar otra cuenta',
+                  label: 'Agregar cuenta',
                   icon: CupertinoIcons.person_add_solid,
                   onPressed: () async {
                     await sp.beginAddAccount();
@@ -142,7 +143,7 @@ class _Connected extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: PulsoGradientButton(
-                    label: 'Sincronizar todas',
+                    label: 'Sincronizar',
                     icon: CupertinoIcons.arrow_2_circlepath,
                     busy: sp.syncing,
                     onPressed: sp.syncAll,
@@ -540,14 +541,17 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
   bool _done = false;
   int _progress = 0;
 
+  /// v1.0.2: Chrome de escritorio. Con el agente móvil, open.spotify.com
+  /// mostraba «Reproducción deshabilitada» y no cargaba el reproductor web.
   static const _ua =
-      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  int _polls = 0;
 
   // Engancha fetch/XHR para leer el encabezado Authorization del reproductor
   // web, y lee el token de la sesión si la página lo trae embebido.
   static const _hook = r'''
 (function(){
-  function send(h){ try{ if(h && /^Bearer\s+\S{40,}/i.test(String(h))) PulsoToken.postMessage(String(h)); }catch(e){} }
+  function send(h){ try{ if(h && /^Bearer\s+\S{40,}/i.test(String(h))){ window.__pulsoTok=String(h).replace(/^Bearer\s+/i,''); PulsoToken.postMessage(String(h)); } }catch(e){} }
   try{ var s=document.getElementById('session'); if(s){ var j=JSON.parse(s.textContent||'{}'); if(j.accessToken && !j.isAnonymous) send('Bearer '+j.accessToken); } }catch(e){}
   if(window.__pulsoHook) return; window.__pulsoHook=1;
   var of=window.fetch;
@@ -568,7 +572,11 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
   @override
   void initState() {
     super.initState();
-    _web = WebViewController()
+    _web = WebViewController(
+      // Contenido protegido (EME/Widevine): sin esto Spotify cree que el
+      // navegador bloquea contenido protegido.
+      onPermissionRequest: (request) => request.grant(),
+    )
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setUserAgent(_ua)
       ..setBackgroundColor(PulsoBrand.base)
@@ -579,9 +587,25 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
         },
         onPageStarted: (_) => _inject(),
         onPageFinished: (_) => _inject(),
-      ))
-      ..loadRequest(Uri.parse(SpotifyAccountController.webUrl));
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _inject());
+      ));
+    unawaited(_prepareSpotify());
+  }
+
+  bool _spReady = false;
+  String? _initialDc;
+
+  /// v1.0.2: limpiar SIEMPRE cookies, caché y almacenamiento antes del login.
+  Future<void> _prepareSpotify() async {
+    await WebViewSessionDao.clearAll();
+    await WebViewSessionDao.clearController(_web);
+    final c = await SpotifyAccountController.readWebViewCookies();
+    _initialDc = c == null ? null : SpotifyAccountController.spDcFrom(c);
+    await _web.loadRequest(Uri.parse(SpotifyAccountController.webUrl));
+    _spReady = true;
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      _inject();
+      unawaited(_checkCookie());
+    });
   }
 
   void _inject() {
@@ -589,11 +613,45 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
     _web.runJavaScript(_hook).catchError((_) {});
   }
 
-  Future<void> _onToken(String bearer) async {
+  /// En cuanto existe la cookie `sp_dc` (sesión iniciada) se conecta la
+  /// cuenta sin pedir que el usuario toque nada: se intenta leer el token
+  /// desde el propio WebView y, si no, la sincronización lo obtiene con
+  /// `sp_dc` + TOTP.
+  Future<void> _checkCookie() async {
+    if (_done || !_spReady) return;
+    _polls++;
+    final cookie = await SpotifyAccountController.readWebViewCookies();
+    final dc = cookie == null ? null : SpotifyAccountController.spDcFrom(cookie);
+    if (dc == null || _done) return;
+    // Cookie vieja que ya estaba antes de abrir el login: no capturarla.
+    if (_initialDc != null && dc == _initialDc) return;
+    String? bearer;
+    try {
+      final res = await _web.runJavaScriptReturningResult(r'''
+(function(){
+  try{ var s=document.getElementById('session'); if(s){ var j=JSON.parse(s.textContent||'{}'); if(j.accessToken && !j.isAnonymous) return j.accessToken; } }catch(e){}
+  return window.__pulsoTok || '';
+})()''');
+      final t = res.toString().replaceAll('"', '').trim();
+      if (t.length > 40 && t != 'null') bearer = t;
+    } catch (_) {}
+    // Dar un par de vueltas para capturar también el token; luego basta sp_dc.
+    if (bearer == null && _polls < 3) return;
     if (_done) return;
+    _done = true;
+    _poll?.cancel();
+    final ok = await PulsoServices.I.spotify.connect(token: bearer, cookie: cookie);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    if (ok) showPulsoToast(context, 'Spotify conectado. Sincronizando…');
+  }
+
+  Future<void> _onToken(String bearer) async {
+    if (_done || !_spReady) return;
     final cookie = await SpotifyAccountController.readWebViewCookies();
     // Solo cuando ya hay sesión iniciada (cookie sp_dc): el token anónimo no sirve.
     if (cookie == null || SpotifyAccountController.spDcFrom(cookie) == null || _done) return;
+    if (_initialDc != null && SpotifyAccountController.spDcFrom(cookie) == _initialDc) return;
     _done = true;
     _poll?.cancel();
     final ok = await PulsoServices.I.spotify.connect(token: bearer, cookie: cookie);

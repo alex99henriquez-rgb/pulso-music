@@ -103,9 +103,19 @@ class TasteSignalsController extends ChangeNotifier {
 
   /// "No me gusta": no se vuelve a recomendar (queda guardado aunque se
   /// reinicie la app), se quita de la cola del DJ y, si es la que suena, pasa
-  /// a la siguiente. NUNCA borra el archivo descargado. Se puede deshacer.
+  /// a la siguiente. Se puede deshacer durante 5 s.
+  ///
+  /// Pulso v1.0.2: si la canción está descargada, su archivo se borra al
+  /// terminar esos 5 s (cuando se cierra el aviso), salvo que se toque
+  /// «Deshacer».
   Future<void> toggleDislike(TrackDto t) async {
     final disliked = !isDisliked(t);
+    // Antes de cualquier await: la vista consulta esto justo después.
+    if (disliked && !t.isLocal && _downloads.isDownloaded(t.id)) {
+      _scheduleDelete(t.id);
+    } else if (!disliked) {
+      _cancelPendingDelete(t.id);
+    }
     TasteSignals.I.setDisliked(t, disliked);
     var wasFavorite = false;
     if (disliked && _playlists.isFavorite(t.id)) {
@@ -120,6 +130,7 @@ class TasteSignalsController extends ChangeNotifier {
       _lastDislike = (t, wasFavorite, wasPlaying || removed.isNotEmpty);
     } else {
       _lastDislike = null;
+      _cancelPendingDelete(t.id);
     }
     notifyListeners();
     if (disliked && wasPlaying) {
@@ -129,6 +140,27 @@ class TasteSignalsController extends ChangeNotifier {
   }
 
   (TrackDto, bool, bool)? _lastDislike;
+
+  /// Descargas marcadas «No me gusta» que se borrarán al vencer los 5 s.
+  final Map<String, Timer> _pendingDeletes = {};
+  static const Duration undoWindow = Duration(seconds: 5);
+
+  /// ¿Este «No me gusta» va a borrar la descarga al cerrarse el aviso?
+  bool dislikeWillDeleteDownload(TrackDto t) => _pendingDeletes.containsKey(t.id);
+
+  void _scheduleDelete(String id) {
+    _pendingDeletes[id]?.cancel();
+    _pendingDeletes[id] = Timer(undoWindow, () {
+      _pendingDeletes.remove(id);
+      // Solo si sigue marcada «No me gusta».
+      if (!TasteSignals.I.isDisliked(id)) return;
+      unawaited(_downloads.deleteDownload(id));
+    });
+  }
+
+  void _cancelPendingDelete(String id) {
+    _pendingDeletes.remove(id)?.cancel();
+  }
 
   /// Hay un "No me gusta" reciente que se puede deshacer.
   bool get canUndoDislike => _lastDislike != null;
@@ -140,6 +172,7 @@ class TasteSignalsController extends ChangeNotifier {
     if (last == null) return;
     _lastDislike = null;
     final (t, wasFavorite, inQueue) = last;
+    _cancelPendingDelete(t.id); // «Deshacer»: la descarga no se borra.
     TasteSignals.I.setDisliked(t, false);
     if (wasFavorite && !_playlists.isFavorite(t.id)) await _playlists.toggleFavorite(t);
     if (inQueue) _player.insertNext(t);

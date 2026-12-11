@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../dao/account_merge.dart';
+import '../dao/spotify_web_dao.dart';
+import '../dao/webview_session_dao.dart';
 import '../dao/spotify_import_dao.dart';
 import '../dao/taste_dao.dart';
 import '../dao/taste_signals_dao.dart';
@@ -132,8 +134,7 @@ class SpotifyAccountController extends ChangeNotifier {
     _adding = true;
     _targetId = null;
     try {
-      await _cookies.invokeMethod<bool>('clear', {'urls': spotifyUrls});
-      await _cookies.invokeMethod<bool>('flush');
+      await WebViewSessionDao.clearAll();
     } catch (_) {}
   }
 
@@ -473,13 +474,34 @@ class SpotifyAccountController extends ChangeNotifier {
     return connect(cookie: 'sp_dc=$text');
   }
 
-  /// Intenta renovar el token con la cookie `sp_dc` (endpoint web).
+  final SpotifyWebDao _web = SpotifyWebDao();
+
+  /// Último código HTTP de la API clásica (diagnóstico).
+  int? _lastApiStatus;
+
+  /// Intenta renovar el token con la cookie `sp_dc`.
+  /// v1.0.2: primero `/api/token` con TOTP (lo que usa hoy el reproductor
+  /// web); si no, el antiguo `get_access_token`.
   /// Si Spotify ya no lo permite, pide volver a abrir el inicio de sesión
   /// (la sesión del WebView se conserva, así que es un toque).
   Future<bool> _ensureToken() async {
     if (tokenValid) return true;
     final dc = _spDc;
     if (dc != null) {
+      final fresh = await _web.tokenFromCookie(dc);
+      if (fresh != null) {
+        _token = fresh.token;
+        _tokenExpiry = fresh.expiry;
+        _needsLogin = false;
+        await _saveSession();
+        return true;
+      }
+      if (_web.lastDetail == 'anonymous') {
+        _needsLogin = true;
+        _error = 'Spotify cerró esta sesión: toca «Renovar sesión» e inicia sesión de nuevo.';
+        notifyListeners();
+        return _token != null; // probar con el token guardado por si aún sirve
+      }
       try {
         final r = await _http.get(
           Uri.parse('$webUrl/get_access_token?reason=transport&productType=web_player'),
@@ -512,10 +534,12 @@ class SpotifyAccountController extends ChangeNotifier {
       'Accept': 'application/json',
       'User-Agent': _ua,
     }).timeout(const Duration(seconds: 15));
+    _lastApiStatus = r.statusCode;
     if (r.statusCode == 401) {
       _token = null;
       throw const _Expired();
     }
+    _lastApiStatus = r.statusCode;
     if (r.statusCode == 403 || r.statusCode == 404 || r.statusCode == 429) return null;
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
@@ -600,22 +624,73 @@ class SpotifyAccountController extends ChangeNotifier {
     }
   }
 
+  /// Lee perfil, Me gusta, recientes y playlists con la API GraphQL del
+  /// reproductor web. Null si no se pudo (token vencido → intenta renovarlo).
+  Future<(List<SpotifyTrackDto>, List<SpotifyTrackDto>, List<String>, List<SpotifyAccountPlaylist>)?>
+      _syncViaPathfinder({bool retry = true}) async {
+    final tok = _token;
+    if (tok == null) return null;
+    final prof = await _web.pathfinder(tok, 'profile', const {});
+    final likedJ = await _web.pathfinder(tok, 'liked', const {'offset': 0, 'limit': 50});
+    final recJ = await _web.pathfinder(
+        tok, 'recents', const {'uris': ['spotify:list:recents:page'], 'offset': 0, 'limit': 50});
+    final libJ = await _web.pathfinder(tok, 'library', const {
+      'filters': <String>[],
+      'order': null,
+      'textFilter': '',
+      'features': ['LIKED_SONGS'],
+      'limit': 50,
+      'offset': 0,
+    });
+    if (prof == null && likedJ == null && recJ == null && libJ == null) return null;
+    if (SpotifyWebDao.unauthorized(prof) || SpotifyWebDao.unauthorized(likedJ)) {
+      if (retry && _spDc != null) {
+        final fresh = await _web.tokenFromCookie(_spDc!);
+        if (fresh != null) {
+          _token = fresh.token;
+          _tokenExpiry = fresh.expiry;
+          await _saveSession();
+          return _syncViaPathfinder(retry: false);
+        }
+      }
+      _needsLogin = true;
+      _error = 'Spotify cerró esta sesión: toca «Renovar sesión» e inicia sesión de nuevo.';
+      return null;
+    }
+    final name = SpotifyWebDao.parseProfileName(prof);
+    if (name != null) _name = name;
+    final liked = SpotifyWebDao.parseLiked(likedJ);
+    final (recent, artists) = SpotifyWebDao.parseRecents(recJ);
+    final playlists = [
+      for (final p in SpotifyWebDao.parseLibraryPlaylists(libJ)) SpotifyAccountPlaylist(p.$1, p.$2, p.$3, p.$4),
+    ];
+    // Artistas de lo que más escuchas: los de Me gusta + recientes.
+    final all = <String>[...artists];
+    for (final t in [...liked, ...recent]) {
+      for (final a in t.artists) {
+        if (!all.contains(a)) all.add(a);
+      }
+    }
+    return (liked, recent, all, playlists);
+  }
+
   Future<void> _syncSlot() async {
     try {
       if (!await _ensureToken()) return;
       Future<void> run() async {
+        _lastApiStatus = null;
         final me = await _get('me');
         _name = (me?['display_name'] as String?) ?? (me?['id'] as String?) ?? _name;
-        final recent = _items(await _get('me/player/recently-played?limit=50'), key: 'track');
-        final liked = _items(await _get('me/tracks?limit=50'), key: 'track');
-        final top = _items(await _get('me/top/tracks?limit=50&time_range=medium_term'));
+        final recent0 = _items(await _get('me/player/recently-played?limit=50'), key: 'track');
+        final liked0 = _items(await _get('me/tracks?limit=50'), key: 'track');
+        final top0 = _items(await _get('me/top/tracks?limit=50&time_range=medium_term'));
         final artistsJson = await _get('me/top/artists?limit=50&time_range=medium_term');
-        final artists = [
+        final artists0 = [
           for (final a in (artistsJson?['items'] as List? ?? const []))
             if (a is Map && (a['name'] as String? ?? '').isNotEmpty) a['name'] as String,
         ];
         final pls = await _get('me/playlists?limit=50');
-        final playlists = <SpotifyAccountPlaylist>[
+        final playlists0 = <SpotifyAccountPlaylist>[
           for (final p in (pls?['items'] as List? ?? const []))
             if (p is Map && p['id'] is String)
               SpotifyAccountPlaylist(
@@ -625,10 +700,29 @@ class SpotifyAccountController extends ChangeNotifier {
                 _cover(p['images']),
               ),
         ];
-        if (me == null && recent.isEmpty && liked.isEmpty && top.isEmpty) {
-          _error = 'Spotify no devolvió datos. Si cerraste sesión, conéctate de nuevo.';
-          return;
+        var recentL = recent0, likedL = liked0, artistsL = artists0, playlistsL = playlists0;
+        if (me == null && recent0.isEmpty && liked0.isEmpty && top0.isEmpty && _token != null) {
+          // v1.0.2: api.spotify.com rechaza (429/403) los tokens del
+          // reproductor web → usar la API GraphQL que usa open.spotify.com.
+          final web = await _syncViaPathfinder();
+          if (web == null) {
+            if (_error == null) {
+              _error = _lastApiStatus == 429
+                  ? 'Spotify limitó las consultas (HTTP 429) y su API web no respondió. Intenta en unos minutos.'
+                  : 'Spotify no devolvió datos${_lastApiStatus != null ? ' (HTTP $_lastApiStatus)' : ''}. Si cerraste sesión, conéctate de nuevo.';
+            }
+            return;
+          }
+          likedL = web.$1;
+          recentL = web.$2;
+          artistsL = web.$3.isEmpty ? artists0 : web.$3;
+          playlistsL = web.$4.isEmpty ? playlists0 : web.$4;
+          if (likedL.isEmpty && recentL.isEmpty && artistsL.isEmpty && playlistsL.isEmpty) {
+            _error = 'Spotify respondió, pero esta cuenta no tiene Me gusta, recientes ni playlists.';
+            return;
+          }
         }
+        final recent = recentL, liked = likedL, top = top0, artists = artistsL, playlists = playlistsL;
         _recent = recent;
         _liked = liked;
         _topTracks = top;
@@ -754,7 +848,7 @@ class SpotifyAccountController extends ChangeNotifier {
     _needsLogin = false;
     if (_accounts.isEmpty) {
       try {
-        await _cookies.invokeMethod<bool>('clear', {'urls': spotifyUrls});
+        await WebViewSessionDao.clearAll();
       } catch (_) {}
     }
     await _save();

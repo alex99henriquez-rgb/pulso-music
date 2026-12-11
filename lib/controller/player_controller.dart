@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'volume_guard.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -1191,9 +1192,13 @@ class PlayerController extends ChangeNotifier {
           final hls = await _streamDao.resolveHlsAudio(track.id);
           if (gen != _playGeneration) return;
           _currentStream = attempted = hls;
-          await _player.setAudioSource(
-            AudioSource.uri(Uri.parse(hls.urlOrPath), headers: hls.headers),
-          );
+          // v1.0.2: si el HLS tarda demasiado en abrir, no quedarse en
+          // «Cargando canción…»: error → reintento con audio directo.
+          await _player
+              .setAudioSource(
+                AudioSource.uri(Uri.parse(hls.urlOrPath), headers: hls.headers),
+              )
+              .timeout(const Duration(seconds: 12));
           _currentSource = (uri: Uri.parse(hls.urlOrPath), headers: hls.headers);
         } else {
           rethrow;
@@ -1299,6 +1304,9 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _playWithFadeIn(int gen, int pauseMark) async {
+    // Pulso v1.0.2: una carga vieja (p. ej. el crossfade que arrancó justo
+    // antes de pulsar DJ) no debe tocar el volumen de la canción nueva.
+    if (!VolumeGuard.mayMute(gen: gen, currentGen: _playGeneration)) return;
     // The user paused (notification / headphones) while the song loaded.
     if (_audioHandler.pauseCount != pauseMark) {
       _audioHandler.endTransition();
@@ -1312,12 +1320,68 @@ class PlayerController extends ChangeNotifier {
       ++_volumeRampId;
       await _player.setVolume(0);
     } catch (_) {}
+    if (gen != _playGeneration) {
+      // Nos reemplazaron mientras bajábamos el volumen: si la carga nueva ya
+      // terminó de entrar, no la dejamos muda.
+      _unmuteIfOrphaned();
+      return;
+    }
     unawaited(_audioHandler.play());
-    if (gen != _playGeneration) return;
+    if (gen != _playGeneration) {
+      _unmuteIfOrphaned();
+      return;
+    }
     final fadeIn = _nextFadeIn ?? const Duration(milliseconds: 520);
     _nextFadeIn = null;
     await _rampVolume(1, fadeIn);
+    if (gen != _playGeneration) _unmuteIfOrphaned();
+    _scheduleAudibleCheck(gen, pauseMark);
   }
+
+  /// La canción actual ya terminó de cargar y suena (o debería), pero el
+  /// volumen quedó en 0 sin un crossfade que lo justifique.
+  void _unmuteIfOrphaned() {
+    if (!VolumeGuard.shouldUnmuteOrphan(
+      loading: _loadingTrack,
+      tailActive: _tailPlayer != null,
+      playing: _player.playing,
+      volume: _player.volume,
+    )) {
+      return;
+    }
+    ++_volumeRampId;
+    unawaited(_player.setVolume(1).catchError((_) {}));
+  }
+
+  /// Red de seguridad: unos segundos después de empezar una canción, si
+  /// sigue siendo la actual, nadie la pausó y no hay crossfade en curso,
+  /// el volumen vuelve a 1 y, si quedó detenida sin motivo, se reanuda.
+  void _scheduleAudibleCheck(int gen, int pauseMark) {
+    Timer(const Duration(seconds: 4), () {
+      if (gen != _playGeneration || _loadingTrack) return;
+      if (_audioHandler.pauseCount != pauseMark) return;
+      if (VolumeGuard.shouldRestoreLater(
+            sameGeneration: true,
+            loading: false,
+            userPaused: false,
+            tailActive: _tailPlayer != null,
+            crossfading: _crossfadeGen == _playGeneration,
+            volume: _player.volume,
+          ) &&
+          _player.volume < 0.95) {
+        ++_volumeRampId;
+        unawaited(_player.setVolume(1).catchError((_) {}));
+      }
+      // Quedó cargada pero detenida sin que nadie la pausara: reanudar.
+      if (!_player.playing &&
+          _tailPlayer == null &&
+          _player.processingState == ProcessingState.ready &&
+          _error == null) {
+        unawaited(_audioHandler.play());
+      }
+    });
+  }
+
 
   static bool _isNetworkError(Object e) {
     final msg = e.toString();

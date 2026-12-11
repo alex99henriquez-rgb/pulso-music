@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../dao/account_merge.dart';
+import '../dao/webview_session_dao.dart';
 import '../dao/innertube_dao.dart';
 import '../dao/taste_dao.dart';
 import '../dao/taste_signals_dao.dart';
@@ -362,8 +363,8 @@ class YtmAccountController extends ChangeNotifier {
   /// que el inicio de sesión pida la otra cuenta.
   static Future<void> prepareAddAccount() async {
     try {
-      await _cookies.invokeMethod<bool>('clear', {'urls': googleUrls});
-      await _cookies.invokeMethod<bool>('flush');
+      // v1.0.2: borrar TODAS las cookies del WebView (removeAllCookies).
+      await WebViewSessionDao.clearAll();
     } catch (_) {}
   }
 

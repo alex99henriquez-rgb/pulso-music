@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 
 /// Identidad visual y datos públicos de Pulso Music.
@@ -18,8 +19,14 @@ class PulsoBrand {
   static const String baseProjectUrl = 'https://github.com/RicardoSync/Apolo-Music';
 
   // Paleta Pulso
-  static const Color base = Color(0xFF0A0A0F);
-  static const Color deep = Color(0xFF0B0B10);
+  /// v1.0.2 · diseño #6: carbón profundo con vidrio adaptativo.
+  static const Color base = Color(0xFF0B0B0E);
+  static const Color deep = Color(0xFF0E0E12);
+  static const Color accent = Color(0xFFA78BFA);
+  static const Color softFuchsia = Color(0xFFE879C8);
+  static const Color downloaded = Color(0xFF86EFAC);
+  static const Color glassFill = Color(0x14FFFFFF);
+  static const Color glassBorderSoft = Color(0x26FFFFFF);
   static const Color coral = Color(0xFFFF2D55);
   static const Color fuchsia = Color(0xFFE11D8F);
   static const Color violet = Color(0xFF7C3AED);
@@ -46,7 +53,7 @@ class PulsoBrand {
   /// Tarjeta oscura con borde suave (estilo Pulso).
   static BoxDecoration cardDecoration({double radius = 18, Color? tint}) =>
       BoxDecoration(
-        color: tint ?? card,
+        color: tint ?? glassFill,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: cardBorder, width: 0.8),
       );
@@ -132,4 +139,40 @@ class _PulsePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Vidrio adaptativo (#6): superficie translúcida con desenfoque y borde fino.
+class PulsoGlass extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry? padding;
+  final Color? tint;
+  final double blur;
+  const PulsoGlass({
+    super.key,
+    required this.child,
+    this.radius = 18,
+    this.padding,
+    this.tint,
+    this.blur = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: tint ?? PulsoBrand.glassFill,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: PulsoBrand.glassBorderSoft, width: 0.8),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
 }

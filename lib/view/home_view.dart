@@ -1,4 +1,6 @@
 import 'pulso/pulso_quick_actions.dart';
+import 'pulso/glass_home_sections.dart';
+import '../app/pulso_brand.dart';
 import 'dart:async';
 
 import 'dart:ui' as ui;
@@ -14,6 +16,10 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/taste_dao.dart';
+import '../dao/forgotten_hits.dart';
+import '../app/pulso_services.dart';
+import '../dao/taste_signals_dao.dart';
+import '../dao/playlist_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
@@ -26,6 +32,8 @@ import 'offline_album_view.dart';
 import 'profile_view.dart';
 import 'settings_view.dart';
 import 'daily_mix_view.dart';
+import 'for_you_view.dart';
+import '../controller/radar_controller.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/home_widgets.dart';
 import 'widgets/profile_switcher_sheet.dart';
@@ -71,6 +79,8 @@ class _HomeViewState extends State<HomeView>
   /// "Para ti", owned by the root shell).
   DailyMixController get _mixes => widget.mixes;
 
+  RadarController? _paraTiRadar;
+
   /// One turn of the records every 5 s while music plays.
   late final AnimationController _spin = AnimationController(
     vsync: this,
@@ -104,6 +114,7 @@ class _HomeViewState extends State<HomeView>
   @override
   void initState() {
     super.initState();
+    ForgottenSource.hits = _forgottenHits;
     _lastProfileId = widget.profiles.activeProfileId;
     widget.profiles.addListener(_onProfileChanged);
     TasteDao.revision.addListener(_onTasteChanged);
@@ -129,6 +140,7 @@ class _HomeViewState extends State<HomeView>
 
   @override
   void dispose() {
+    _paraTiRadar?.dispose();
     widget.profiles.removeListener(_onProfileChanged);
     TasteDao.revision.removeListener(_onTasteChanged);
     widget.player.removeListener(_syncSpin);
@@ -270,6 +282,7 @@ class _HomeViewState extends State<HomeView>
             showOfflineHome,
           );
           final recent = widget.history.recentTracks(limit: 16);
+          final forgotten = _forgottenHits();
           final favorites = widget.history
               .topTracks(limit: 6)
               .where((e) => e.plays >= 2)
@@ -311,6 +324,71 @@ class _HomeViewState extends State<HomeView>
                     ),
                   ),
                   SliverToBoxAdapter(child: _greetingBlock(name)),
+                  // v1.0.2 · diseño #6: chips de vidrio, tarjeta DJ,
+                  // «Volver a escuchar» y «Selecciones rápidas».
+                  SliverToBoxAdapter(
+                    child: GlassHomeChips(
+                      mixes: _mixes,
+                      player: widget.player,
+                      downloads: widget.downloads,
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: GlassDjCard()),
+                  if (recent.length >= 3) ...[
+                    const SliverToBoxAdapter(child: GlassSectionTitle('Volver a escuchar')),
+                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: recent, player: widget.player)),
+                  ],
+                  if ((songsShelf?.tracks ?? recent).length >= 3) ...[
+                    const SliverToBoxAdapter(child: GlassSectionTitle('Selecciones rápidas')),
+                    SliverToBoxAdapter(
+                      child: QuickPicksList(
+                        tracks: songsShelf?.tracks ?? recent,
+                        player: widget.player,
+                        downloads: widget.downloads,
+                      ),
+                    ),
+                  ],
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: GlassChip(
+                          label: 'Para ti · mixes y radar',
+                          icon: CupertinoIcons.sparkles,
+                          onTap: () => Navigator.of(context).push(
+                            CupertinoPageRoute<void>(
+                              builder: (_) => ForYouView(
+                                ytmDao: widget.ytmDao,
+                                player: widget.player,
+                                downloads: widget.downloads,
+                                profiles: widget.profiles,
+                                mixes: _mixes,
+                                radar: _paraTiRadar ??= RadarController(widget.ytmDao, widget.profiles),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (forgotten.length >= 3) ...[
+                    SliverToBoxAdapter(
+                      child: GlassSectionTitle(
+                        'Éxitos olvidados',
+                        action: 'Reproducir',
+                        onAction: () => widget.player.playQueue(forgotten),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: Text('De tus favoritos antiguos',
+                            style: TextStyle(color: Color(0x99FFFFFF), fontSize: 13)),
+                      ),
+                    ),
+                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: forgotten, player: widget.player)),
+                  ],
                   const SliverToBoxAdapter(child: PulsoQuickActions()),
                   if (stage.isNotEmpty)
                     SliverToBoxAdapter(
@@ -519,6 +597,26 @@ class _HomeViewState extends State<HomeView>
       if (items.length >= 5) break;
     }
     return items;
+  }
+
+  List<TrackDto> _forgottenHits() {
+    if (!PulsoServices.ready) return const [];
+    final s = PulsoServices.I;
+    final fav = <TrackDto>[
+      for (final p in s.playlists.playlists)
+        if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+    ];
+    final liked = <TrackDto>[...s.account.liked, ...fav];
+    final now = DateTime.now();
+    final cut = now.subtract(const Duration(days: 14));
+    final entries = widget.history.entries;
+    return ForgottenHits.compute(
+      liked: liked,
+      ytmHistory: s.account.historyTracks,
+      pulsoHistory: [for (final e in entries) (e.track, e.plays, e.lastPlayed)],
+      recentPulsoIds: {for (final e in entries) if (e.lastPlayed.isAfter(cut)) e.track.id},
+      isDisliked: (id) => TasteSignals.I.isDisliked(id),
+    );
   }
 
   List<Widget> _shelfSlivers(ShelfDto shelf) {
@@ -1174,8 +1272,19 @@ class _HomeTopBar extends SliverPersistentHeaderDelegate {
           padding: EdgeInsets.only(top: topPadding, left: 20, right: 12),
           child: Row(
             children: [
+              const PulsoLogo(size: 28),
+              const SizedBox(width: 8),
+              const Text(
+                'Pulso Music',
+                style: TextStyle(
+                  color: AppleMusicTheme.labelPrimaryDark,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
               Opacity(
-                opacity: t,
+                opacity: 0,
                 child: const Text(
                   'Inicio',
                   style: TextStyle(
@@ -1187,6 +1296,8 @@ class _HomeTopBar extends SliverPersistentHeaderDelegate {
                 ),
               ),
               const Spacer(),
+              const HeaderSearchButton(),
+              const SizedBox(width: 8),
               ...actions,
             ],
           ),
