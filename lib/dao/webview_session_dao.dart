@@ -12,6 +12,14 @@ class WebViewSessionDao {
   static const MethodChannel _cookies = MethodChannel('pulso/cookies');
 
   static Future<void> clearAll() async {
+    // v1.0.4: nunca quedarse esperando la limpieza; si tarda, se sigue y la
+    // página de login igual ignora cualquier cookie vieja.
+    try {
+      await _clearAll().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  static Future<void> _clearAll() async {
     try {
       await WebViewCookieManager().clearCookies();
     } catch (_) {}

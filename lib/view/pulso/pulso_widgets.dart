@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
@@ -269,15 +270,26 @@ class _PulsoEqualizerBarsState extends State<PulsoEqualizerBars>
 
 /// Muestra un aviso corto (toast) sobre la pantalla actual.
 void showPulsoToast(BuildContext context, String text, {IconData icon = CupertinoIcons.checkmark_alt_circle_fill}) {
-  final overlay = Overlay.maybeOf(context);
+  // v1.0.4: usar el overlay raíz. En pantallas empujadas (p. ej. Cuentas →
+  // Spotify) el overlay local podía quedar tapado o sin repintar y el aviso
+  // parecía quedarse pegado.
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
   late OverlayEntry entry;
+  Timer? timer;
+  void close() {
+    timer?.cancel();
+    if (entry.mounted) entry.remove();
+  }
   entry = OverlayEntry(
     builder: (ctx) => Positioned(
       left: 24,
       right: 24,
       bottom: MediaQuery.paddingOf(ctx).bottom + 150,
-      child: IgnorePointer(
+      // Tocar el aviso lo descarta.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: close,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration: const Duration(milliseconds: 220),
@@ -315,9 +327,7 @@ void showPulsoToast(BuildContext context, String text, {IconData icon = Cupertin
     ),
   );
   overlay.insert(entry);
-  Future<void>.delayed(const Duration(milliseconds: 2400), () {
-    if (entry.mounted) entry.remove();
-  });
+  timer = Timer(const Duration(milliseconds: 3500), close);
 }
 
 /// Aviso con botón de acción (p. ej. «Deshacer»), visible 4 s.

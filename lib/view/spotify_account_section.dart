@@ -460,15 +460,21 @@ class _ImportRow extends StatelessWidget {
                 : () async {
                     final pl = await sp.importAndDownload(kind);
                     if (!context.mounted) return;
+                    final dl = PulsoServices.I.downloads;
+                    final job = sp.lastImportJobId == null ? null : dl.jobFor(sp.lastImportJobId!);
+                    final queued = sp.lastImportSaved - sp.lastImportAlready;
                     showPulsoToast(
                       context,
                       pl == null
                           ? 'No encontramos esas canciones en el catálogo'
-                          : '«${pl.name}» guardada en Biblioteca y descargando',
+                          : job != null
+                              ? '«${pl.name}» guardada en Biblioteca · descargando $queued canciones'
+                              : '«${pl.name}» guardada en Biblioteca · las ${sp.lastImportSaved} ya estaban descargadas',
                     );
                   },
           ),
         ),
+        _SpotifyImportStatus(sp: sp, kind: kind),
         for (final t in tracks.take(5)) _SpRow(t),
       ],
     );
@@ -740,4 +746,74 @@ class _SpotifyLoginPageState extends State<_SpotifyLoginPage> {
           ),
         ),
       );
+}
+
+
+/// v1.0.4: progreso visible de «Importar y descargar»: búsqueda en el
+/// catálogo y luego descargas reales (DownloadController).
+class _SpotifyImportStatus extends StatelessWidget {
+  final SpotifyAccountController sp;
+  final String kind;
+  const _SpotifyImportStatus({required this.sp, required this.kind});
+
+  @override
+  Widget build(BuildContext context) {
+    final dl = PulsoServices.I.downloads;
+    return AnimatedBuilder(
+      animation: Listenable.merge([sp, dl]),
+      builder: (context, _) {
+        String? text;
+        double? value;
+        if (sp.importing == kind) {
+          text = 'Buscando en el catálogo ${sp.importDone}/${sp.importTotal} · ${sp.importFound} encontradas';
+          value = sp.importTotal == 0 ? null : sp.importDone / sp.importTotal;
+        } else if (sp.importing == null && sp.lastImportJobId != null &&
+            sp.lastImportKind == kind) {
+          final job = dl.jobFor(sp.lastImportJobId!);
+          if (job != null) {
+            text = 'Descargando ${job.finished}/${job.total}'
+                '${job.failed > 0 ? ' · ${job.failed} con error' : ''} · guardadas ${sp.lastImportSaved} en Biblioteca';
+            value = job.progress;
+          } else if (sp.lastImportSaved > 0) {
+            text = 'Listo: ${sp.lastImportSaved} guardadas en Biblioteca · '
+                '${sp.lastImportAlready} ya estaban descargadas';
+            value = 1;
+          }
+        }
+        if (text == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(text, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5)),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 4,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: _Bar(value: value),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  final double? value;
+  const _Bar({required this.value});
+  @override
+  Widget build(BuildContext context) => value == null
+      ? const CupertinoActivityIndicator()
+      : Stack(children: [
+          Container(color: const Color(0x33FFFFFF)),
+          FractionallySizedBox(
+            widthFactor: value!.clamp(0.0, 1.0),
+            child: Container(color: const Color(0xFF86EFAC)),
+          ),
+        ]);
 }

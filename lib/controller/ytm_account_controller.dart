@@ -407,7 +407,18 @@ class YtmAccountController extends ChangeNotifier {
     } catch (_) {}
     _applyPrimarySession();
     // Si ese nombre ya existía en otra cuenta, es la misma: se fusionan.
-    final dup = _accounts.where((a) => a != acc && a.name != null && a.name == acc!.name).firstOrNull;
+    // v1.0.4: el mismo nombre NO basta para fusionar. Dos cuentas distintas
+    // del mismo dueño (o de la familia) pueden llamarse igual, y antes la
+    // nueva desaparecía dentro de la anterior. Solo se fusiona si además es
+    // la misma sesión de Google (mismo SAPISID).
+    final dup = _accounts
+        .where((a) =>
+            a != acc &&
+            a.name != null &&
+            a.name == acc!.name &&
+            sap != null &&
+            _sapisid(a.cookie) == sap)
+        .firstOrNull;
     if (dup != null) {
       dup.cookie = acc.cookie;
       _accounts.remove(acc);

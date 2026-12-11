@@ -9,6 +9,7 @@ import '../../controller/dj_controller.dart';
 import '../../controller/download_controller.dart';
 import '../../controller/player_controller.dart';
 import '../../dto/track_dto.dart';
+import '../../dao/track_dedupe.dart';
 import '../daily_mix_view.dart';
 import '../dj_pulso_view.dart';
 import '../offline_view.dart';
@@ -119,7 +120,7 @@ class GlassHomeChips extends StatelessWidget {
             label: 'Éxitos olvidados',
             icon: CupertinoIcons.clock_fill,
             onTap: () {
-              final hits = ForgottenSource.hits?.call() ?? const <TrackDto>[];
+              final hits = TrackDedupe.unique(ForgottenSource.hits?.call() ?? const <TrackDto>[]);
               player.playQueue(hits);
             },
           ),
@@ -234,7 +235,7 @@ class ListenAgainGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = tracks.take(6).toList();
+    final shown = TrackDedupe.unique(tracks).take(6).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GridView.builder(
@@ -251,7 +252,7 @@ class ListenAgainGrid extends StatelessWidget {
         itemBuilder: (context, i) {
           final t = shown[i];
           return GestureDetector(
-            onTap: () => player.playTrack(t, contextQueue: tracks),
+            onTap: () => player.playTrack(t, contextQueue: shown),
             child: LayoutBuilder(
               builder: (context, box) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,7 +290,7 @@ class QuickPicksList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = tracks.take(8).toList();
+    final shown = TrackDedupe.unique(tracks).take(8).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -297,7 +298,7 @@ class QuickPicksList extends StatelessWidget {
           for (final t in shown)
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => player.playTrack(t, contextQueue: tracks),
+              onTap: () => player.playTrack(t, contextQueue: shown),
               onLongPress: () => showTrackContextMenu(context,
                   track: t, playerController: player, downloadController: downloads),
               child: Padding(

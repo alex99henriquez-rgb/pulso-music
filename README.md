@@ -20,6 +20,18 @@
 
 ---
 
+## Novedades en v1.0.4
+
+1. **Corregido: YouTube Music no dejaba agregar más cuentas.** La página de login es `accounts.google.com`, y la app tomaba esa primera carga como si el usuario ya hubiera iniciado sesión. Si quedaba una cookie vieja, la capturaba al instante, cerraba el navegador y volvía a conectar la cuenta anterior. Ahora la primera carga no cuenta como login: una cookie vieja solo se acepta si el usuario pasó de verdad por el inicio de sesión de Google y volvió a YouTube Music. Además, el login pide elegir cuenta (`prompt=select_account`).
+2. **Cuentas distintas con el mismo nombre.** Antes, si dos cuentas de Google tenían el mismo nombre, la nueva se fusionaba con la anterior y desaparecía. Ahora solo se fusionan si son la misma sesión.
+3. **La limpieza de cookies ya no puede dejar colgado el botón «Agregar cuenta».** Si tarda más de 4 segundos, se continúa igual.
+4. **Sin canciones repetidas en Inicio.** «Volver a escuchar», «Selecciones rápidas» y «Éxitos olvidados» ya no muestran la misma canción dos veces, aunque tenga otro ID pero el mismo título y artista (sin distinguir mayúsculas, tildes ni puntuación).
+5. **Todos los «Me gusta» de Spotify.** Antes solo se traían los primeros 50. Ahora se leen de 50 en 50, hasta 2,000 canciones.
+6. **Aviso de «Importar y descargar» de Spotify.** El aviso se cierra solo a los 3.5 segundos o al tocarlo. Debajo del botón se ve el progreso real: primero la búsqueda en el catálogo y después cuántas canciones se llevan descargadas. El aviso dice cuántas se pusieron a descargar o si ya estaban descargadas.
+7. Se mantienen todas las funciones y correcciones anteriores, incluido el inicio de sesión de Spotify con Google.
+
+versionName: 1.0.4 · versionCode: 15 · Firmada con la misma llave que v1.0.0 a v1.0.3 (se instala encima, sin desinstalar).
+
 ## Novedades en v1.0.3
 
 1. **Corregido: «Continuar con Google» en Spotify.** Google mostraba «No puedes acceder — Es posible que no sean seguros este navegador o la app» porque el inicio de sesión de Spotify usaba un agente de Chrome de escritorio (Windows) dentro del navegador de Android. Ahora usa el mismo agente que el inicio de sesión de YouTube Music (Chrome para Android), que Google sí acepta.

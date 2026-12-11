@@ -17,6 +17,7 @@ import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/taste_dao.dart';
 import '../dao/forgotten_hits.dart';
+import '../dao/track_dedupe.dart';
 import '../app/pulso_services.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dao/playlist_dao.dart';
@@ -281,8 +282,8 @@ class _HomeViewState extends State<HomeView>
             chipActive,
             showOfflineHome,
           );
-          final recent = widget.history.recentTracks(limit: 16);
-          final forgotten = _forgottenHits();
+          final recent = TrackDedupe.unique(widget.history.recentTracks(limit: 48)).take(16).toList();
+          final forgotten = TrackDedupe.unique(_forgottenHits());
           final favorites = widget.history
               .topTracks(limit: 6)
               .where((e) => e.plays >= 2)
@@ -342,7 +343,7 @@ class _HomeViewState extends State<HomeView>
                     const SliverToBoxAdapter(child: GlassSectionTitle('Selecciones rápidas')),
                     SliverToBoxAdapter(
                       child: QuickPicksList(
-                        tracks: songsShelf?.tracks ?? recent,
+                        tracks: TrackDedupe.unique(songsShelf?.tracks ?? recent),
                         player: widget.player,
                         downloads: widget.downloads,
                       ),

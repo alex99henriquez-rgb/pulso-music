@@ -11,6 +11,7 @@ import '../dto/track_dto.dart';
 import 'pulso/pulso_widgets.dart';
 import 'spotify_account_section.dart';
 import 'widgets/track_tile.dart';
+import '../dao/ytm_login_policy.dart';
 
 /// "Conectar YouTube Music": inicia sesión en music.youtube.com dentro de la
 /// app (o pega tu cookie), sincroniza historial y Me gusta, y permite
@@ -655,14 +656,16 @@ class _YtmLoginPageState extends State<_YtmLoginPage> {
   bool _done = false;
   int _progress = 0;
 
-  static const _loginUrl =
-      'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F';
+  static const _loginUrl = YtmLoginPolicy.loginUrl;
   // Chrome para Android sin la marca "wv" para que Google permita iniciar sesión.
   static const _ua =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
   bool _ready = false;
   bool _sawGoogleLogin = false;
+  // v1.0.4: la primera carga ya es accounts.google.com; no cuenta como login.
+  String? _firstUrl;
+  bool _returnedToMusic = false;
   String? _initialCookie;
 
   @override
@@ -700,10 +703,14 @@ class _YtmLoginPageState extends State<_YtmLoginPage> {
   }
 
   void _noteUrl(String? url) {
-    if (url == null) return;
-    final host = Uri.tryParse(url)?.host ?? '';
-    if (host.contains('accounts.google.') || host.contains('accounts.youtube.')) {
-      _sawGoogleLogin = true;
+    if (url == null || url.isEmpty) return;
+    _firstUrl ??= url;
+    if (YtmLoginPolicy.isGoogleHost(url)) {
+      // Solo una página de Google distinta de la primera carga indica que el
+      // usuario avanzó en el inicio de sesión o eligió una cuenta.
+      if (url != _firstUrl) _sawGoogleLogin = true;
+    } else if (_sawGoogleLogin && YtmLoginPolicy.isMusicHost(url)) {
+      _returnedToMusic = true;
     }
   }
 
@@ -713,7 +720,15 @@ class _YtmLoginPageState extends State<_YtmLoginPage> {
     if (cookie == null || !YtmAccountController.hasAuthCookies(cookie) || _done) return;
     // No capturar cookies que ya existían antes de abrir el login, salvo
     // que el usuario haya pasado por la pantalla de Google.
-    if (_initialCookie != null && cookie == _initialCookie && !_sawGoogleLogin) return;
+    if (!YtmLoginPolicy.shouldCapture(
+      cookie: cookie,
+      hasAuth: true,
+      initialCookie: _initialCookie,
+      sawCredentialPage: _sawGoogleLogin,
+      returnedToMusic: _returnedToMusic,
+    )) {
+      return;
+    }
     _done = true;
     _poll?.cancel();
     final ok = await PulsoServices.I.account.connectWithCookie(cookie);

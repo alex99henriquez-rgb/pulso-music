@@ -263,3 +263,56 @@ class SpotifyWebToken {
   final DateTime expiry;
   const SpotifyWebToken(this.token, this.expiry);
 }
+
+/// v1.0.4: paginación de «Me gusta» de Spotify.
+class SpotifyLikedPager {
+  SpotifyLikedPager._();
+
+  static const int pageSize = 50;
+  static const int maxItems = 2000;
+
+  /// Pide páginas de [pageSize] en [pageSize] hasta que una venga incompleta,
+  /// vacía, repetida o falle, o se llegue a [maxItems]. [fetchPage] recibe
+  /// offset y limit y devuelve las canciones de esa página (null = error).
+  static Future<List<SpotifyTrackDto>> fetchAll(
+    Future<List<SpotifyTrackDto>?> Function(int offset, int limit) fetchPage, {
+    int pageSize = pageSize,
+    int maxItems = maxItems,
+  }) async {
+    final out = <SpotifyTrackDto>[];
+    final seen = <String>{};
+    for (var offset = 0; offset < maxItems; offset += pageSize) {
+      List<SpotifyTrackDto>? page;
+      try {
+        page = await fetchPage(offset, pageSize);
+      } catch (_) {
+        page = null;
+      }
+      if (page == null || page.isEmpty) break;
+      var added = 0;
+      for (final t in page) {
+        if (t.id.isNotEmpty && !t.id.startsWith('\u0000') && seen.add(t.id)) {
+          out.add(t);
+          added++;
+        }
+      }
+      // Página incompleta = última. Página sin nada nuevo = la API repite.
+      if (page.length < pageSize || added == 0) break;
+    }
+    return out.length > maxItems ? out.sublist(0, maxItems) : out;
+  }
+
+  static const SpotifyTrackDto _filler = SpotifyTrackDto(id: '\u0000filler', title: '', artists: [], durationMs: 0);
+
+  /// Si el lector quitó repetidos dentro de la página, se rellena hasta el
+  /// tamaño real para no confundirla con la última página.
+  static List<SpotifyTrackDto> keepPageSize(List<SpotifyTrackDto> parsed, int rawCount) =>
+      rawCount > parsed.length ? [...parsed, ...List.filled(rawCount - parsed.length, _filler)] : parsed;
+
+  /// Cuántos elementos trae una respuesta pathfinder fetchLibraryTracks.
+  static int pathfinderCount(Map<String, dynamic>? j) {
+    final items = (((j?['data'] as Map?)?['me'] as Map?)?['library'] as Map?)?['tracks'];
+    final list = items is Map ? items['items'] : null;
+    return list is List ? list.length : 0;
+  }
+}

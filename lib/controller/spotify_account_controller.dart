@@ -636,7 +636,22 @@ class SpotifyAccountController extends ChangeNotifier {
     final tok = _token;
     if (tok == null) return null;
     final prof = await _web.pathfinder(tok, 'profile', const {});
-    final likedJ = await _web.pathfinder(tok, 'liked', const {'offset': 0, 'limit': 50});
+    // v1.0.4: todos los Me gusta, de 50 en 50 (antes solo la primera página).
+    Map<String, dynamic>? likedJ = await _web.pathfinder(tok, 'liked', const {'offset': 0, 'limit': 50});
+    final likedAll = <SpotifyTrackDto>[];
+    if (likedJ != null && !SpotifyWebDao.unauthorized(likedJ)) {
+      final first = likedJ;
+      final pages = await SpotifyLikedPager.fetchAll((offset, limit) async {
+        if (offset == 0) return SpotifyWebDao.parseLiked(first);
+        final j = await _web.pathfinder(tok, 'liked', {'offset': offset, 'limit': limit});
+        if (j == null || SpotifyWebDao.unauthorized(j)) return null;
+        // parseLiked quita repetidos dentro de la página; el tamaño real
+        // de la página se respeta para saber si es la última.
+        final p = SpotifyWebDao.parseLiked(j);
+        return SpotifyLikedPager.keepPageSize(p, SpotifyLikedPager.pathfinderCount(j));
+      });
+      likedAll.addAll(pages);
+    }
     final recJ = await _web.pathfinder(
         tok, 'recents', const {'uris': ['spotify:list:recents:page'], 'offset': 0, 'limit': 50});
     final libJ = await _web.pathfinder(tok, 'library', const {
@@ -664,7 +679,7 @@ class SpotifyAccountController extends ChangeNotifier {
     }
     final name = SpotifyWebDao.parseProfileName(prof);
     if (name != null) _name = name;
-    final liked = SpotifyWebDao.parseLiked(likedJ);
+    final liked = likedAll.isNotEmpty ? likedAll : SpotifyWebDao.parseLiked(likedJ);
     final (recent, artists) = SpotifyWebDao.parseRecents(recJ);
     final playlists = [
       for (final p in SpotifyWebDao.parseLibraryPlaylists(libJ)) SpotifyAccountPlaylist(p.$1, p.$2, p.$3, p.$4),
@@ -687,7 +702,21 @@ class SpotifyAccountController extends ChangeNotifier {
         final me = await _get('me');
         _name = (me?['display_name'] as String?) ?? (me?['id'] as String?) ?? _name;
         final recent0 = _items(await _get('me/player/recently-played?limit=50'), key: 'track');
-        final liked0 = _items(await _get('me/tracks?limit=50'), key: 'track');
+        // v1.0.4: paginar /v1/me/tracks de 50 en 50.
+        Map<String, dynamic>? likedFirst;
+        var likedFirstRead = false;
+        final liked0 = await SpotifyLikedPager.fetchAll((offset, limit) async {
+          final j = offset == 0 && likedFirstRead ? likedFirst : await _get('me/tracks?limit=$limit&offset=$offset');
+          if (offset == 0) {
+            likedFirst = j;
+            likedFirstRead = true;
+          }
+          if (j == null) return offset == 0 ? const <SpotifyTrackDto>[] : null;
+          final items = _items(j, key: 'track');
+          final raw = (j['items'] as List?)?.length ?? items.length;
+          // Conservar el tamaño real de la página aunque haya repetidos.
+          return SpotifyLikedPager.keepPageSize(items, raw);
+        });
         final top0 = _items(await _get('me/top/tracks?limit=50&time_range=medium_term'));
         final artistsJson = await _get('me/top/artists?limit=50&time_range=medium_term');
         final artists0 = [
@@ -772,6 +801,16 @@ class SpotifyAccountController extends ChangeNotifier {
     }
   }
 
+  // v1.0.4: resultado del último «Importar y descargar».
+  String? _lastImportJobId;
+  int _lastImportSaved = 0;
+  int _lastImportAlready = 0;
+  String? _lastImportKind;
+  String? get lastImportJobId => _lastImportJobId;
+  String? get lastImportKind => _lastImportKind;
+  int get lastImportSaved => _lastImportSaved;
+  int get lastImportAlready => _lastImportAlready;
+
   // ------------------------------------------------- Importar y descargar
 
   /// Busca [tracks] en el catálogo (matcher del importador), los guarda como
@@ -824,7 +863,14 @@ class SpotifyAccountController extends ChangeNotifier {
         thumbs: tracks.first.thumbs,
         tracks: tracks,
       );
-      unawaited(_downloads.downloadCollection(id: 'playlist:${pl.id}', title: title, tracks: tracks));
+      // v1.0.4: encolar de verdad y dejar constancia para mostrar el progreso.
+      final jobId = 'playlist:${pl.id}';
+      final already = tracks.where((t) => _downloads.isDownloaded(t.id)).length;
+      _lastImportJobId = jobId;
+      _lastImportKind = kind;
+      _lastImportSaved = tracks.length;
+      _lastImportAlready = already;
+      await _downloads.downloadCollection(id: jobId, title: title, tracks: tracks);
       return pl;
     } finally {
       dao.dispose();
