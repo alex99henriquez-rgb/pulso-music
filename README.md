@@ -27,6 +27,7 @@
 3. **Importar playlist**: playlists y álbumes públicos de Spotify, playlists de Apple Music, YouTube / YouTube Music y listas de texto («Artista - Canción», una por línea), con progreso en vivo.
 4. **Descargar automáticamente para escuchar sin conexión** al importar (interruptor que se recuerda).
 5. **Conectar YouTube Music** (opcional): inicia sesión dentro de la app para leer tu historial y tus «Me gusta», mejorar las recomendaciones y descargarlos en un toque. La sesión se guarda solo en tu teléfono.
+5b. **Conectar Spotify** (opcional, 100 % local): inicia sesión en open.spotify.com dentro de la app (o pega tu cookie `sp_dc` / token); Pulso lee tus recientes, Me gusta, tops y playlists, los suma a tus gustos y a DJ Pulso, y puede importar y descargar tus Me gusta o Recientes.
 6. **Me gusta / No me gusta** en el reproductor y en el menú de cada canción; «No me gusta» salta a la siguiente y deja de recomendarla. También puedes dejar de recomendar un artista.
 7. **Motor de gustos**: canciones escuchadas completas (≥75%) suman afinidad, parciales (25–74%) son neutrales y las saltadas (<25% o <30 s) restan. Se usa en Inicio, Mixes, Radio y DJ Pulso.
 8. **Tu Pulso**: minutos escuchados (total, 7 y 30 días), gráfica semanal, racha, top canciones, top artistas y resumen de cómo aprende Pulso.

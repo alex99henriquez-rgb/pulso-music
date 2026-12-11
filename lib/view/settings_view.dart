@@ -512,6 +512,13 @@ class _SettingsViewState extends State<SettingsView> {
                       onTap: () => YtmAccountView.open(context),
                     ),
                     CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.music_albums, color: AppleMusicTheme.accent),
+                      title: Text('Spotify', style: TextStyle(color: primary)),
+                      additionalInfo: Text(PulsoServices.I.spotify.connected ? 'Conectado' : 'Conectar'),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => YtmAccountView.open(context, tab: 1),
+                    ),
+                    CupertinoListTile(
                       leading: const Icon(CupertinoIcons.waveform_circle, color: AppleMusicTheme.accent),
                       title: Text('DJ Pulso y mezclador', style: TextStyle(color: primary)),
                       trailing: const CupertinoListTileChevron(),

@@ -50,7 +50,25 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "get" -> result.success(cm.getCookie(call.argument<String>("url") ?: "https://music.youtube.com"))
                     "clear" -> {
-                        cm.removeAllCookies { ok -> result.success(ok) }
+                        val urls = call.argument<List<String>>("urls")
+                        if (urls.isNullOrEmpty()) {
+                            cm.removeAllCookies { ok -> result.success(ok) }
+                        } else {
+                            // Solo las cookies de esos sitios (p. ej. Spotify sin tocar YouTube).
+                            for (u in urls) {
+                                val host = android.net.Uri.parse(u).host ?: continue
+                                val raw = cm.getCookie(u) ?: continue
+                                val parent = host.split('.').takeLast(2).joinToString(".")
+                                for (part in raw.split(";")) {
+                                    val name = part.substringBefore('=').trim()
+                                    if (name.isEmpty()) continue
+                                    cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                                    cm.setCookie(u, "$name=; Max-Age=0; Path=/; Domain=.$host")
+                                    cm.setCookie(u, "$name=; Max-Age=0; Path=/; Domain=.$parent")
+                                }
+                            }
+                            result.success(true)
+                        }
                         cm.flush()
                     }
                     "flush" -> {

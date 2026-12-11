@@ -19,7 +19,7 @@ class PulsoQuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = PulsoServices.I;
     return ListenableBuilder(
-      listenable: Listenable.merge([s.dj, s.account]),
+      listenable: Listenable.merge([s.dj, s.account, s.spotify]),
       builder: (context, _) {
         final items = <_QuickItem>[
           _QuickItem(
@@ -49,6 +49,13 @@ class PulsoQuickActions extends StatelessWidget {
             CupertinoIcons.music_note_2,
             const [Color(0xFFFF4D4D), PulsoBrand.coral],
             () => YtmAccountView.open(context),
+          ),
+          _QuickItem(
+            'Spotify',
+            s.spotify.connected ? 'Conectado' : 'Conecta tu cuenta',
+            CupertinoIcons.music_albums_fill,
+            const [Color(0xFF1DB954), Color(0xFF0F766E)],
+            () => YtmAccountView.open(context, tab: 1),
           ),
           _QuickItem(
             'Tus artistas',

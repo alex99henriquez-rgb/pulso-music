@@ -240,8 +240,15 @@ class _LibraryViewState extends State<LibraryView> {
                         title: PulsoServices.I.account.connected
                             ? 'YouTube Music (conectado)'
                             : 'Conectar YouTube Music',
-                        showDivider: false,
                         onTap: () => YtmAccountView.open(context),
+                      ),
+                      _CategoryRow(
+                        icon: CupertinoIcons.music_albums,
+                        title: PulsoServices.I.spotify.connected
+                            ? 'Spotify (conectado)'
+                            : 'Conectar Spotify',
+                        showDivider: false,
+                        onTap: () => YtmAccountView.open(context, tab: 1),
                       ),
                     ],
                   ),

@@ -11,6 +11,7 @@ import 'app/pulso_services.dart';
 import 'controller/dj_controller.dart';
 import 'controller/listening_stats_controller.dart';
 import 'controller/taste_signals_controller.dart';
+import 'controller/spotify_account_controller.dart';
 import 'controller/ytm_account_controller.dart';
 import 'controller/community_notice_controller.dart';
 import 'controller/download_controller.dart';
@@ -117,6 +118,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final DjController _djController;
   late final TasteSignalsController _tasteController;
   late final YtmAccountController _accountController;
+  late final SpotifyAccountController _spotifyController;
   late final Future<void> _initFuture;
 
   @override
@@ -186,6 +188,11 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       _ytmDao,
       _historyController,
     );
+    _spotifyController = SpotifyAccountController(
+      _ytmDao,
+      _playlistController,
+      _downloadController,
+    );
     PulsoServices.init(
       ytm: _ytmDao,
       player: _playerController,
@@ -197,6 +204,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       dj: _djController,
       taste: _tasteController,
       account: _accountController,
+      spotify: _spotifyController,
     );
 
     // "Buscar" without internet looks through the songs on the phone.
@@ -237,6 +245,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     await _statsController.init();
     await _tasteController.init();
     unawaited(_accountController.init());
+    unawaited(_spotifyController.init());
     await EasterEggDao.load();
     _telemetryDao.start();
     unawaited(_noticeController.start());
@@ -291,6 +300,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _djController.dispose();
     _tasteController.dispose();
     _accountController.dispose();
+    _spotifyController.dispose();
     // Do not dispose _audioProxyDao while background playback may still be streaming.
     if (!_audioHandler.player.playing) {
       _audioProxyDao.dispose();

@@ -6,6 +6,7 @@ import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../controller/taste_signals_controller.dart';
+import '../controller/spotify_account_controller.dart';
 import '../controller/ytm_account_controller.dart';
 import '../dao/ytm_dao.dart';
 
@@ -24,6 +25,7 @@ class PulsoServices {
     this.dj,
     this.taste,
     this.account,
+    this.spotify,
   );
 
   final YtmDao ytm;
@@ -36,6 +38,7 @@ class PulsoServices {
   final DjController dj;
   final TasteSignalsController taste;
   final YtmAccountController account;
+  final SpotifyAccountController spotify;
 
   static PulsoServices? _instance;
   static PulsoServices get I {
@@ -57,8 +60,9 @@ class PulsoServices {
     required DjController dj,
     required TasteSignalsController taste,
     required YtmAccountController account,
+    required SpotifyAccountController spotify,
   }) {
     _instance = PulsoServices._(
-        ytm, player, downloads, playlists, history, profiles, stats, dj, taste, account);
+        ytm, player, downloads, playlists, history, profiles, stats, dj, taste, account, spotify);
   }
 }

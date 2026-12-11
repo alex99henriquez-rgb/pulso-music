@@ -8,17 +8,28 @@ import '../app/pulso_services.dart';
 import '../controller/ytm_account_controller.dart';
 import '../dto/track_dto.dart';
 import 'pulso/pulso_widgets.dart';
+import 'spotify_account_section.dart';
 import 'widgets/track_tile.dart';
 
 /// "Conectar YouTube Music": inicia sesión en music.youtube.com dentro de la
 /// app (o pega tu cookie), sincroniza historial y Me gusta, y permite
 /// descargar tus canciones más escuchadas / Me gusta en un toque.
-class YtmAccountView extends StatelessWidget {
-  const YtmAccountView({super.key});
+class YtmAccountView extends StatefulWidget {
+  /// 0 = YouTube Music, 1 = Spotify.
+  final int initialTab;
+  const YtmAccountView({super.key, this.initialTab = 0});
 
-  static Future<void> open(BuildContext context) => Navigator.of(context, rootNavigator: true).push(
-        CupertinoPageRoute(builder: (_) => const YtmAccountView()),
+  static Future<void> open(BuildContext context, {int tab = 0}) => Navigator.of(context, rootNavigator: true).push(
+        CupertinoPageRoute(builder: (_) => YtmAccountView(initialTab: tab)),
       );
+
+  @override
+  State<YtmAccountView> createState() => _YtmAccountViewState();
+}
+
+/// "Cuentas conectadas": YouTube Music y Spotify (todo local en el teléfono).
+class _YtmAccountViewState extends State<YtmAccountView> {
+  late int _tab = widget.initialTab;
 
   @override
   Widget build(BuildContext context) {
@@ -26,16 +37,46 @@ class YtmAccountView extends StatelessWidget {
     return CupertinoPageScaffold(
       backgroundColor: PulsoBrand.base,
       navigationBar: const CupertinoNavigationBar(
-        middle: Text('YouTube Music'),
+        middle: Text('Cuentas conectadas'),
         backgroundColor: Color(0xD90E0E16),
       ),
       child: SafeArea(
         bottom: false,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([account, PulsoServices.I.downloads]),
-          builder: (context, _) => account.connected
-              ? _Connected(account: account)
-              : _NotConnected(account: account),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: CupertinoSlidingSegmentedControl<int>(
+                  groupValue: _tab,
+                  thumbColor: const Color(0xFF2A2A36),
+                  backgroundColor: const Color(0xFF15151D),
+                  children: const {
+                    0: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 7),
+                      child: Text('YouTube Music', style: TextStyle(color: CupertinoColors.white)),
+                    ),
+                    1: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 7),
+                      child: Text('Spotify', style: TextStyle(color: CupertinoColors.white)),
+                    ),
+                  },
+                  onValueChanged: (v) => setState(() => _tab = v ?? 0),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _tab == 1
+                  ? const SpotifyAccountSection()
+                  : ListenableBuilder(
+                      listenable: Listenable.merge([account, PulsoServices.I.downloads]),
+                      builder: (context, _) => account.connected
+                          ? _Connected(account: account)
+                          : _NotConnected(account: account),
+                    ),
+            ),
+          ],
         ),
       ),
     );

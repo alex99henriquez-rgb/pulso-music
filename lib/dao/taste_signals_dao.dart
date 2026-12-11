@@ -225,6 +225,16 @@ class TasteSignals extends ChangeNotifier {
     _changed();
   }
 
+  /// Pulso: afinidad que llega de otra fuente (p. ej. tus artistas top de
+  /// Spotify). [delta] positivo acerca al artista; se limita como el resto.
+  void boostArtist(String name, double delta) {
+    final key = norm(name);
+    if (key.isEmpty || _blockedArtists.containsKey(key)) return;
+    _artistNames[key] = name;
+    _bump(_artistScore, key, delta);
+    _changed();
+  }
+
   void setArtistBlocked(String name, bool blocked) {
     final key = norm(name);
     if (key.isEmpty) return;

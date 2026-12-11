@@ -31,7 +31,7 @@ class TuPulsoView extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: ListenableBuilder(
-          listenable: Listenable.merge([s.stats, TasteSignals.I, s.account]),
+          listenable: Listenable.merge([s.stats, TasteSignals.I, s.account, s.spotify]),
           builder: (context, _) {
             final st = s.stats;
             final week = st.lastWeek();
@@ -225,6 +225,14 @@ class TuPulsoView extends StatelessWidget {
                       ? '${s.account.historyAnalyzed} canciones del historial analizadas'
                       : 'Usa tu historial y tus Me gusta para recomendarte mejor',
                   onTap: () => YtmAccountView.open(context),
+                ),
+                _ActionRow(
+                  icon: CupertinoIcons.music_albums_fill,
+                  title: s.spotify.connected ? 'Spotify conectado' : 'Conectar Spotify',
+                  detail: s.spotify.connected
+                      ? '${s.spotify.analyzed} canciones y ${s.spotify.topArtists.length} artistas analizados'
+                      : 'Suma tus recientes, Me gusta y artistas top de Spotify',
+                  onTap: () => YtmAccountView.open(context, tab: 1),
                 ),
                 const SizedBox(height: 20),
                 Center(

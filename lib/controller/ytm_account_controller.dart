@@ -167,7 +167,15 @@ class YtmAccountController extends ChangeNotifier {
     _importedHistoryIds.clear();
     _importedLikedIds.clear();
     try {
-      await _cookies.invokeMethod<bool>('clear');
+      await _cookies.invokeMethod<bool>('clear', {
+        'urls': [
+          'https://music.youtube.com',
+          'https://www.youtube.com',
+          'https://accounts.google.com',
+          'https://www.google.com',
+          'https://accounts.youtube.com',
+        ],
+      });
     } catch (_) {}
     for (final f in [await _sessionFile(), await _syncFile()]) {
       try {
