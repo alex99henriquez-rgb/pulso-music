@@ -14,7 +14,19 @@ class SpotifyMatcher {
     'live', 'en vivo', 'en directo', 'cover', 'karaoke', 'instrumental',
     'slowed', 'sped up', 'speed up', 'reverb', 'remix', 'acoustic',
     'acustico', 'nightcore', '8d', 'tribute', 'tributo', 'version banda',
+    'unplugged', 'mashup', 'bootleg', 'directo', 'concierto', 'rmx',
   ];
+
+  /// Pulso: el candidato es otra versión (remix, cover, en vivo…) que la
+  /// canción original NO dice ser. Nunca se acepta sola: va a «Por revisar».
+  static bool isVariantMismatch(SpotifyTrackDto sp, TrackDto yt) {
+    final ytRaw = normalizeName(yt.title);
+    final spRaw = normalizeName(sp.title);
+    for (final w in _variantWords) {
+      if (_hasWord(ytRaw, w) && !_hasWord(spRaw, w)) return true;
+    }
+    return false;
+  }
 
   /// Bracket/dash segments that are only decoration: "(feat. X)",
   /// "(con X)", "- Remastered 2011", "[Explicit]"…

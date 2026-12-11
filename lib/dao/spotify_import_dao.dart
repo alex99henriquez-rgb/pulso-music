@@ -299,14 +299,22 @@ class SpotifyImportDao {
     if (scored.isEmpty) {
       return ImportItemDto(spotify: sp, status: ImportMatchStatus.notFound);
     }
-    final best = scored.first;
-    final status = SpotifyMatcher.statusFor(best.$2);
+    // Pulso: preferir un candidato que NO sea otra versión (remix, cover,
+    // en vivo) si hay uno razonable.
+    var best = scored.first;
+    final clean = scored.where((e) => !SpotifyMatcher.isVariantMismatch(sp, e.$1)).firstOrNull;
+    if (clean != null && clean.$2 >= SpotifyMatcher.reviewScore) best = clean;
+    var status = SpotifyMatcher.statusFor(best.$2);
+    final variant = SpotifyMatcher.isVariantMismatch(sp, best.$1);
+    // Nunca sustituir sola una versión de estudio por remix/cover/en vivo.
+    if (variant && status != ImportMatchStatus.notFound) status = ImportMatchStatus.review;
+    if (variant && status == ImportMatchStatus.notFound && best.$2 >= 0.35) status = ImportMatchStatus.review;
     return ImportItemDto(
       spotify: sp,
       status: status,
-      candidates: scored.map((e) => e.$1).toList(),
-      // Doubtful matches are pre-selected; the user can change or drop them.
-      chosen: status == ImportMatchStatus.notFound ? null : best.$1,
+      candidates: [best.$1, ...scored.map((e) => e.$1).where((t) => t.id != best.$1.id)],
+      // «Por revisar» por ser otra versión: sin elegir hasta que confirmes.
+      chosen: status == ImportMatchStatus.notFound || variant ? null : best.$1,
       score: best.$2,
     );
   }

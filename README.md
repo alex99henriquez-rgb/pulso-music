@@ -20,6 +20,21 @@
 
 ---
 
+## Novedades en v1.0.1
+
+1. **Reproducción y descargas sin `HTTP 403`.** Pulso prueba cada stream a fondo (inicio y parte profunda del archivo) antes de usarlo. Si un cliente de YouTube falla, cambia a otro o a HLS, y el proxy renueva la URL a mitad de canción. Así el audio no se congela y adelantar funciona. Las cookies de la cuenta **nunca** se usan para `/player` ni para googlevideo.
+2. **Descargas en lote estables.** Máximo 2 descargas a la vez, una pausa de 400 ms entre ellas y 3 reintentos con espera creciente. Si sale el `!` rojo, tócalo para reintentar esa canción; también está el botón «Reintentar fallidas».
+3. **Varias cuentas de YouTube Music y de Spotify.** Hay una vista «Todas» que junta las cuentas sin duplicados y suma las frecuencias. Incluye «Agregar otra cuenta», «Sincronizar todas», y sincronizar o desconectar cada cuenta por separado.
+4. **Historial completo de YouTube Music.** Lee hasta 2000 canciones en vez de 50. Puedes elegir «Más escuchadas», «Historial completo» o «Me gusta», y usar «Descargar todas» o «Reproducir todas».
+5. **Mixes personalizados de verdad.** «Seleccionado para ti» usa tus artistas y canciones reales y se actualiza apenas sincronizas o guardas artistas.
+6. **Descarga inteligente.** Baja sola las canciones que escuchaste de verdad (≥ 75 % en 2 días distintos), cada una una sola vez. Tiene opciones de «Solo por Wi-Fi», límite de espacio (pausa la cola, nunca borra), pausar, reanudar y reintentar. Lo que no se puede bajar queda marcado como «No disponible sin conexión».
+7. **DJ renovado.** El botón grande «Empezar DJ» en Inicio arma tu mezcla con favoritas, canciones olvidadas y descubrimientos. No repite canciones y evita el mismo artista seguido. En modo sin conexión usa solo tus descargas y te avisa si hay poca variedad.
+8. **«No me gusta» con «Deshacer».** Salta la canción, la quita del DJ y de futuras recomendaciones, y **no borra el archivo**.
+9. **Importar playlists con revisión.** Las canciones se separan en «Confirmadas», «Por revisar» y «No encontradas», con título, artista y duración. Un remix, cover o versión en vivo nunca reemplaza solo a la versión de estudio. Al guardar se muestra por separado cuántas canciones entraron a la biblioteca y cuántas ya están disponibles sin conexión.
+10. **Vista «Sin conexión».** Muestra el estado de las descargas, los controles de Descarga inteligente y portadas grandes.
+11. **Perfil opcional.** Puedes tocar «Omitir por ahora» y Pulso usa el perfil «Mi perfil».
+12. **Cuenta en la nube (opcional).** Respalda tus playlists, historial, gustos y ajustes. **Nunca** guarda audio ni cookies de Google o Spotify; la app guarda solo un token de sesión, nunca la contraseña. Se abre desde Inicio, Perfil y Ajustes.
+
 ## Lo nuevo de Pulso Music
 
 1. **DJ Pulso**: sesiones infinitas por vibra (Energía, Chill, Nostalgia, Descubrimiento, Tus favoritas y Modo Fiesta) con botón «Cambiar vibra».

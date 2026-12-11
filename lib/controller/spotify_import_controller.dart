@@ -257,6 +257,15 @@ class SpotifyImportController extends ChangeNotifier {
     _notifyNow();
   }
 
+  /// Índices por grupo para la vista: «Confirmadas», «Por revisar»,
+  /// «No encontradas» (y las que aún se buscan).
+  List<int> indicesWhere(ImportMatchStatus s) =>
+      [for (var i = 0; i < items.length; i++) if (items[i].status == s) i];
+
+  /// Resultado del último guardado: a biblioteca / ya sin conexión.
+  int lastSavedCount = 0;
+  int lastOfflineCount = 0;
+
   /// Saves the chosen songs as a library playlist. Importing the same Spotify
   /// playlist again updates that playlist instead of making a copy.
   Future<LocalPlaylistDto?> save(PlaylistController playlists) async {
@@ -311,6 +320,8 @@ class SpotifyImportController extends ChangeNotifier {
 
   void _set(int index, ImportItemDto item) {
     items[index] = item; // in place: no list copy per song
+    // «Por revisar» no entra sola: hay que confirmarla.
+    if (item.status == ImportMatchStatus.review) _excluded.add(index);
     _scheduleNotify();
   }
 

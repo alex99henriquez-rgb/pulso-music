@@ -16,6 +16,7 @@ import '../dao/ytm_dao.dart';
 import '../dto/spotify_import_dto.dart';
 import '../dto/track_dto.dart';
 import 'local_playlist_view.dart';
+import 'pulso/pulso_widgets.dart';
 import 'widgets/artwork_image.dart';
 
 /// "Importar de Spotify / Apple Music (Beta)": paste a public playlist link,
@@ -105,6 +106,12 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
     final saved = await _ctrl.save(widget.playlists);
     if (!mounted || saved == null) return;
     HapticFeedback.mediumImpact();
+    final offline = tracks.where((t) => widget.downloads.isDownloaded(t.id)).length;
+    showPulsoToast(
+      context,
+      '${tracks.length} importadas a la biblioteca · $offline ya disponibles sin conexión'
+      '${download && offline < tracks.length ? ' (${tracks.length - offline} descargando)' : ''}',
+    );
     if (download) {
       unawaited(widget.downloads.downloadCollection(
         id: 'playlist:${saved.id}',
@@ -159,22 +166,53 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
                 if (c.playlist != null) ...[
                   SliverToBoxAdapter(child: _buildHeader(c)),
                   SliverToBoxAdapter(child: _buildSummary(c)),
-                  SliverList.builder(
-                    itemCount: c.items.length,
-                    itemBuilder: (context, i) => _ImportRow(
-                      item: c.items[i],
-                      included: c.isIncluded(i),
-                      selectable: c.phase != SpotifyImportPhase.matching &&
-                          c.items[i].chosen != null,
-                      onToggle: () {
-                        HapticFeedback.selectionClick();
-                        c.toggleIncluded(i);
-                      },
-                      onTap: c.items[i].status == ImportMatchStatus.pending
-                          ? null
-                          : () => _openPicker(i),
-                    ),
-                  ),
+                  // Pulso: resultados separados antes de guardar.
+                  for (final (title, color, status) in [
+                    ('Confirmadas', const Color(0xFF34C759), ImportMatchStatus.matched),
+                    ('Por revisar', const Color(0xFFFF9F0A), ImportMatchStatus.review),
+                    ('No encontradas', AppleMusicTheme.labelTertiary(context), ImportMatchStatus.notFound),
+                    ('Buscando…', AppleMusicTheme.labelTertiary(context), ImportMatchStatus.pending),
+                  ])
+                    ...() {
+                      final idx = c.indicesWhere(status);
+                      if (idx.isEmpty) return const <Widget>[];
+                      return <Widget>[
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('$title (${idx.length})',
+                                    style: TextStyle(color: color, fontSize: 17, fontWeight: FontWeight.w700)),
+                                if (status == ImportMatchStatus.review)
+                                  Text(
+                                    'Remix, cover, en vivo u otra versión dudosa: no se agregan solas. '
+                                    'Toca para confirmar o buscar otra.',
+                                    style: TextStyle(color: AppleMusicTheme.labelSecondary(context), fontSize: 12.5),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverList.builder(
+                          itemCount: idx.length,
+                          itemBuilder: (context, k) {
+                            final i = idx[k];
+                            return _ImportRow(
+                              item: c.items[i],
+                              included: c.isIncluded(i),
+                              selectable: c.phase != SpotifyImportPhase.matching && c.items[i].chosen != null,
+                              onToggle: () {
+                                HapticFeedback.selectionClick();
+                                c.toggleIncluded(i);
+                              },
+                              onTap: c.items[i].status == ImportMatchStatus.pending ? null : () => _openPicker(i),
+                            );
+                          },
+                        ),
+                      ];
+                    }(),
                   const SliverToBoxAdapter(child: SizedBox(height: 120)),
                 ],
               ],
@@ -450,9 +488,9 @@ class _SpotifyImportViewState extends State<SpotifyImportView> {
           Wrap(
             spacing: 14,
             children: [
-              _stat(CupertinoIcons.checkmark_circle_fill, const Color(0xFF34C759), '${c.matchedCount} encontradas'),
+              _stat(CupertinoIcons.checkmark_circle_fill, const Color(0xFF34C759), '${c.matchedCount} confirmadas'),
               _stat(CupertinoIcons.question_circle_fill, const Color(0xFFFF9F0A), '${c.reviewCount} por revisar'),
-              _stat(CupertinoIcons.xmark_circle_fill, AppleMusicTheme.labelTertiary(context), '${c.notFoundCount} sin encontrar'),
+              _stat(CupertinoIcons.xmark_circle_fill, AppleMusicTheme.labelTertiary(context), '${c.notFoundCount} no encontradas'),
             ],
           ),
           if (c.playlist!.maybeTruncated) ...[
@@ -610,6 +648,11 @@ class BetaBadge extends StatelessWidget {
   }
 }
 
+String _dur(int? sec) {
+  if (sec == null || sec <= 0) return '';
+  return ' · ${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
+}
+
 class _ImportRow extends StatelessWidget {
   final ImportItemDto item;
   final bool included;
@@ -638,8 +681,8 @@ class _ImportRow extends StatelessWidget {
     final subtitle = chosen != null &&
             (item.status == ImportMatchStatus.review ||
                 chosen.title.toLowerCase() != sp.title.toLowerCase())
-        ? '→ ${chosen.title} · ${chosen.artistLine}'
-        : sp.artistLine;
+        ? '→ ${chosen.title} · ${chosen.artistLine}${_dur(chosen.durationSeconds)}'
+        : '${sp.artistLine}${_dur(sp.durationSeconds)}';
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
