@@ -1,0 +1,56 @@
+name: iOS (IPA sin firmar)
+
+# Builds an UNSIGNED .ipa on a macOS runner (Flutter cannot build iOS on Linux).
+# Users sideload it with AltStore / SideStore, which signs it with their own
+# free Apple ID (valid 7 days; afterwards they reinstall the IPA).
+#
+# - Run it by hand from the Actions tab (the IPA is left as a run artifact), or
+# - publish a GitHub Release: the IPA is attached to it automatically.
+
+# Pulso Music: solo manual (el objetivo principal es Android).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS app (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "apolo-music-v$VERSION.ipa" Payload
+          ls -lh "apolo-music-v$VERSION.ipa"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apolo-music-v${{ env.VERSION }}-ios
+          path: apolo-music-v${{ env.VERSION }}.ipa
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "apolo-music-v$VERSION.ipa" --clobber
