@@ -20,6 +20,24 @@
 
 ---
 
+## Novedades en v1.0.5
+
+1. **Reproducir una canción encontrada en Buscar.** Desde la caja probé 5 búsquedas (canciones, videos y «sin filtros», en calidad alta, normal y ahorro): todas se resolvieron en menos de 1 segundo con el mismo buscador y resolvedor de la app, y el proxy local respondió 206 con el arranque y con un salto en la mitad. El fallo solo aparece en el teléfono, así que se endureció el camino que podía quedarse sin salida:
+   - Una red lenta ya no descarta un stream bueno: antes, si el rango profundo de la prueba no llegaba en 3 segundos, se rechazaba y la canción fallaba. Ahora solo se rechaza una URL que googlevideo responde con 403/404/410.
+   - El reintento ya no se salta el único cliente que sirve audio completo (VISIONOS) y intenta HLS primero. Antes se excluía ese cliente y el reintento no tenía salida.
+   - Un cortón de red o un tiempo de espera ahora también se reintentan una vez (antes se mostraba «Sin conexión» sin reintentar).
+   - El aviso de error dice qué falló (cliente, directo o HLS, motivo).
+2. **Inicio limpio con 5 bloques personales:** chips filtrables (Todo, Sin conexión, DJ Pulso, Energía, Mixes, Éxitos olvidados), tarjeta «Empezar DJ», «Volver a escuchar» (grilla 3×2), «Selecciones rápidas» (5 filas, con punto verde en las descargadas) y «Éxitos olvidados» y «Tus Mixes» en carruseles horizontales. Se quitaron el saludo, los accesos rápidos y las secciones viejas apiladas.
+3. **Sin solapamiento:** una canción que sale en «Volver a escuchar» no se repite en «Selecciones rápidas» ni en «Éxitos olvidados» (por id y por título + artista).
+4. **Los chips filtran Inicio en vivo.** «Sin conexión» muestra solo canciones descargadas; «Éxitos olvidados» enfoca ese bloque; «Energía» prioriza pistas enérgicas (por título, artista y duración; no hay análisis de audio); «Mixes» enfoca tus mixes. Tocar el chip activo o «Todo» vuelve a la vista completa.
+5. **Inicio dinámico según tu comportamiento.** Las canciones se sortean con pesos a partir de tus escuchas recientes, tus «Me gusta», la afinidad por artista y canción (que baja con los saltos tempranos), y excluyen «No me gusta». Cada sesión, franja del día (cada 6 horas) y pull-to-refresh sale una selección distinta, con un máximo de 2 canciones por artista.
+6. **Tendencias y catálogo ahora viven en Explorar.** Inicio es 100 % personal.
+7. 🎤 **Reproducción por voz de Android:** di «Hey Google, reproduce [canción] en Pulso Music» (intent `MEDIA_PLAY_FROM_SEARCH` y `playFromSearch` de la sesión de medios, compatible con Asistente y controles de Android Auto). Si la canción ya está descargada suena al instante; si no, se busca en YouTube Music y se reproduce el mejor resultado por la misma ruta corregida de Buscar. «Pon música en Pulso Music» reanuda o inicia el DJ Pulso. Funciona con la app cerrada (arranque en frío) o abierta.
+8. **Perfil sin duplicados:** «Canciones que más repites» (y los totales de Perfil) ya no muestran la misma canción dos veces cuando tiene dos ids distintos: se fusionan por título + artista normalizados (sin tildes, mayúsculas, espacios ni «(Official Video)»), con la mejor portada y sin inflar el conteo si era la misma reproducción registrada dos veces. «Artistas que más escuchas» y «Tu Pulso» también normalizan el nombre del artista y la canción.
+9. Se mantienen todas las funciones y correcciones anteriores.
+
+versionName: 1.0.5 · versionCode: 16 · Firmada con la misma llave que v1.0.0 a v1.0.4 (se instala encima, sin desinstalar).
+
 ## Novedades en v1.0.4
 
 1. **Corregido: YouTube Music no dejaba agregar más cuentas.** La página de login es `accounts.google.com`, y la app tomaba esa primera carga como si el usuario ya hubiera iniciado sesión. Si quedaba una cookie vieja, la capturaba al instante, cerraba el navegador y volvía a conectar la cuenta anterior. Ahora la primera carga no cuenta como login: una cookie vieja solo se acepta si el usuario pasó de verdad por el inicio de sesión de Google y volvió a YouTube Music. Además, el login pide elegir cuenta (`prompt=select_account`).

@@ -4,15 +4,13 @@ import 'package:flutter/services.dart';
 import '../../app/pulso_brand.dart';
 import '../../app/pulso_nav.dart';
 import '../../app/pulso_services.dart';
-import '../../controller/daily_mix_controller.dart';
 import '../../controller/dj_controller.dart';
 import '../../controller/download_controller.dart';
 import '../../controller/player_controller.dart';
+import '../../dao/home_blocks.dart';
 import '../../dto/track_dto.dart';
 import '../../dao/track_dedupe.dart';
-import '../daily_mix_view.dart';
 import '../dj_pulso_view.dart';
-import '../offline_view.dart';
 import '../widgets/artwork_image.dart';
 import '../widgets/track_context_menu.dart';
 
@@ -57,75 +55,37 @@ class GlassChip extends StatelessWidget {
   }
 }
 
-/// Fila de chips: Sin conexión · DJ Pulso · Energía · Mixes (+ los chips que
-/// ya traía Inicio, si se pasan).
+/// Fila de chips filtrables de Inicio: Todo · Sin conexión · DJ Pulso ·
+/// Energía · Mixes · Éxitos olvidados. Tocar un chip filtra Inicio en vivo;
+/// tocar el chip activo (o «Todo») vuelve a la vista completa.
 class GlassHomeChips extends StatelessWidget {
-  final DailyMixController mixes;
-  final PlayerController player;
-  final DownloadController downloads;
-
-  /// Chips de ambiente de YouTube Music que ya existían (se conservan).
-  final List<Widget> extra;
-  const GlassHomeChips({
-    super.key,
-    required this.mixes,
-    required this.player,
-    required this.downloads,
-    this.extra = const [],
-  });
+  final HomeFilter filter;
+  final ValueChanged<HomeFilter> onFilter;
+  const GlassHomeChips({super.key, required this.filter, required this.onFilter});
 
   @override
   Widget build(BuildContext context) {
-    final s = PulsoServices.I;
+    Widget chip(HomeFilter f, String label, IconData icon) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: GlassChip(
+            label: label,
+            icon: icon,
+            active: filter == f,
+            onTap: () => onFilter(filter == f ? HomeFilter.all : f),
+          ),
+        );
     return SizedBox(
       height: 38,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
-          GlassChip(label: 'Sin conexión', icon: CupertinoIcons.arrow_down_circle, onTap: () => OfflineView.open(context)),
-          const SizedBox(width: 8),
-          GlassChip(
-            label: 'DJ Pulso',
-            icon: CupertinoIcons.waveform,
-            onTap: () {
-              s.dj.start();
-              DjPulsoView.open(context);
-            },
-          ),
-          const SizedBox(width: 8),
-          GlassChip(
-            label: 'Energía',
-            icon: CupertinoIcons.bolt_fill,
-            onTap: () {
-              s.dj.startVibe(DjVibe.energia);
-              DjPulsoView.open(context);
-            },
-          ),
-          const SizedBox(width: 8),
-          GlassChip(
-            label: 'Mixes',
-            icon: CupertinoIcons.sparkles,
-            onTap: () {
-              final list = mixes.mixes;
-              if (list.isEmpty) {
-                s.dj.start();
-                DjPulsoView.open(context);
-                return;
-              }
-              DailyMixView.open(context, mixId: list.first.id, mixes: mixes, player: player, downloads: downloads);
-            },
-          ),
-          GlassChip(
-            label: 'Éxitos olvidados',
-            icon: CupertinoIcons.clock_fill,
-            onTap: () {
-              final hits = TrackDedupe.unique(ForgottenSource.hits?.call() ?? const <TrackDto>[]);
-              player.playQueue(hits);
-            },
-          ),
-          const SizedBox(width: 8),
-          for (final w in extra) ...[const SizedBox(width: 8), w],
+          chip(HomeFilter.all, 'Todo', CupertinoIcons.square_grid_2x2_fill),
+          chip(HomeFilter.offline, 'Sin conexión', CupertinoIcons.arrow_down_circle),
+          chip(HomeFilter.dj, 'DJ Pulso', CupertinoIcons.waveform),
+          chip(HomeFilter.energy, 'Energía', CupertinoIcons.bolt_fill),
+          chip(HomeFilter.mixes, 'Mixes', CupertinoIcons.sparkles),
+          chip(HomeFilter.forgotten, 'Éxitos olvidados', CupertinoIcons.clock_fill),
         ],
       ),
     );
@@ -134,7 +94,9 @@ class GlassHomeChips extends StatelessWidget {
 
 /// Tarjeta destacada translúcida «Empezar DJ» con botón play directo.
 class GlassDjCard extends StatelessWidget {
-  const GlassDjCard({super.key});
+  /// Si se indica, la tarjeta arranca esa vibra (p. ej. Energía).
+  final DjVibe? vibe;
+  const GlassDjCard({super.key, this.vibe});
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +131,11 @@ class GlassDjCard extends StatelessWidget {
                           style: TextStyle(color: CupertinoColors.white, fontSize: 18, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 2),
                       Text(
-                        dj.vibe == null ? 'Tu mezcla: favoritas, olvidadas y descubrimientos' : 'Vibra: ${dj.vibe!.label}',
+                        vibe != null
+                            ? 'Vibra: ${vibe!.label}'
+                            : dj.vibe == null
+                                ? 'Tu mezcla: favoritas, olvidadas y descubrimientos'
+                                : 'Vibra: ${dj.vibe!.label}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12.5),
@@ -180,7 +146,11 @@ class GlassDjCard extends StatelessWidget {
                 GestureDetector(
                   onTap: () {
                     HapticFeedback.mediumImpact();
-                    dj.start();
+                    if (vibe != null) {
+                      dj.startVibe(vibe!);
+                    } else {
+                      dj.start();
+                    }
                     DjPulsoView.open(context);
                   },
                   child: Container(
@@ -206,6 +176,9 @@ class GlassSectionTitle extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
   const GlassSectionTitle(this.title, {super.key, this.action, this.onAction});
+
+  /// Para usarlo directamente dentro de una lista de slivers.
+  Widget get asSliver => SliverToBoxAdapter(child: this);
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -286,11 +259,12 @@ class QuickPicksList extends StatelessWidget {
   final List<TrackDto> tracks;
   final PlayerController player;
   final DownloadController downloads;
-  const QuickPicksList({super.key, required this.tracks, required this.player, required this.downloads});
+  final int limit;
+  const QuickPicksList({super.key, required this.tracks, required this.player, required this.downloads, this.limit = 5});
 
   @override
   Widget build(BuildContext context) {
-    final shown = TrackDedupe.unique(tracks).take(8).toList();
+    final shown = TrackDedupe.unique(tracks).take(limit).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -380,4 +354,68 @@ class HeaderSearchButton extends StatelessWidget {
 class ForgottenSource {
   ForgottenSource._();
   static List<TrackDto> Function()? hits;
+}
+
+
+/// Carrusel horizontal compacto de canciones («Éxitos olvidados»).
+class GlassTrackCarousel extends StatelessWidget {
+  final List<TrackDto> tracks;
+  final PlayerController player;
+  const GlassTrackCarousel({super.key, required this.tracks, required this.player});
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = TrackDedupe.unique(tracks);
+    const size = 112.0;
+    return SizedBox(
+      height: size + 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: shown.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (context, i) {
+          final t = shown[i];
+          return GestureDetector(
+            onTap: () => player.playTrack(t, contextQueue: shown),
+            child: SizedBox(
+              width: size,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ArtworkImage(thumbs: t.thumbs, size: size, borderRadius: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: CupertinoColors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Text(t.artistLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 11.5)),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Mensaje cuando un filtro no tiene nada que mostrar.
+class GlassEmptyNote extends StatelessWidget {
+  final String text;
+  const GlassEmptyNote(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
+        child: Text(text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 14, height: 1.35)),
+      );
 }

@@ -41,7 +41,9 @@ import 'dao/storage_access_dao.dart';
 import 'dao/stream_dao.dart';
 import 'dao/telemetry_dao.dart';
 import 'dao/update_dao.dart';
+import 'dao/voice_search_dao.dart';
 import 'dao/ytm_dao.dart';
+import 'controller/voice_command_controller.dart';
 import 'view/root_shell.dart';
 
 late final ApoloAudioHandler _globalAudioHandler;
@@ -95,6 +97,7 @@ class AppleYtmApp extends StatefulWidget {
 class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   // DAOs
   late final ApoloAudioHandler _audioHandler;
+  late final VoiceCommandController _voiceController;
   late final InnerTubeDao _innerTubeDao;
   late final YtmDao _ytmDao;
   late final StreamDao _streamDao;
@@ -233,6 +236,40 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     };
 
     _initFuture = _initAppData();
+
+    // v1.0.5: «Hey Google, reproduce … en Pulso Music» (MEDIA_PLAY_FROM_SEARCH
+    // y playFromSearch de la sesión de medios: Asistente, Android Auto).
+    _voiceController = VoiceCommandController(
+      localTracks: () => [
+        for (final d in _downloadController.downloads) d.track,
+        ...LocalMusicController.instance.tracks,
+      ],
+      searchOnline: (q) => _ytmDao.searchTracks(q),
+      play: (t, queue) => _playerController.playTrack(t, contextQueue: queue.length > 1 ? queue : null),
+      resume: () async {
+        if (_playerController.currentTrack == null) return false;
+        if (!_playerController.isPlaying) await _audioHandler.play();
+        return true;
+      },
+      startDj: () => _djController.start(),
+      notify: (m) => _playerController.showNotice(m),
+    );
+    Future<void> voice(String q, Map<String, dynamic>? e) async {
+      try {
+        await _initFuture;
+      } catch (_) {}
+      await _voiceController.handle(q, e);
+    }
+
+    _audioHandler.onPlayFromSearch = voice;
+    VoiceSearchDao.onVoiceQuery = (q, e) => unawaited(voice(q, e));
+    unawaited(() async {
+      try {
+        await _initFuture;
+      } catch (_) {}
+      final pending = await VoiceSearchDao.consumePending();
+      if (pending != null) unawaited(_voiceController.handle(pending.$1, pending.$2));
+    }());
   }
 
   Future<void> _initAppData() async {

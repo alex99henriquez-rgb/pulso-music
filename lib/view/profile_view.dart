@@ -9,14 +9,13 @@ import 'package:image_picker/image_picker.dart';
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
 import '../controller/play_history_controller.dart';
+import '../controller/profile_stats.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
 import '../dao/backup_dao.dart';
 import '../dao/taste_dao.dart';
 import '../dao/ytm_dao.dart';
-import '../dto/taste_dto.dart';
-import '../dto/track_dto.dart';
 import 'artist_picker_view.dart';
 import 'artist_view.dart';
 import 'widgets/artwork_image.dart';
@@ -207,7 +206,7 @@ class _ProfileViewState extends State<ProfileView> {
           ?playlists,
         ]),
         builder: (context, _) {
-          final stats = _ProfileStats.from(
+          final stats = ProfileStats.from(
             widget.history.entries,
             TasteDao.active.value,
           );
@@ -429,7 +428,7 @@ class _ProfileViewState extends State<ProfileView> {
 
   Widget _statsRow(
     BuildContext context,
-    _ProfileStats stats, {
+    ProfileStats stats, {
     required int downloads,
     required int playlists,
   }) {
@@ -482,7 +481,7 @@ class _ProfileViewState extends State<ProfileView> {
     return '$n';
   }
 
-  Widget _fanCard(BuildContext context, _ProfileStats stats) {
+  Widget _fanCard(BuildContext context, ProfileStats stats) {
     final top = stats.topArtist!;
     final share = stats.plays == 0
         ? 0
@@ -563,7 +562,7 @@ class _ProfileViewState extends State<ProfileView> {
     ),
   );
 
-  Widget _artistsShelf(BuildContext context, List<_ArtistStat> artists) {
+  Widget _artistsShelf(BuildContext context, List<ArtistStat> artists) {
     return SizedBox(
       height: 128,
       child: ListView.separated(
@@ -721,82 +720,6 @@ class _ProfileViewState extends State<ProfileView> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ArtistStat {
-  final String? id;
-  final String name;
-  final List<ThumbDto> thumbs;
-  int plays;
-
-  _ArtistStat({
-    required this.id,
-    required this.name,
-    required this.thumbs,
-    required this.plays,
-  });
-}
-
-/// Numbers for the profile page, from the listening history kept on the
-/// phone (the last songs played, with how many times each).
-class _ProfileStats {
-  final int plays;
-  final int minutes;
-  final List<_ArtistStat> artists;
-  final List<PlayHistoryEntry> tracks;
-
-  const _ProfileStats({
-    required this.plays,
-    required this.minutes,
-    required this.artists,
-    required this.tracks,
-  });
-
-  _ArtistStat? get topArtist => artists.isEmpty ? null : artists.first;
-
-  factory _ProfileStats.from(
-    List<PlayHistoryEntry> entries,
-    TasteProfileDto? taste,
-  ) {
-    var plays = 0;
-    var seconds = 0;
-    final byArtist = <String, _ArtistStat>{};
-    // Photos of the artists picked in "Tus artistas favoritos", by name.
-    final photos = <String, TasteArtistDto>{
-      for (final a in [...?taste?.artists, ...?taste?.related])
-        a.name.toLowerCase(): a,
-    };
-    for (final e in entries) {
-      plays += e.plays;
-      seconds += e.plays * (e.track.durationSeconds ?? 180);
-      if (e.track.artists.isEmpty) continue;
-      final artist = e.track.artists.first;
-      final name = artist.name.trim();
-      if (name.isEmpty) continue;
-      final key = name.toLowerCase();
-      final known = photos[key];
-      final stat = byArtist.putIfAbsent(
-        key,
-        () => _ArtistStat(
-          id: artist.id ?? known?.id,
-          name: name,
-          // Their photo when we have it, else the cover of their song.
-          thumbs: known?.thumbs ?? e.track.thumbs,
-          plays: 0,
-        ),
-      );
-      stat.plays += e.plays;
-    }
-    final artists = byArtist.values.toList()
-      ..sort((a, b) => b.plays.compareTo(a.plays));
-    final tracks = entries.toList()..sort((a, b) => b.plays.compareTo(a.plays));
-    return _ProfileStats(
-      plays: plays,
-      minutes: seconds ~/ 60,
-      artists: artists.take(10).toList(),
-      tracks: tracks.take(5).toList(),
     );
   }
 }

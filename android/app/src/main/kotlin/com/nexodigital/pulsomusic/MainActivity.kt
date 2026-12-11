@@ -11,7 +11,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.app.SearchManager
+import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,7 +27,16 @@ class MainActivity : AudioServiceActivity() {
     private var pendingNotifPermResult: MethodChannel.Result? = null
     private var notificationsChannel: MethodChannel? = null
     private var shareChannel: MethodChannel? = null
+    private var voiceChannel: MethodChannel? = null
+    /** Pedido de voz que abrió la app en frío; Flutter lo recoge con consumePendingVoiceQuery. */
+    private var pendingVoice: Map<String, String?>? = null
     private var pendingFolderResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Cold start desde «Hey Google, reproduce … en Pulso Music».
+        takeVoiceQuery(intent)?.let { pendingVoice = it }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -274,6 +286,19 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        // «Hey Google, reproduce … en Pulso Music» (MEDIA_PLAY_FROM_SEARCH).
+        voiceChannel = MethodChannel(messenger, VOICE_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "consumePendingVoiceQuery") {
+                    val p = pendingVoice
+                    pendingVoice = null
+                    result.success(p)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+
         // Pushes hardware-button / system volume changes back to Flutter.
         EventChannel(messenger, VOLUME_EVENTS_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -381,6 +406,36 @@ class MainActivity : AudioServiceActivity() {
         return text?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Pedido de voz de un intent MEDIA_PLAY_FROM_SEARCH, o null. Combina
+     * título + artista (+ álbum) si vienen; si no, usa la query. Consume el intent.
+     */
+    private fun takeVoiceQuery(intent: Intent?): Map<String, String?>? {
+        if (intent?.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return null
+        fun str(k: String) = intent.getStringExtra(k)?.trim()?.takeIf { it.isNotEmpty() }
+        val query = str(SearchManager.QUERY)
+        val title = str(MediaStore.EXTRA_MEDIA_TITLE)
+        val artist = str(MediaStore.EXTRA_MEDIA_ARTIST)
+        val album = str(MediaStore.EXTRA_MEDIA_ALBUM)
+        val focus = str(MediaStore.EXTRA_MEDIA_FOCUS)
+        val combined = when {
+            title != null && artist != null -> "$title $artist"
+            title != null -> title
+            artist != null && album != null -> "$artist $album"
+            artist != null -> artist
+            album != null -> album
+            else -> query
+        } ?: ""
+        intent.action = null
+        return mapOf(
+            "query" to (if (title != null || artist != null || album != null) combined else (query ?: "")),
+            "title" to title,
+            "artist" to artist,
+            "album" to album,
+            "focus" to focus,
+        )
+    }
+
     private fun completeStorageRequest() {
         pendingStorageResult?.success(hasStorageAccess())
         pendingStorageResult = null
@@ -416,6 +471,15 @@ class MainActivity : AudioServiceActivity() {
         // Notification tapped while Apolo was already open.
         CommunityNotifier.takePayload(intent)?.let {
             notificationsChannel?.invokeMethod("onTap", it)
+        }
+        // Voz con la app ya abierta: se entrega a Flutter; si no lo recibe, queda pendiente.
+        takeVoiceQuery(intent)?.let { q ->
+            pendingVoice = q
+            voiceChannel?.invokeMethod("onVoiceQuery", q, object : MethodChannel.Result {
+                override fun success(r: Any?) { if (r == true) pendingVoice = null }
+                override fun error(c: String, m: String?, d: Any?) {}
+                override fun notImplemented() {}
+            })
         }
         // Link shared while Apolo was already open.
         takeSharedText(intent)?.let { shareChannel?.invokeMethod("onShared", it) }
@@ -466,6 +530,7 @@ class MainActivity : AudioServiceActivity() {
         private const val PROGRESS_CHANNEL = "apolo/progress"
         private const val LOCAL_MUSIC_CHANNEL = "apolo/local_music"
         private const val SHARE_CHANNEL = "apolo/share"
+        private const val VOICE_CHANNEL = "com.nexodigital.pulsomusic/voice_search"
         private const val STORAGE_REQUEST_CODE = 4711
         private const val FOLDER_REQUEST_CODE = 4713
         private const val VOLUME_EVENTS_CHANNEL = "apolo/volume_events"

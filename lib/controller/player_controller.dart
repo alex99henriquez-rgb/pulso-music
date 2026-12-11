@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'playback_retry_policy.dart';
 import 'volume_guard.dart';
 import 'dart:io';
 import 'dart:math';
@@ -401,6 +402,9 @@ class PlayerController extends ChangeNotifier {
   /// Short message that outlives the loading hints (e.g. offline skip).
   String? _notice;
   DateTime? _noticeUntil;
+
+  /// Aviso corto desde fuera (p. ej. petición de voz sin resultados).
+  void showNotice(String text) => _showNotice(text);
 
   void _showNotice(String text) {
     _notice = text;
@@ -905,6 +909,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// No internet and the song isn't downloaded: jump to the next one that is.
+  bool _skipToOfflineWouldApply(TrackDto failed) => _settings.offlineSkip && _nextOfflineIndex() != null;
+
   bool _skipToOffline(TrackDto failed) {
     if (!_settings.offlineSkip) return false;
     final idx = _nextOfflineIndex();
@@ -1241,19 +1247,24 @@ class PlayerController extends ChangeNotifier {
         // One more try with a different source before giving up: a broken
         // download falls back to streaming; a stream that ExoPlayer couldn't
         // open/decode switches progressive <-> HLS and InnerTube client.
-        if (!network && !ageGate && !altRetried) {
-          final local = attempted?.isLocal == true;
-          final client = attempted?.client;
+        final plan = PlaybackRetryPolicy.plan(
+          error: e,
+          ageGate: ageGate,
+          altRetried: altRetried,
+          attemptedLocal: attempted?.isLocal == true,
+          attemptedHls: attempted?.isHls == true,
+          forceHls: forceHls,
+          client: attempted?.client,
+          skipClients: skipClients,
+        );
+        if (plan != null && !(network && _skipToOfflineWouldApply(track))) {
           _autoAdvance = automatic;
           unawaited(_loadAndPlayCurrent(
             resumeAt: resumeAt,
-            forceHls: local ? forceHls : attempted?.isHls != true,
-            skipOffline: skipOffline || local,
-            skipClients: {
-              ...skipClients,
-              if (!local && client != null && attempted?.isHls != true) client,
-            },
-            altRetried: !local,
+            forceHls: plan.forceHls,
+            skipOffline: skipOffline || plan.skipOffline,
+            skipClients: plan.skipClients,
+            altRetried: true,
             pauseMark: pauses,
           ));
           return;
@@ -1286,6 +1297,10 @@ class PlayerController extends ChangeNotifier {
 
         _statusHint = null;
         _error = _friendlyError(e);
+        if (!network && !ageGate) {
+          // v1.0.5: dejar a la vista qué falló (cliente, directo/HLS, motivo).
+          _error = '$_error (${PlaybackRetryPolicy.describe(e, client: attempted?.client, hls: attempted?.isHls)})';
+        }
       }
     } finally {
       if (gen == _playGeneration) {
@@ -1383,17 +1398,7 @@ class PlayerController extends ChangeNotifier {
   }
 
 
-  static bool _isNetworkError(Object e) {
-    final msg = e.toString();
-    return e is SocketException ||
-        e is TimeoutException ||
-        msg.contains('SocketException') ||
-        msg.contains('Failed host lookup') ||
-        msg.contains('ClientException') ||
-        msg.contains('HandshakeException') ||
-        msg.contains('Connection refused') ||
-        msg.contains('Network is unreachable');
-  }
+  static bool _isNetworkError(Object e) => PlaybackRetryPolicy.isNetworkError(e);
 
   /// Retries loading and playing the current track from where it left off.
   Future<void> retryCurrent() {

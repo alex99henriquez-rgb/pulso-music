@@ -1,7 +1,10 @@
-import 'pulso/pulso_quick_actions.dart';
 import 'pulso/glass_home_sections.dart';
+import '../dao/home_blocks.dart';
+import '../controller/dj_controller.dart';
+import 'offline_view.dart';
 import '../app/pulso_brand.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'dart:ui' as ui;
 
@@ -23,22 +26,15 @@ import '../dao/taste_signals_dao.dart';
 import '../dao/playlist_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
-import '../dto/playlist_dto.dart';
 import '../dto/track_dto.dart';
 import 'about_view.dart';
-import 'artist_view.dart';
-import 'collection_view.dart';
-import 'local_playlist_view.dart';
-import 'offline_album_view.dart';
 import 'profile_view.dart';
 import 'settings_view.dart';
 import 'daily_mix_view.dart';
 import 'for_you_view.dart';
 import '../controller/radar_controller.dart';
-import 'widgets/artwork_image.dart';
 import 'widgets/home_widgets.dart';
 import 'widgets/profile_switcher_sheet.dart';
-import 'widgets/track_context_menu.dart';
 
 /// "Olimpo" Home: a personal greeting in editorial serif type, a swipeable
 /// stage (what's playing on a spinning record, a mix made for you, big
@@ -88,34 +84,11 @@ class _HomeViewState extends State<HomeView>
     duration: const Duration(seconds: 5),
   );
 
-  static const _weekdays = [
-    'LUNES',
-    'MARTES',
-    'MIÉRCOLES',
-    'JUEVES',
-    'VIERNES',
-    'SÁBADO',
-    'DOMINGO',
-  ];
-  static const _months = [
-    'ENERO',
-    'FEBRERO',
-    'MARZO',
-    'ABRIL',
-    'MAYO',
-    'JUNIO',
-    'JULIO',
-    'AGOSTO',
-    'SEPTIEMBRE',
-    'OCTUBRE',
-    'NOVIEMBRE',
-    'DICIEMBRE',
-  ];
 
   @override
   void initState() {
     super.initState();
-    ForgottenSource.hits = _forgottenHits;
+    ForgottenSource.hits = () => _forgottenHits();
     _lastProfileId = widget.profiles.activeProfileId;
     widget.profiles.addListener(_onProfileChanged);
     TasteDao.revision.addListener(_onTasteChanged);
@@ -208,31 +181,9 @@ class _HomeViewState extends State<HomeView>
     if (!widget.controller.isOfflineMode) unawaited(_mixes.ensureFresh());
   }
 
-  String? _coverFor(String videoId) {
-    for (final d in widget.downloads.downloads) {
-      if (d.videoId == videoId) return d.coverPath;
-    }
-    return null;
-  }
 
-  String _greeting() {
-    final h = DateTime.now().hour;
-    if (h >= 5 && h < 12) return 'Buenos días,';
-    if (h >= 12 && h < 19) return 'Buenas tardes,';
-    return 'Buenas noches,';
-  }
 
-  String _mixTitle() {
-    final h = DateTime.now().hour;
-    if (h >= 5 && h < 12) return 'Mezcla de la mañana';
-    if (h >= 12 && h < 19) return 'Mezcla de la tarde';
-    return 'Mezcla de la noche';
-  }
 
-  String _dateLine() {
-    final now = DateTime.now();
-    return '${_weekdays[now.weekday - 1]} ${now.day} DE ${_months[now.month - 1]}';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -252,16 +203,6 @@ class _HomeViewState extends State<HomeView>
         ]),
         builder: (context, _) {
           final page = widget.controller.page;
-          final downloads = widget.downloads.downloads;
-          final playlists =
-              playlistCtrl?.playlists ?? const <LocalPlaylistDto>[];
-          final showOfflineHome =
-              widget.controller.isOfflineMode &&
-              (downloads.isNotEmpty || playlists.isNotEmpty);
-          final chipActive = widget.controller.activeChipParams != null;
-          final rawName = widget.profiles.activeProfile.name.trim();
-          // Perfil por defecto («Mi perfil»): se dice "para ti".
-          final name = rawName == 'Mi perfil' || rawName == 'Principal' ? '' : rawName;
 
           // Songs for "Tu selección" and the mix: personalized first.
           final personal = widget.controller.personalizedShelves;
@@ -275,19 +216,12 @@ class _HomeViewState extends State<HomeView>
               break;
             }
           }
-          final stage = _stageItems(
-            page,
-            // La "mezcla" del escenario solo usa canciones de tus gustos.
-            songsShelf != null && personal.contains(songsShelf) ? songsShelf : null,
-            chipActive,
-            showOfflineHome,
-          );
-          final recent = TrackDedupe.unique(widget.history.recentTracks(limit: 48)).take(16).toList();
-          final forgotten = TrackDedupe.unique(_forgottenHits());
-          final favorites = widget.history
-              .topTracks(limit: 6)
-              .where((e) => e.plays >= 2)
-              .toList();
+          final blocks = _homeBlocks(personal, songsShelf);
+          final f = _filter;
+          final hasAnyBlock = blocks.listenAgain.isNotEmpty ||
+              blocks.quickPicks.isNotEmpty ||
+              blocks.forgotten.isNotEmpty;
+          final showMixes = (f == HomeFilter.all || f == HomeFilter.mixes) && _mixes.mixes.isNotEmpty;
 
           return Stack(
             children: [
@@ -319,68 +253,70 @@ class _HomeViewState extends State<HomeView>
                       actions: _topActions(context),
                     ),
                   ),
+                  // Pull-to-refresh: rota las canciones y vuelve a leer lo nuevo.
                   CupertinoSliverRefreshControl(
-                    onRefresh: () => _loadHome(
-                      chipParams: widget.controller.activeChipParams,
-                    ),
+                    onRefresh: () async {
+                      setState(() {
+                        _refreshCount++;
+                        _blocksKey = null;
+                      });
+                      await _loadHome(chipParams: widget.controller.activeChipParams);
+                    },
                   ),
-                  SliverToBoxAdapter(child: _greetingBlock(name)),
-                  // v1.0.2 · diseño #6: chips de vidrio, tarjeta DJ,
-                  // «Volver a escuchar» y «Selecciones rápidas».
+                  // 1 · Chips filtrables.
                   SliverToBoxAdapter(
                     child: GlassHomeChips(
-                      mixes: _mixes,
-                      player: widget.player,
-                      downloads: widget.downloads,
+                      filter: f,
+                      onFilter: (next) => setState(() {
+                        _filter = next;
+                        _blocksKey = null;
+                      }),
                     ),
                   ),
-                  const SliverToBoxAdapter(child: GlassDjCard()),
-                  if (recent.length >= 3) ...[
-                    const SliverToBoxAdapter(child: GlassSectionTitle('Volver a escuchar')),
-                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: recent, player: widget.player)),
+                  // 2 · Tarjeta compacta «Empezar DJ».
+                  if (f == HomeFilter.all || f == HomeFilter.dj || f == HomeFilter.energy)
+                    SliverToBoxAdapter(child: GlassDjCard(vibe: f == HomeFilter.energy ? DjVibe.energia : null)),
+                  if (f == HomeFilter.offline)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                        child: GlassChip(
+                          label: 'Ver todas mis descargas',
+                          icon: CupertinoIcons.arrow_down_circle_fill,
+                          onTap: () => OfflineView.open(context),
+                        ),
+                      ),
+                    ),
+                  // 3 · Volver a escuchar (grilla 3×2).
+                  if (blocks.listenAgain.length >= 3 &&
+                      (f == HomeFilter.all || f == HomeFilter.offline || f == HomeFilter.energy)) ...[
+                    GlassSectionTitle(
+                      f == HomeFilter.offline ? 'Volver a escuchar · sin conexión' : 'Volver a escuchar',
+                    ).asSliver,
+                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: blocks.listenAgain, player: widget.player)),
                   ],
-                  if ((songsShelf?.tracks ?? recent).length >= 3) ...[
-                    const SliverToBoxAdapter(child: GlassSectionTitle('Selecciones rápidas')),
+                  // 4 · Selecciones rápidas (5 filas).
+                  if (blocks.quickPicks.length >= 2 && f != HomeFilter.mixes && f != HomeFilter.forgotten) ...[
+                    const GlassSectionTitle('Selecciones rápidas').asSliver,
                     SliverToBoxAdapter(
                       child: QuickPicksList(
-                        tracks: TrackDedupe.unique(songsShelf?.tracks ?? recent),
+                        tracks: blocks.quickPicks,
                         player: widget.player,
                         downloads: widget.downloads,
                       ),
                     ),
                   ],
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: GlassChip(
-                          label: 'Para ti · mixes y radar',
-                          icon: CupertinoIcons.sparkles,
-                          onTap: () => Navigator.of(context).push(
-                            CupertinoPageRoute<void>(
-                              builder: (_) => ForYouView(
-                                ytmDao: widget.ytmDao,
-                                player: widget.player,
-                                downloads: widget.downloads,
-                                profiles: widget.profiles,
-                                mixes: _mixes,
-                                radar: _paraTiRadar ??= RadarController(widget.ytmDao, widget.profiles),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (forgotten.length >= 3) ...[
-                    SliverToBoxAdapter(
-                      child: GlassSectionTitle(
-                        'Éxitos olvidados',
-                        action: 'Reproducir',
-                        onAction: () => widget.player.playQueue(forgotten),
-                      ),
-                    ),
+                  // 5 · Éxitos olvidados (carrusel) y Tus Mixes (carrusel).
+                  if (blocks.forgotten.length >= 3 &&
+                      (f == HomeFilter.all ||
+                          f == HomeFilter.offline ||
+                          f == HomeFilter.energy ||
+                          f == HomeFilter.forgotten)) ...[
+                    GlassSectionTitle(
+                      'Éxitos olvidados',
+                      action: 'Reproducir',
+                      onAction: () => widget.player.playQueue(blocks.forgotten),
+                    ).asSliver,
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -388,152 +324,46 @@ class _HomeViewState extends State<HomeView>
                             style: TextStyle(color: Color(0x99FFFFFF), fontSize: 13)),
                       ),
                     ),
-                    SliverToBoxAdapter(child: ListenAgainGrid(tracks: forgotten, player: widget.player)),
+                    SliverToBoxAdapter(child: GlassTrackCarousel(tracks: blocks.forgotten, player: widget.player)),
                   ],
-                  const SliverToBoxAdapter(child: PulsoQuickActions()),
-                  if (stage.isNotEmpty)
+                  if (showMixes) ...[
+                    GlassSectionTitle(
+                      'Tus Mixes',
+                      action: 'Para ti',
+                      onAction: () => Navigator.of(context).push(
+                        CupertinoPageRoute<void>(
+                          builder: (_) => ForYouView(
+                            ytmDao: widget.ytmDao,
+                            player: widget.player,
+                            downloads: widget.downloads,
+                            profiles: widget.profiles,
+                            mixes: _mixes,
+                            radar: _paraTiRadar ??= RadarController(widget.ytmDao, widget.profiles),
+                          ),
+                        ),
+                      ),
+                    ).asSliver,
                     SliverToBoxAdapter(
-                      child: HomeStage(
-                        items: stage,
+                      child: DailyMixShelf(
+                        mixes: _mixes,
+                        // Los mixes por género viven en «Para ti».
+                        include: (m) => !m.id.startsWith('genre_'),
                         player: widget.player,
-                        spin: _spin,
-                        onOpenCard: (c) => _openCard(context, c),
-                        onOpenNowPlaying: widget.onOpenNowPlaying,
+                        downloads: widget.downloads,
                       ),
                     ),
-                  if (showOfflineHome)
-                    ..._buildOfflineHomeSlivers(
-                      context,
-                      downloads: downloads,
-                      playlists: playlists,
-                      playlistCtrl: playlistCtrl,
-                    )
-                  else ...[
-                    if (page.chips.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 26),
-                          child: MoodTabs(
-                            chips: page.chips,
-                            onTap: (chip) => _loadHome(
-                              chipParams: chip.selected ? null : chip.params,
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (!chipActive && recent.length >= 3) ...[
-                      const SliverToBoxAdapter(
-                        child: HomeSectionHeader(
-                          strapline: 'Tu historia',
-                          title: 'Escuchado recientemente',
-                        ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: VinylShelf(
-                          tracks: recent,
-                          player: widget.player,
-                          downloads: widget.downloads,
-                          spin: _spin,
-                        ),
-                      ),
-                    ],
-                    if (!chipActive && _mixes.mixes.isNotEmpty) ...[
-                      SliverToBoxAdapter(
-                        child: HomeSectionHeader(
-                          strapline: name.isEmpty ? 'Hecho para ti' : 'Hecho para $name',
-                          title: 'Tus mixes del día',
-                        ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: DailyMixShelf(
-                          mixes: _mixes,
-                          // Genre mixes live in "Para ti".
-                          include: (m) => !m.id.startsWith('genre_'),
-                          player: widget.player,
-                          downloads: widget.downloads,
-                        ),
-                      ),
-                    ],
-                    if (widget.controller.loading && page.shelves.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 48),
-                          child: Center(
-                            child: CupertinoActivityIndicator(radius: 13),
-                          ),
-                        ),
-                      )
-                    else if (widget.controller.error != null &&
-                        page.shelves.isEmpty)
-                      SliverToBoxAdapter(child: _errorBlock())
-                    else ...[
-                      if (songsShelf != null) ...[
-                        SliverToBoxAdapter(
-                          child: HomeSectionHeader(
-                            // Pulso: solo lo armado con TUS gustos se
-                            // presenta como "para ti"; lo genérico de
-                            // YouTube Music se muestra como tendencia.
-                            strapline: personal
-                                    .contains(songsShelf)
-                                ? (songsShelf.strapline ??
-                                    (name.isEmpty
-                                        ? 'Para ti'
-                                        : 'Seleccionado para $name'))
-                                : 'Tendencias en YouTube Music',
-                            title:
-                                personal.contains(
-                                  songsShelf,
-                                )
-                                ? 'Tu selección'
-                                : songsShelf.title,
-                          ),
-                        ),
-                        SliverToBoxAdapter(
-                          child: EditorialTrackList(
-                            tracks: songsShelf.tracks,
-                            player: widget.player,
-                            downloads: widget.downloads,
-                          ),
-                        ),
-                      ],
-                      if (!chipActive && favorites.length >= 4) ...[
-                        const SliverToBoxAdapter(
-                          child: HomeSectionHeader(
-                            strapline: 'Este mes',
-                            title: 'Lo que más escuchas',
-                          ),
-                        ),
-                        SliverToBoxAdapter(
-                          child: EditorialTrackList(
-                            tracks: favorites.map((e) => e.track).toList(),
-                            player: widget.player,
-                            downloads: widget.downloads,
-                          ),
-                        ),
-                      ],
-                      for (final shelf in [
-                        ...personal,
-                        ...page.shelves,
-                      ])
-                        if (!identical(shelf, songsShelf))
-                          ..._shelfSlivers(shelf),
-                      if (page.continuation != null)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 18),
-                            child: Center(
-                              child: widget.controller.loadingMore
-                                  ? const CupertinoActivityIndicator()
-                                  : CupertinoButton(
-                                      onPressed: widget.controller.loadMore,
-                                      child: const Text('Descubrir más'),
-                                    ),
-                            ),
-                          ),
-                        ),
-                      SliverToBoxAdapter(child: _footer()),
-                    ],
                   ],
+                  if (!hasAnyBlock && !showMixes)
+                    SliverToBoxAdapter(
+                      child: GlassEmptyNote(
+                        f == HomeFilter.offline
+                            ? 'Aún no tienes canciones descargadas que mostrar aquí. '
+                                'Descarga tus favoritas para escucharlas sin conexión.'
+                            : widget.history.loaded
+                                ? 'Escucha algunas canciones y tu Inicio se llenará con lo que más te gusta.'
+                                : 'Preparando tu Inicio…',
+                      ),
+                    ),
                   const SliverToBoxAdapter(child: SizedBox(height: 140)),
                 ],
               ),
@@ -544,63 +374,69 @@ class _HomeViewState extends State<HomeView>
     );
   }
 
-  List<StageItem> _stageItems(
-    HomePageDto page,
-    ShelfDto? songsShelf,
-    bool chipActive,
-    bool offline,
-  ) {
-    final items = <StageItem>[];
-    final live = widget.player.currentTrack;
-    final last = live ?? widget.history.recentTracks(limit: 1).firstOrNull;
-    if (last != null) {
-      items.add(
-        NowPlayingStageItem(
-          last,
-          isLive: live != null,
-          localCoverPath: _coverFor(last.id),
-        ),
-      );
-    }
-    if (offline) return items;
+  // ---------------------------------------------------------------- Bloques
 
-    final mixTracks = <TrackDto>[];
-    final seen = <String>{};
-    for (final t in [
-      ...?songsShelf?.tracks,
-      ...widget.history.recentTracks(limit: 12),
-    ]) {
-      if (seen.add(t.id)) mixTracks.add(t);
-    }
-    if (!chipActive && mixTracks.length >= 4) {
-      items.add(
-        MixStageItem(
-          _mixTitle(),
-          '${mixTracks.length} canciones según lo que escuchas',
-          mixTracks,
-        ),
-      );
-    }
+  HomeFilter _filter = HomeFilter.all;
+  int _refreshCount = 0;
 
-    final usedCards = <String>{};
-    for (final shelf in [
-      ...widget.controller.personalizedShelves,
-      ...page.shelves,
-    ]) {
-      if (shelf.kind != ShelfKind.cards) continue;
-      for (final card in shelf.cards) {
-        if (card.thumbs.isEmpty || card.target.kind == TargetKind.song)
-          continue;
-        if (!usedCards.add(card.target.id ?? card.title)) continue;
-        items.add(CardStageItem(card, shelf.strapline ?? shelf.title));
-        break; // one pick per shelf keeps the stage varied
-      }
-      if (items.length >= 5) break;
-    }
-    return items;
+  /// Semilla de la sesión: cada vez que se abre la app sale una selección distinta.
+  static final int _sessionSeed = math.Random().nextInt(1 << 30);
+
+  HomeBlocks? _blocks;
+  String? _blocksKey;
+
+  /// Arma (y recuerda) los tres bloques de canciones. Solo se vuelven a
+  /// sortear al cambiar el filtro, perfil, refresco manual o cuando llegan
+  /// datos nuevos (para que no «salten» mientras escuchas música).
+  HomeBlocks _homeBlocks(List<ShelfDto> personal, ShelfDto? songsShelf) {
+    final svc = PulsoServices.ready ? PulsoServices.I : null;
+    final recentAll = widget.history.recentTracks(limit: 80);
+    final fav = <TrackDto>[
+      if (svc != null)
+        for (final p in svc.playlists.playlists)
+          if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+    ];
+    final liked = TrackDedupe.unique([
+      ...TasteSignals.I.likedTracks,
+      ...fav,
+      if (svc != null) ...svc.account.liked,
+    ]);
+    // Descubrimientos relacionados: lo armado con tus gustos + tus mixes.
+    final discoveries = TrackDedupe.unique([
+      if (songsShelf != null && personal.contains(songsShelf)) ...songsShelf.tracks,
+      for (final sh in personal)
+        if (sh.kind == ShelfKind.songs) ...sh.tracks,
+      for (final m in _mixes.mixes) ...m.tracks.take(12),
+    ]);
+    final forgotten = _forgottenHits(limit: 60);
+
+    final key = '${widget.profiles.activeProfileId}|$_filter|$_refreshCount|'
+        '${recentAll.isNotEmpty}|${liked.isNotEmpty}|${discoveries.isNotEmpty}|${forgotten.isNotEmpty}|'
+        '${_mixes.mixes.length}|${widget.downloads.downloads.length ~/ 25}';
+    if (_blocks != null && _blocksKey == key) return _blocks!;
+    final seed = HomeBlocksBuilder.seedFor(
+      sessionSeed: _sessionSeed,
+      refreshCount: _refreshCount,
+      now: DateTime.now(),
+    );
+    final signals = TasteSignals.I;
+    _blocks = HomeBlocksBuilder.build(
+      recentHistory: recentAll,
+      liked: liked,
+      discoveries: discoveries,
+      forgottenPool: forgotten,
+      affinity: signals.affinity,
+      isDisliked: (t) => signals.isDisliked(t.id),
+      isDownloaded: (t) => widget.downloads.isDownloaded(t.id),
+      seed: seed,
+      filter: _filter,
+    );
+    _blocksKey = key;
+    return _blocks!;
   }
 
-  List<TrackDto> _forgottenHits() {
+
+  List<TrackDto> _forgottenHits({int limit = 30}) {
     if (!PulsoServices.ready) return const [];
     final s = PulsoServices.I;
     final fav = <TrackDto>[
@@ -617,74 +453,11 @@ class _HomeViewState extends State<HomeView>
       pulsoHistory: [for (final e in entries) (e.track, e.plays, e.lastPlayed)],
       recentPulsoIds: {for (final e in entries) if (e.lastPlayed.isAfter(cut)) e.track.id},
       isDisliked: (id) => TasteSignals.I.isDisliked(id),
+      limit: limit,
     );
   }
 
-  List<Widget> _shelfSlivers(ShelfDto shelf) {
-    if (shelf.kind == ShelfKind.songs && shelf.tracks.isEmpty) return const [];
-    if (shelf.kind == ShelfKind.cards && shelf.cards.isEmpty) return const [];
-    return [
-      SliverToBoxAdapter(
-        child: HomeSectionHeader(
-          strapline: shelf.strapline,
-          title: shelf.title,
-        ),
-      ),
-      SliverToBoxAdapter(
-        child: shelf.kind == ShelfKind.songs
-            ? EditorialTrackList(
-                tracks: shelf.tracks,
-                player: widget.player,
-                downloads: widget.downloads,
-                limit: 5,
-              )
-            : HomeCardShelf(
-                cards: shelf.cards,
-                onTap: (c) => _openCard(context, c),
-              ),
-      ),
-    ];
-  }
 
-  Widget _greetingBlock(String name) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 2, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _dateLine(),
-            style: const TextStyle(
-              color: AppleMusicTheme.labelSecondaryDark,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.6,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _greeting(),
-            style: homeSerif(
-              32,
-              weight: FontWeight.w400,
-              color: AppleMusicTheme.labelSecondaryDark,
-            ),
-          ),
-          Text(
-            name.isEmpty ? 'bienvenido.' : '$name.',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: homeSerif(
-              42,
-              weight: FontWeight.w600,
-              style: FontStyle.italic,
-              height: 1.15,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   List<Widget> _topActions(BuildContext context) => [
     ProfileAvatarButton(
@@ -736,509 +509,11 @@ class _HomeViewState extends State<HomeView>
     ),
   ];
 
-  Widget _errorBlock() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-      child: Column(
-        children: [
-          const Icon(
-            CupertinoIcons.wifi_slash,
-            size: 36,
-            color: AppleMusicTheme.labelSecondaryDark,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            widget.controller.error!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppleMusicTheme.labelSecondaryDark),
-          ),
-          const SizedBox(height: 14),
-          CupertinoButton.filled(
-            onPressed: () => _loadHome(),
-            child: const Text('Reintentar'),
-          ),
-        ],
-      ),
-    );
-  }
 
-  Widget _footer() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 44, bottom: 8),
-      child: Column(
-        children: [
-          Container(width: 28, height: 1, color: AppleMusicTheme.gold),
-          const SizedBox(height: 14),
-          Text(
-            'Pulso Music',
-            style: homeSerif(
-              20,
-              style: FontStyle.italic,
-              color: AppleMusicTheme.labelSecondaryDark,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'La música, como debe sentirse.',
-            style: TextStyle(
-              color: AppleMusicTheme.labelTertiaryDark,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// Offline Home experience: shows the active profile's custom playlists,
   /// downloaded albums, and downloaded songs ready to play with zero internet.
-  List<Widget> _buildOfflineHomeSlivers(
-    BuildContext context, {
-    required List<DownloadEntryDto> downloads,
-    required List<LocalPlaylistDto> playlists,
-    required PlaylistController? playlistCtrl,
-  }) {
-    final offlineTracks = downloads.map((d) => d.track).toList();
 
-    // Group downloaded tracks by album
-    final albumMap = <String, List<DownloadEntryDto>>{};
-    for (final d in downloads) {
-      final albName = d.track.album?.name.trim() ?? '';
-      if (albName.isNotEmpty) {
-        albumMap.putIfAbsent(albName, () => []).add(d);
-      }
-    }
-    final downloadedAlbums = albumMap.entries.toList();
-
-    return [
-      // Offline status banner with quick reconnect button
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppleMusicTheme.surface(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0x28FFFFFF), width: 0.7),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  CupertinoIcons.wifi_slash,
-                  color: AppleMusicTheme.accent,
-                  size: 18,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Modo sin conexión',
-                        style: TextStyle(
-                          color: AppleMusicTheme.labelPrimary(context),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'Mostrando música de ${widget.profiles.activeProfile.name}',
-                        style: TextStyle(
-                          color: AppleMusicTheme.labelSecondary(context),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  minimumSize: Size.zero,
-                  color: AppleMusicTheme.accentSoft,
-                  borderRadius: BorderRadius.circular(12),
-                  onPressed: () => _loadHome(),
-                  child: Text(
-                    'Reconectar',
-                    style: TextStyle(
-                      color: AppleMusicTheme.accent,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-
-      // Custom Playlists in offline mode
-      if (playlists.isNotEmpty && playlistCtrl != null)
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
-                child: Text(
-                  'Tus Playlists',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelPrimary(context),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              SizedBox(
-                height: 174,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: playlists.length,
-                  separatorBuilder: (_, _) => SizedBox(width: 12),
-                  itemBuilder: (context, i) {
-                    final pl = playlists[i];
-                    final firstTrack = pl.tracks.isNotEmpty
-                        ? pl.tracks.first
-                        : null;
-                    final localCover = firstTrack != null
-                        ? downloads
-                              .where((d) => d.videoId == firstTrack.id)
-                              .map((d) => d.coverPath)
-                              .firstOrNull
-                        : null;
-                    return GestureDetector(
-                      onTap: () => Navigator.of(context).push(
-                        CupertinoPageRoute<void>(
-                          builder: (_) => LocalPlaylistView(
-                            playlistId: pl.id,
-                            playlists: playlistCtrl,
-                            player: widget.player,
-                            downloads: widget.downloads,
-                            ytmDao: widget.ytmDao,
-                          ),
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: 128,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              width: 128,
-                              height: 128,
-                              decoration: BoxDecoration(
-                                color: AppleMusicTheme.surface(context),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: firstTrack != null
-                                  ? ArtworkImage(
-                                      thumbs: pl.coverThumbs,
-                                      localCoverPath:
-                                          pl.thumbs.isEmpty ? localCover : null,
-                                      size: 128,
-                                      borderRadius: 10,
-                                    )
-                                  : Center(
-                                      child: Icon(
-                                        CupertinoIcons.music_note_list,
-                                        color: AppleMusicTheme.accent,
-                                        size: 38,
-                                      ),
-                                    ),
-                            ),
-                            SizedBox(height: 6),
-                            Text(
-                              pl.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppleMusicTheme.labelPrimary(context),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              '${pl.tracks.length} canciones',
-                              style: TextStyle(
-                                color: AppleMusicTheme.labelSecondary(context),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-
-      // Downloaded Albums grouped locally
-      if (downloadedAlbums.isNotEmpty)
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
-                child: Text(
-                  'Álbumes descargados',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelPrimary(context),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              SizedBox(
-                height: 174,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: downloadedAlbums.length,
-                  separatorBuilder: (_, _) => SizedBox(width: 12),
-                  itemBuilder: (context, i) {
-                    final albName = downloadedAlbums[i].key;
-                    final items = downloadedAlbums[i].value;
-                    final first = items.first;
-                    return GestureDetector(
-                      onTap: () => Navigator.of(context).push(
-                        CupertinoPageRoute<void>(
-                          builder: (_) => OfflineAlbumView(
-                            albumTitle: albName,
-                            entries: items,
-                            player: widget.player,
-                            downloads: widget.downloads,
-                          ),
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: 128,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ArtworkImage(
-                              thumbs: first.track.thumbs,
-                              localCoverPath: first.coverPath,
-                              size: 128,
-                              borderRadius: 10,
-                            ),
-                            SizedBox(height: 6),
-                            Text(
-                              albName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: AppleMusicTheme.labelPrimary(context),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              '${items.length} ${items.length == 1 ? 'canción' : 'canciones'}',
-                              style: TextStyle(
-                                color: AppleMusicTheme.labelSecondary(context),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-
-      // Downloaded Songs in square grid mode (offline Home)
-      if (downloads.isNotEmpty) ...[
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
-            child: Row(
-              children: [
-                Text(
-                  'Canciones descargadas (${downloads.length})',
-                  style: TextStyle(
-                    color: AppleMusicTheme.labelPrimary(context),
-                    fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                const Spacer(),
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  minimumSize: Size.zero,
-                  color: AppleMusicTheme.surface(context),
-                  borderRadius: BorderRadius.circular(14),
-                  onPressed: () =>
-                      widget.player.playQueue(offlineTracks, shuffled: true),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.shuffle,
-                        size: 13,
-                        color: AppleMusicTheme.accent,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Aleatorio',
-                        style: TextStyle(
-                          color: AppleMusicTheme.accent,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 14,
-              crossAxisSpacing: 14,
-              childAspectRatio: 0.76,
-            ),
-            delegate: SliverChildBuilderDelegate((context, i) {
-              final d = downloads[i];
-              final isCurrent = widget.player.currentTrack?.id == d.track.id;
-              return GestureDetector(
-                onTap: () =>
-                    widget.player.playQueue(offlineTracks, startIndex: i),
-                onLongPress: () => showTrackContextMenu(
-                  context,
-                  track: d.track,
-                  playerController: widget.player,
-                  downloadController: widget.downloads,
-                  localCoverPath: d.coverPath,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (_, constraints) {
-                          final side = constraints.maxWidth;
-                          return Stack(
-                            children: [
-                              ArtworkImage(
-                                thumbs: d.track.thumbs,
-                                localCoverPath: d.coverPath,
-                                size: side,
-                                borderRadius: 12,
-                              ),
-                              if (isCurrent)
-                                Positioned(
-                                  right: 8,
-                                  bottom: 8,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: AppleMusicTheme.accent,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      CupertinoIcons.waveform,
-                                      color: CupertinoColors.white,
-                                      size: 14,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    SizedBox(height: 6),
-                    Text(
-                      d.track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isCurrent
-                            ? AppleMusicTheme.accent
-                            : AppleMusicTheme.labelPrimary(context),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      d.track.artistLine.isNotEmpty
-                          ? d.track.artistLine
-                          : 'Offline',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: AppleMusicTheme.labelSecondary(context),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }, childCount: downloads.length),
-          ),
-        ),
-      ],
-      SliverToBoxAdapter(child: SizedBox(height: 140)),
-    ];
-  }
-
-  void _openCard(BuildContext context, CardDto card) {
-    final t = card.target;
-    switch (t.kind) {
-      case TargetKind.song:
-        if (t.song != null) widget.player.playTrack(t.song!);
-      case TargetKind.album:
-      case TargetKind.playlist:
-        Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            builder: (_) => CollectionView(
-              browseId: t.id!,
-              isAlbum: t.kind == TargetKind.album,
-              initialTitle: card.title,
-              ytmDao: widget.ytmDao,
-              player: widget.player,
-              downloads: widget.downloads,
-            ),
-          ),
-        );
-      case TargetKind.artist:
-        Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            builder: (_) => ArtistView(
-              browseId: t.id!,
-              initialName: card.title,
-              ytmDao: widget.ytmDao,
-              player: widget.player,
-              downloads: widget.downloads,
-            ),
-          ),
-        );
-    }
-  }
 }
 
 /// Pinned top bar: transparent over the greeting, frosted glass with a small

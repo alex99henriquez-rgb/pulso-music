@@ -10,6 +10,9 @@ import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
 import 'innertube_dao.dart';
 
+/// Resultado de probar un stream directo de googlevideo.
+enum ProbeResult { ok, forbidden, slow, unreachable }
+
 /// Direct InnerTube `/player` DAO using VISIONOS client (ported from ytm-rs/src/innertube.rs).
 /// Returns plain (unciphered) audio URLs and HLS audio playlists without requiring a PO token.
 class StreamDao {
@@ -178,6 +181,7 @@ class StreamDao {
     final tried = <String>{...skipClients};
     Object? lastError;
     ResolvedAudioDto? hlsCandidate;
+    ResolvedAudioDto? softCandidate;
     final fast = _lastFastClient;
     final order = fast == null
         ? _clients
@@ -195,25 +199,56 @@ class StreamDao {
       if (tried.contains(client.name)) break;
       tried.add(client.name);
 
-      // v1.0.2: SIEMPRE primero el audio directo (audio/webm, audio/mp4).
-      // HLS solo si ningún cliente entrega un directo válido, porque
-      // ExoPlayer tarda mucho más en arrancar HLS (manifiesto + segmentos).
+      // v1.0.2: primero el audio directo (audio/webm, audio/mp4); HLS solo si
+      // ningún cliente entrega uno válido... salvo en un REINTENTO explícito
+      // ([preferHls]): ahí se intenta HLS primero, porque el directo acaba de
+      // fallar en el reproductor.
       final progressive = _extractProgressiveAudio(resp, client,
           preferOpus: preferOpus, quality: quality);
-      if (progressive != null && await probeProgressive(progressive)) {
-        _lastFastClient = client.name;
-        return progressive;
+      Future<ResolvedAudioDto?> safeHls() async {
+        try {
+          return await _extractHlsAudio(resp, client);
+        } catch (_) {
+          return null;
+        }
       }
 
-      final hlsFallback = await _extractHlsAudio(resp, client);
+      // Reintento explícito: primero HLS (la descarga del manifiesto solo se
+      // hace aquí o cuando el directo no sirvió; nunca retrasa el caso normal).
+      ResolvedAudioDto? hlsFallback;
+      if (preferHls) {
+        hlsFallback = await safeHls();
+        if (hlsFallback != null && await probeHls(hlsFallback)) return hlsFallback;
+      }
+
+      if (progressive != null) {
+        final probe = await probeProgressiveDetailed(progressive);
+        if (probe == ProbeResult.ok) {
+          _lastFastClient = client.name;
+          return progressive;
+        }
+        // v1.0.5: red lenta ≠ URL rota. El cliente que sabemos que sirve
+        // completo (VISIONOS) se acepta si el inicio respondió; con otros
+        // clientes se guarda como respaldo por si ninguno pasa la prueba.
+        if (probe == ProbeResult.slow) {
+          if (client.name == 'VISIONOS') {
+            _lastFastClient = client.name;
+            return progressive;
+          }
+          softCandidate ??= progressive;
+        }
+      }
+
       // Guardar el HLS válido por si ningún cliente da directo.
-      if (hlsFallback != null && hlsCandidate == null && await probeHls(hlsFallback)) {
-        hlsCandidate = hlsFallback;
+      if (!preferHls && hlsCandidate == null) {
+        final h = await safeHls();
+        if (h != null && await probeHls(h)) hlsCandidate = h;
       }
 
       lastError = Exception(
-          'HTTP 403: YouTube cortó el audio del cliente ${client.name}');
+          'No se pudo abrir el audio directo del cliente ${client.name} (rechazado o sin respuesta)');
     }
+    if (softCandidate != null) return softCandidate;
     if (hlsCandidate != null) return hlsCandidate;
     throw lastError ??
         Exception('No se encontró stream de audio para $videoId');
@@ -362,8 +397,17 @@ class StreamDao {
   /// Verifies that a progressive googlevideo URL accepts `&range=0-16383`
   /// AND a deep range (past the first MiB): URLs without PO Token answer the
   /// beginning and then 403, which is exactly what froze playback.
-  Future<bool> probeProgressive(ResolvedAudioDto stream) async {
-    Future<bool> at(int start) async {
+  Future<bool> probeProgressive(ResolvedAudioDto stream) async =>
+      (await probeProgressiveDetailed(stream)) == ProbeResult.ok;
+
+  /// v1.0.5: la prueba ya no confunde «red lenta» con «URL rota».
+  /// - [ProbeResult.ok]: el inicio y el rango profundo responden.
+  /// - [ProbeResult.forbidden]: googlevideo respondió 403/404/410 (URL mala).
+  /// - [ProbeResult.slow]: el inicio responde pero el rango profundo no llegó
+  ///   a tiempo (red lenta o móvil): el stream probablemente sirve.
+  /// - [ProbeResult.unreachable]: ni el inicio respondió a tiempo.
+  Future<ProbeResult> probeProgressiveDetailed(ResolvedAudioDto stream) async {
+    Future<ProbeResult> at(int start) async {
       try {
         final res = await fetchRangeChunk(
           stream.urlOrPath,
@@ -373,9 +417,9 @@ class StreamDao {
           maxAttempts: 2,
           timeout: const Duration(seconds: 3),
         );
-        return res.bytes.isNotEmpty;
-      } catch (_) {
-        return false;
+        return res.bytes.isNotEmpty ? ProbeResult.ok : ProbeResult.unreachable;
+      } catch (e) {
+        return classifyProbeError(e);
       }
     }
 
@@ -384,7 +428,25 @@ class StreamDao {
         ? math.max(0, math.min(size - 16384, 1300000))
         : 1300000;
     final results = await Future.wait([at(0), if (deep > 0) at(deep)]);
-    return results.every((ok) => ok);
+    return combineProbe(results.first, results.length > 1 ? results[1] : ProbeResult.ok);
+  }
+
+  /// 403/404/410 = URL mala; cualquier otra cosa (timeout, reset, 5xx) = red.
+  static ProbeResult classifyProbeError(Object e) {
+    final m = e.toString();
+    if (m.contains('HTTP 403') || m.contains('HTTP 404') || m.contains('HTTP 410')) {
+      return ProbeResult.forbidden;
+    }
+    return ProbeResult.unreachable;
+  }
+
+  static ProbeResult combineProbe(ProbeResult start, ProbeResult deep) {
+    if (start == ProbeResult.forbidden || deep == ProbeResult.forbidden) {
+      return ProbeResult.forbidden;
+    }
+    if (start == ProbeResult.ok && deep == ProbeResult.ok) return ProbeResult.ok;
+    if (start == ProbeResult.ok) return ProbeResult.slow;
+    return ProbeResult.unreachable;
   }
 
   /// Fetches byte range `[start, end]` from a googlevideo URL using `&range=start-end`

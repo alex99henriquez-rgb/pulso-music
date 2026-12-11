@@ -29,6 +29,31 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     ),
   );
 
+  /// v1.0.5: «Hey Google, reproduce … en Pulso Music» (MediaSession
+  /// `playFromSearch`: Asistente, Android Auto). Si llega antes de que la app
+  /// termine de iniciar, se guarda y se entrega al registrar el manejador.
+  Future<void> Function(String query, Map<String, dynamic>? extras)? _onPlayFromSearch;
+  ({String query, Map<String, dynamic>? extras})? _pendingSearch;
+
+  set onPlayFromSearch(Future<void> Function(String query, Map<String, dynamic>? extras)? h) {
+    _onPlayFromSearch = h;
+    final p = _pendingSearch;
+    if (h != null && p != null) {
+      _pendingSearch = null;
+      unawaited(h(p.query, p.extras));
+    }
+  }
+
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+    final h = _onPlayFromSearch;
+    if (h == null) {
+      _pendingSearch = (query: query, extras: extras);
+      return;
+    }
+    await h(query, extras);
+  }
+
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
 

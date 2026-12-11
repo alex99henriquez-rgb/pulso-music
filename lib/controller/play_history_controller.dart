@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../dao/backup_dao.dart';
+import '../dao/track_dedupe.dart';
 import '../dto/track_dto.dart';
 import 'player_controller.dart';
 import 'profile_controller.dart';
@@ -118,7 +119,12 @@ class PlayHistoryController extends ChangeNotifier {
   }
 
   void _record(TrackDto track) {
-    final i = _entries.indexWhere((e) => e.track.id == track.id);
+    // La misma canción con otro id (título + artista) suma a la misma fila.
+    final key = TrackDedupe.titleArtistKey(track);
+    var i = _entries.indexWhere((e) => e.track.id == track.id);
+    if (i < 0 && key != '|') {
+      i = _entries.indexWhere((e) => TrackDedupe.titleArtistKey(e.track) == key);
+    }
     final plays = i >= 0 ? _entries[i].plays + 1 : 1;
     if (i >= 0) _entries.removeAt(i);
     _entries.insert(

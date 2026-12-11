@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/track_dedupe.dart';
 import '../dto/track_dto.dart';
 import 'player_controller.dart';
 import 'profile_controller.dart';
+import 'profile_stats.dart';
 
 /// Tiempo escuchado de una canción (para "Tu Pulso").
 class TrackListenStat {
@@ -194,16 +196,27 @@ class ListeningStatsController extends ChangeNotifier {
   }
 
   List<TrackListenStat> topTracks({int limit = 10}) {
-    final list = <TrackListenStat>[];
+    // v1.0.5: una canción con dos ids (mismo título + artista) es una sola fila.
+    final byKey = <String, TrackListenStat>{};
     for (final e in _tracks.values) {
       try {
-        list.add(TrackListenStat(
-          TrackDto.fromJson(Map<String, dynamic>.from(e['t'] as Map)),
-          (e['s'] as num?)?.toInt() ?? 0,
-          (e['p'] as num?)?.toInt() ?? 0,
-        ));
+        final t = TrackDto.fromJson(Map<String, dynamic>.from(e['t'] as Map));
+        final s = (e['s'] as num?)?.toInt() ?? 0;
+        final p = (e['p'] as num?)?.toInt() ?? 0;
+        final title = TrackDedupe.normalize(t.title);
+        final key = title.isEmpty ? 'id:${t.id}' : TrackDedupe.titleArtistKey(t);
+        final old = byKey[key];
+        if (old == null) {
+          byKey[key] = TrackListenStat(t, s, p);
+        } else {
+          // Segundos y reproducciones de cada id son escuchas reales: se suman;
+          // se queda el id con más tiempo escuchado.
+          final keep = s > old.seconds ? t : old.track;
+          byKey[key] = TrackListenStat(keep, old.seconds + s, old.plays + p);
+        }
       } catch (_) {}
     }
+    final list = byKey.values.toList();
     list.sort((a, b) {
       final c = b.plays.compareTo(a.plays);
       return c != 0 ? c : b.seconds.compareTo(a.seconds);
@@ -212,9 +225,22 @@ class ListeningStatsController extends ChangeNotifier {
   }
 
   List<ArtistListenStat> topArtists({int limit = 10}) {
-    final list = [
-      for (final e in _artists.entries) ArtistListenStat(e.key, e.value[0], e.value[1]),
-    ]..sort((a, b) => b.seconds.compareTo(a.seconds));
+    // v1.0.5: «Bad Bunny», «bad bunny » y «Bád Bunny» son el mismo artista.
+    final merged = <String, ArtistListenStat>{};
+    final best = <String, int>{};
+    for (final e in _artists.entries) {
+      final k = ProfileStats.artistKey(e.key);
+      final old = merged[k];
+      if (old == null) {
+        merged[k] = ArtistListenStat(e.key, e.value[0], e.value[1]);
+        best[k] = e.value[0];
+      } else {
+        final name = e.value[0] > (best[k] ?? 0) ? e.key : old.name;
+        if (e.value[0] > (best[k] ?? 0)) best[k] = e.value[0];
+        merged[k] = ArtistListenStat(name, old.seconds + e.value[0], old.plays + e.value[1]);
+      }
+    }
+    final list = merged.values.toList()..sort((a, b) => b.seconds.compareTo(a.seconds));
     return list.take(limit).toList();
   }
 

@@ -1,4 +1,7 @@
 import 'package:flutter/cupertino.dart';
+import '../controller/home_controller.dart';
+import '../controller/profile_controller.dart';
+import 'pulso/explore_shelves.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
@@ -23,12 +26,18 @@ class SearchView extends StatefulWidget {
   final PlayerController player;
   final DownloadController downloads;
 
+  /// v1.0.5: tendencias y catálogo de YouTube Music (antes al fondo de Inicio).
+  final HomeController? home;
+  final ProfileController? profiles;
+
   const SearchView({
     super.key,
     required this.controller,
     required this.ytmDao,
     required this.player,
     required this.downloads,
+    this.home,
+    this.profiles,
   });
 
   @override
@@ -88,6 +97,14 @@ class _SearchViewState extends State<SearchView> {
     _scrollController.dispose();
     super.dispose();
   }
+
+  Widget _explore() => ExploreShelves(
+        home: widget.home!,
+        profiles: widget.profiles!,
+        ytmDao: widget.ytmDao,
+        player: widget.player,
+        downloads: widget.downloads,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -374,8 +391,13 @@ class _SearchViewState extends State<SearchView> {
                     childCount: widget.controller.history.length,
                   ),
                 ),
-                SliverToBoxAdapter(child: SizedBox(height: 140)),
-              ] else
+                if (widget.home != null && widget.profiles != null)
+                  SliverToBoxAdapter(child: _explore())
+                else
+                  const SliverToBoxAdapter(child: SizedBox(height: 140)),
+              ] else if (widget.home != null && widget.profiles != null)
+                SliverToBoxAdapter(child: _explore())
+              else
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(

@@ -327,6 +327,8 @@ class _RootShellState extends State<RootShell> {
           ytmDao: widget.ytmDao,
           player: widget.playerController,
           downloads: widget.downloadController,
+          home: widget.homeController,
+          profiles: widget.profileController,
         ),
       2 => LibraryView(
           downloads: widget.downloadController,
