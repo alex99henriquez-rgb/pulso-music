@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../dto/track_dto.dart';
 import 'innertube_dao.dart';
 
@@ -511,7 +512,9 @@ class YtmDao {
   /// Lee una página de la cuenta conectada (historial `FEmusic_history`,
   /// "Me gusta" `FEmusic_liked_videos`) con la sesión de YouTube Music, y
   /// sigue las continuaciones hasta [maxPages]. Lanza si no hay sesión.
-  Future<List<TrackDto>> fetchAccountTracks(String browseId, {int maxPages = 8}) async {
+  /// Pulso: lee páginas hasta que se acaban las continuaciones, [maxPages]
+  /// o [maxItems]; si una página falla o tarda, devuelve lo ya leído.
+  Future<List<TrackDto>> fetchAccountTracks(String browseId, {int maxPages = 8, int maxItems = 2000}) async {
     if (!_api.isSignedIn) throw StateError('Sin sesión de YouTube Music');
     final out = <TrackDto>[];
     final seen = <String>{};
@@ -539,10 +542,12 @@ class YtmDao {
     }
 
     walk(await _api.call('browse', {'browseId': browseId}, auth: true));
-    for (var page = 0; page < maxPages && tokens.isNotEmpty; page++) {
+    for (var page = 0; page < maxPages && tokens.isNotEmpty && out.length < maxItems; page++) {
       final token = tokens.removeAt(0);
       try {
-        walk(await _api.call('browse', {'continuation': token}, auth: true));
+        walk(await _api
+            .call('browse', {'continuation': token}, auth: true)
+            .timeout(const Duration(seconds: 25)));
       } catch (_) {
         break;
       }

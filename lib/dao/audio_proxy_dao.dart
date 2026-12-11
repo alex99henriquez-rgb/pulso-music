@@ -19,8 +19,12 @@ class AudioProxyDao {
   HttpServer? _server;
   int _nextId = 0;
   final Map<String, ResolvedAudioDto> _entries = {};
+  final Map<String, Future<ResolvedAudioDto?> Function()> _refreshers = {};
 
   AudioProxyDao(this._streamDao);
+
+  /// Último error al servir un stream (diagnóstico).
+  static Object? lastError;
 
   Future<void> _ensureStarted() async {
     if (_server != null) return;
@@ -29,14 +33,24 @@ class AudioProxyDao {
   }
 
   /// Registers [stream] and returns a local `http://127.0.0.1:{port}/stream/{id}.{ext}` URL.
-  Future<Uri> register(ResolvedAudioDto stream) async {
+  ///
+  /// [refresh] (Pulso) re-resolves the same song when googlevideo answers
+  /// 403 in the middle (expired URL, IP change): playback continues from the
+  /// same byte instead of freezing.
+  Future<Uri> register(
+    ResolvedAudioDto stream, {
+    Future<ResolvedAudioDto?> Function()? refresh,
+  }) async {
     await _ensureStarted();
     // Keep only the last few registered streams to avoid unbounded memory growth.
-    if (_entries.length > 8) {
-      _entries.remove(_entries.keys.first);
+    if (_entries.length > 16) {
+      final old = _entries.keys.first;
+      _entries.remove(old);
+      _refreshers.remove(old);
     }
     final id = (++_nextId).toString();
     _entries[id] = stream;
+    if (refresh != null) _refreshers[id] = refresh;
     final ext = stream.mimeType == 'video/mp4'
         ? 'mp4'
         : stream.isOpus
@@ -124,15 +138,33 @@ class AudioProxyDao {
       // Stream chunks from googlevideo using `&range=a-b`
       var cursor = start;
       var activeUrl = stream.urlOrPath;
+      var activeHeaders = stream.headers;
+      var refreshes = 0;
       while (total == 0 || cursor <= end) {
         final chunkEnd =
             total > 0 ? math.min(cursor + _chunkSize - 1, end) : cursor + _chunkSize - 1;
-        final res = await _streamDao.fetchRangeChunk(
-          activeUrl,
-          cursor,
-          chunkEnd,
-          headers: stream.headers,
-        );
+        ({List<int> bytes, String usedUrl}) res;
+        try {
+          res = await _streamDao.fetchRangeChunk(
+            activeUrl,
+            cursor,
+            chunkEnd,
+            headers: activeHeaders,
+          );
+        } catch (e) {
+          final refresh = _refreshers[id];
+          if (refresh == null || refreshes >= 2) rethrow;
+          refreshes++;
+          final fresh = await refresh();
+          // Only a stream with the exact same bytes can be spliced in.
+          if (fresh == null || fresh.isHls || (total > 0 && fresh.sizeBytes != total)) {
+            rethrow;
+          }
+          _entries[id] = fresh;
+          activeUrl = fresh.urlOrPath;
+          activeHeaders = fresh.headers;
+          continue;
+        }
         activeUrl = res.usedUrl;
         if (res.bytes.isEmpty) break;
         req.response.add(res.bytes);
@@ -143,7 +175,8 @@ class AudioProxyDao {
         }
       }
       await req.response.close();
-    } catch (_) {
+    } catch (e) {
+      lastError = e;
       try {
         await req.response.close();
       } catch (_) {}

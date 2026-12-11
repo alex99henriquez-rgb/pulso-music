@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -166,28 +168,69 @@ class StreamDao {
     Set<String> skipClients = const {},
     StreamQuality quality = StreamQuality.high,
   }) async {
-    final (resp, client) = await _playerWithFallback(videoId, skipClients);
+    // Pulso v1.0.1: algunos clientes (IOS, ANDROID_VR) entregan URLs sin
+    // PO Token que responden el primer ~1 MB y luego HTTP 403: la canción
+    // suena unos segundos, se traba y no deja adelantar, y la descarga falla
+    // con 403. Cada stream se valida con un rango PROFUNDO antes de usarlo
+    // y, si falla, se pasa al siguiente cliente (nunca se devuelve una URL
+    // que ya sabemos rota). Las llamadas a /player NUNCA llevan cookies de
+    // la cuenta de YouTube Music.
+    final tried = <String>{...skipClients};
+    Object? lastError;
+    for (var round = 0; round < _clients.length; round++) {
+      final Map<String, dynamic> resp;
+      final _YtClient client;
+      try {
+        (resp, client) = await _playerWithFallback(videoId, tried);
+      } catch (e) {
+        if (lastError != null) break;
+        rethrow;
+      }
+      // _playerWithFallback vuelve al primero cuando ya se probaron todos.
+      if (tried.contains(client.name)) break;
+      tried.add(client.name);
 
-    if (preferHls) {
-      final hls = await _extractHlsAudio(resp, client);
-      if (hls != null) return hls;
-    }
+      if (preferHls) {
+        final hls = await _extractHlsAudio(resp, client);
+        if (hls != null && await probeHls(hls)) return hls;
+      }
 
-    final progressive =
-        _extractProgressiveAudio(resp, client,
-            preferOpus: preferOpus, quality: quality);
-    if (progressive != null) {
-      // Quick probe of first 16 KiB to ensure googlevideo doesn't return 403 on this network
-      if (await probeProgressive(progressive)) {
+      final progressive = _extractProgressiveAudio(resp, client,
+          preferOpus: preferOpus, quality: quality);
+      if (progressive != null && await probeProgressive(progressive)) {
         return progressive;
       }
+
+      final hlsFallback = await _extractHlsAudio(resp, client);
+      if (hlsFallback != null && await probeHls(hlsFallback)) return hlsFallback;
+
+      lastError = Exception(
+          'HTTP 403: YouTube cortó el audio del cliente ${client.name}');
     }
+    throw lastError ??
+        Exception('No se encontró stream de audio para $videoId');
+  }
 
-    final hlsFallback = await _extractHlsAudio(resp, client);
-    if (hlsFallback != null) return hlsFallback;
-
-    if (progressive != null) return progressive;
-    throw Exception('No se encontró stream de audio para $videoId');
+  /// Comprueba que un manifiesto HLS responda (playlist y primer segmento).
+  Future<bool> probeHls(ResolvedAudioDto hls) async {
+    try {
+      final pl = await _http
+          .get(Uri.parse(hls.urlOrPath), headers: hls.headers)
+          .timeout(const Duration(seconds: 10));
+      if (pl.statusCode != 200) return false;
+      final seg = pl.body
+          .split('\n')
+          .map((l) => l.trim())
+          .firstWhere((l) => l.startsWith('http'), orElse: () => '');
+      if (seg.isEmpty) return pl.body.contains('#EXT');
+      final req = http.Request('GET', Uri.parse(seg))..headers.addAll(hls.headers);
+      final resp = await _http.send(req).timeout(const Duration(seconds: 10));
+      final ok = resp.statusCode >= 200 && resp.statusCode < 300;
+      unawaited(resp.stream.drain<void>().catchError((_) {}));
+      return ok;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Low-resolution, video-only MP4 (H.264, up to 360p) of [videoId] for
@@ -268,6 +311,15 @@ class StreamDao {
       } on StreamRefusedException catch (e, st) {
         firstError ??= e;
         firstStack ??= st;
+        if (e.isBotCheck && !freshTried) {
+          // El "no eres un bot" suele depender del visitorData: se reintenta
+          // el MISMO cliente con uno nuevo antes de bajar a otro cliente.
+          freshTried = true;
+          try {
+            final vd = await _api.getVisitorData(fresh: true);
+            return (await _player(videoId, vd, client), client);
+          } catch (_) {}
+        }
       } catch (e, st) {
         firstError ??= e;
         firstStack ??= st;
@@ -295,20 +347,31 @@ class StreamDao {
     Error.throwWithStackTrace(firstError!, firstStack!);
   }
 
-  /// Verifies that a progressive googlevideo URL accepts `&range=0-16383`.
+  /// Verifies that a progressive googlevideo URL accepts `&range=0-16383`
+  /// AND a deep range (past the first MiB): URLs without PO Token answer the
+  /// beginning and then 403, which is exactly what froze playback.
   Future<bool> probeProgressive(ResolvedAudioDto stream) async {
-    try {
-      final res = await fetchRangeChunk(
-        stream.urlOrPath,
-        0,
-        16383,
-        headers: stream.headers,
-        maxAttempts: 2,
-      );
-      return res.bytes.isNotEmpty;
-    } catch (_) {
-      return false;
+    Future<bool> at(int start) async {
+      try {
+        final res = await fetchRangeChunk(
+          stream.urlOrPath,
+          start,
+          start + 16383,
+          headers: stream.headers,
+          maxAttempts: 2,
+        );
+        return res.bytes.isNotEmpty;
+      } catch (_) {
+        return false;
+      }
     }
+
+    final size = stream.sizeBytes;
+    final deep = size > 0
+        ? math.max(0, math.min(size - 16384, 1300000))
+        : 1300000;
+    final results = await Future.wait([at(0), if (deep > 0) at(deep)]);
+    return results.every((ok) => ok);
   }
 
   /// Fetches byte range `[start, end]` from a googlevideo URL using `&range=start-end`

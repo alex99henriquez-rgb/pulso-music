@@ -120,64 +120,57 @@ class _Connected extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final last = sp.lastSync;
     return ListView(
       padding: const EdgeInsets.only(top: 12, bottom: 140),
       children: [
+        for (final d in sp.accounts) _SpAccountCard(sp: sp, d: d),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: PulsoGlassCard(
-            gradient: const LinearGradient(colors: [Color(0x551DB954), Color(0x22FFFFFF)]),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(CupertinoIcons.checkmark_seal_fill, color: _spotifyGreen, size: 22),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        sp.accountName == null ? 'Spotify conectado' : 'Conectado como ${sp.accountName}',
-                        style: const TextStyle(color: CupertinoColors.white, fontSize: 17, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: PulsoGhostButton(
+                  label: 'Agregar otra cuenta',
+                  icon: CupertinoIcons.person_add_solid,
+                  onPressed: () async {
+                    await sp.beginAddAccount();
+                    if (context.mounted) await _openLogin(context);
+                  },
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  sp.syncing
-                      ? 'Sincronizando…'
-                      : last == null
-                          ? 'Aún no se ha sincronizado.'
-                          : 'Última sincronización: ${last.day}/${last.month}/${last.year} '
-                              '${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}',
-                  style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
-                ),
-                Text(
-                  '${sp.analyzed} canciones analizadas · ${sp.topArtists.length} artistas top · ${sp.playlists.length} playlists',
-                  style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
-                ),
-                if (sp.error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(sp.error!, style: const TextStyle(color: PulsoBrand.coral, fontSize: 13.5)),
-                ],
-                const SizedBox(height: 14),
-                if (sp.needsLogin) ...[
-                  PulsoGradientButton(
-                    label: 'Renovar sesión',
-                    icon: CupertinoIcons.arrow_clockwise,
-                    onPressed: () => _openLogin(context),
+              ),
+              if (sp.accounts.length > 1) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PulsoGradientButton(
+                    label: 'Sincronizar todas',
+                    icon: CupertinoIcons.arrow_2_circlepath,
+                    busy: sp.syncing,
+                    onPressed: sp.syncAll,
                   ),
-                  const SizedBox(height: 10),
-                ],
-                PulsoGradientButton(
-                  label: 'Sincronizar ahora',
-                  icon: CupertinoIcons.arrow_2_circlepath,
-                  busy: sp.syncing,
-                  onPressed: sp.sync,
                 ),
               ],
+            ],
+          ),
+        ),
+        if (sp.accounts.length > 1)
+          SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              children: [
+                _SpChip(label: 'Todas', selected: sp.selectedId == null, onTap: () => sp.select(null)),
+                for (final d in sp.accounts)
+                  _SpChip(label: d.display, selected: sp.selectedId == d.id, onTap: () => sp.select(d.id)),
+              ],
             ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: Text(
+            '${sp.analyzed} canciones analizadas · ${sp.topArtists.length} artistas top · ${sp.playlists.length} playlists'
+            '${sp.accounts.length > 1 && sp.selectedId == null ? ' (todas las cuentas, sin duplicados)' : ''}',
+            style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
           ),
         ),
         _ImportRow(sp: sp, kind: 'liked', title: 'Mis Me gusta', tracks: sp.liked),
@@ -247,7 +240,7 @@ class _Connected extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: PulsoGhostButton(
-            label: 'Desconectar cuenta',
+            label: sp.accounts.length > 1 ? 'Desconectar todas las cuentas' : 'Desconectar cuenta',
             icon: CupertinoIcons.power,
             color: PulsoBrand.coral,
             onPressed: () => showCupertinoDialog<void>(
@@ -262,7 +255,9 @@ class _Connected extends StatelessWidget {
                     isDestructiveAction: true,
                     onPressed: () {
                       Navigator.pop(ctx);
-                      sp.disconnect();
+                      for (final d in [...sp.accounts]) {
+                        sp.disconnect(accountId: d.id);
+                      }
                     },
                     child: const Text('Desconectar'),
                   ),
@@ -274,6 +269,163 @@ class _Connected extends StatelessWidget {
         const SizedBox(height: 20),
         const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: _PrivacyNote()),
       ],
+    );
+  }
+}
+
+class _SpChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _SpChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? _spotifyGreen : const Color(0x14FFFFFF),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: PulsoBrand.cardBorder),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                    color: CupertinoColors.white, fontSize: 13.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      );
+}
+
+/// Tarjeta de UNA cuenta de Spotify con sus propias acciones.
+class _SpAccountCard extends StatelessWidget {
+  final SpotifyAccountController sp;
+  final SpotifyAccountData d;
+  const _SpAccountCard({required this.sp, required this.d});
+
+  @override
+  Widget build(BuildContext context) {
+    final last = d.last;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: PulsoGlassCard(
+        gradient: const LinearGradient(colors: [Color(0x551DB954), Color(0x22FFFFFF)]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(CupertinoIcons.checkmark_seal_fill, color: _spotifyGreen, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    d.name == null ? d.label : '${d.name} · ${d.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: CupertinoColors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(32, 32),
+                  onPressed: () => _menu(context),
+                  child: const Icon(CupertinoIcons.ellipsis_circle, color: CupertinoColors.white),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              d.syncing
+                  ? 'Sincronizando…'
+                  : last == null
+                      ? 'Aún no se ha sincronizado.'
+                      : 'Última sincronización: ${last.day}/${last.month}/${last.year} '
+                          '${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}',
+              style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
+            ),
+            Text(
+              '${d.liked.length} Me gusta · ${d.recent.length} recientes · ${d.artists.length} artistas',
+              style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
+            ),
+            if (d.error != null) ...[
+              const SizedBox(height: 6),
+              Text(d.error!, style: const TextStyle(color: PulsoBrand.coral, fontSize: 13.5)),
+            ],
+            const SizedBox(height: 12),
+            if (d.needsLogin) ...[
+              PulsoGradientButton(
+                label: 'Renovar sesión',
+                icon: CupertinoIcons.arrow_clockwise,
+                onPressed: () {
+                  sp.beginRenew(d.id);
+                  _openLogin(context);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            PulsoGradientButton(
+              label: 'Sincronizar ${d.label}',
+              icon: CupertinoIcons.arrow_2_circlepath,
+              busy: d.syncing,
+              onPressed: () => sp.sync(accountId: d.id),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _menu(BuildContext context) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(d.display),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ctrl = TextEditingController(text: d.label);
+              final ok = await showCupertinoDialog<bool>(
+                context: context,
+                builder: (c2) => CupertinoAlertDialog(
+                  title: const Text('Nombre de la cuenta'),
+                  content: Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: CupertinoTextField(controller: ctrl, placeholder: 'Personal, Trabajo…', autofocus: true),
+                  ),
+                  actions: [
+                    CupertinoDialogAction(onPressed: () => Navigator.pop(c2, false), child: const Text('Cancelar')),
+                    CupertinoDialogAction(
+                        isDefaultAction: true, onPressed: () => Navigator.pop(c2, true), child: const Text('Guardar')),
+                  ],
+                ),
+              );
+              if (ok == true) sp.rename(d.id, ctrl.text);
+              ctrl.dispose();
+            },
+            child: const Text('Cambiar nombre (Personal, Trabajo…)'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              sp.beginRenew(d.id);
+              _openLogin(context);
+            },
+            child: const Text('Renovar sesión'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.pop(ctx);
+              sp.disconnect(accountId: d.id);
+            },
+            child: const Text('Desconectar esta cuenta'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+      ),
     );
   }
 }

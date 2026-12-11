@@ -1,0 +1,15 @@
+{
+  // Worker independiente de Pulso Music (no compartir con otros proyectos).
+  "name": "pulso-music-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pulso_music_sync",
+      "database_id": "1d13eb5e-e3ca-4edd-a02f-8fb1fe83ab63"
+    }
+  ]
+}

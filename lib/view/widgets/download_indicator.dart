@@ -196,7 +196,18 @@ class TrackDownloadStatus extends StatelessWidget {
     final task = downloads.taskFor(videoId);
     final downloaded = downloads.isDownloaded(videoId);
     final Widget child;
-    if (task != null && task.status != DownloadStatus.completed && !downloaded) {
+    if (task != null && task.status == DownloadStatus.failed && !downloaded) {
+      // Pulso: tocar el «!» rojo reintenta esa canción.
+      child = GestureDetector(
+        key: const ValueKey('failed'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => downloads.retry(videoId),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: DownloadIndicator(task: task, size: size),
+        ),
+      );
+    } else if (task != null && task.status != DownloadStatus.completed && !downloaded) {
       child = DownloadIndicator(key: const ValueKey('progress'), task: task, size: size);
     } else if (downloaded) {
       child = DownloadedMark(key: const ValueKey('done'), size: size * 0.8);

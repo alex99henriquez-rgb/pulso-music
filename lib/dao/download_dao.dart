@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dto/download_dto.dart';
 import '../dto/lyrics_dto.dart';
+import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
 import 'art_dao.dart';
 import 'backup_dao.dart';
@@ -208,6 +209,7 @@ class DownloadDao {
   Future<DownloadEntryDto> downloadTrack(
     TrackDto track, {
     void Function(double progress)? onProgress,
+    int maxAttempts = 3,
   }) async {
     await init();
     final existing = getEntry(track.id);
@@ -216,19 +218,8 @@ class DownloadDao {
       return existing;
     }
 
-    // Downloads always take AAC (preferOpus: false) so the file is standard .m4a
-    final stream = await _streamDao.resolveAudio(track.id,
-        preferOpus: false, track: track);
-    if (stream.isHls) {
-      throw Exception('Esta canción solo está disponible en HLS y no admite descarga directa .m4a');
-    }
-
-    final audioBytes = await _downloadChunked(
-      stream.urlOrPath,
-      headers: stream.headers,
-      totalSize: stream.sizeBytes,
-      onProgress: (p) => onProgress?.call(p * 0.85),
-    );
+    final (stream, audioBytes) =
+        await fetchAudio(track, onProgress: onProgress, maxAttempts: maxAttempts);
 
     // Patch YouTube DASH brand (`dash` -> `M4A `) in ftyp header bytes 8..12
     final isMp4 = audioBytes.length >= 12 &&
@@ -247,7 +238,10 @@ class DownloadDao {
       audioBytes[11] = 0x20; // ' '
     }
 
-    final ext = isMp4 ? 'm4a' : 'webm';
+    final isAdts = audioBytes.length >= 2 &&
+        audioBytes[0] == 0xFF &&
+        (audioBytes[1] & 0xF6) == 0xF0;
+    final ext = isMp4 ? 'm4a' : (isAdts ? 'aac' : 'webm');
     final safeId = _safeFileName(track.id);
     final audioFile = File('${_rootDir!.path}/audio/$safeId.$ext');
     final partFile = File('${audioFile.path}.part');
@@ -307,6 +301,116 @@ class DownloadDao {
     BackupDao.scheduleBackup(reason: 'download');
     onProgress?.call(1.0);
     return entry;
+  }
+
+  /// Pulso: resuelve y baja el audio completo de [track] (con reintentos,
+  /// cambio de cliente y HLS de respaldo) sin escribir nada en disco.
+  Future<(ResolvedAudioDto, Uint8List)> fetchAudio(
+    TrackDto track, {
+    void Function(double)? onProgress,
+    int maxAttempts = 3,
+  }) async {
+    // Downloads always take AAC (preferOpus: false) so the file is standard .m4a.
+    // Pulso: hasta 3 intentos. Si un cliente de InnerTube da HLS, 403 o corta
+    // la descarga, se vuelve a resolver con otro cliente (URL nueva) tras una
+    // pausa creciente. La restricción de edad no se reintenta.
+    ResolvedAudioDto? resolved;
+    Uint8List? bytes;
+    final skip = <String>{};
+    Object? lastError;
+    var ok = false;
+    for (var attempt = 0; attempt < maxAttempts && !ok; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 700 * attempt * attempt + 500));
+      }
+      try {
+        resolved = null;
+        final stream = await _streamDao.resolveAudio(track.id,
+            preferOpus: false, track: track, skipClients: skip);
+        resolved = stream;
+        if (stream.isHls) {
+          // Pulso: cuando el progresivo da 403, se baja el HLS (AAC ADTS).
+          bytes = await downloadHls(
+            stream,
+            onProgress: (p) => onProgress?.call(p * 0.85),
+          );
+        } else {
+          bytes = await _downloadChunked(
+            stream.urlOrPath,
+            headers: stream.headers,
+            totalSize: stream.sizeBytes,
+            onProgress: (p) => onProgress?.call(p * 0.85),
+          );
+        }
+        if (bytes.length < 16 * 1024) {
+          throw Exception('El audio llegó vacío');
+        }
+        ok = true;
+      } on StreamRefusedException catch (e) {
+        if (e.isAgeGate) rethrow;
+        lastError = e;
+      } catch (e) {
+        lastError = e;
+        // Ese cliente falló: probar otro con una URL fresca.
+        final c = resolved?.client;
+        if (c != null) skip.add(c);
+        onProgress?.call(0);
+      }
+    }
+    if (!ok || resolved == null || bytes == null) throw lastError ?? Exception('No se pudo descargar');
+    return (resolved, bytes);
+  }
+
+  /// Pulso: descarga un stream HLS de audio (segmentos ID3 + AAC ADTS) y los
+  /// une en un solo archivo `.aac` sin las etiquetas ID3 de cada segmento.
+  Future<Uint8List> downloadHls(
+    ResolvedAudioDto stream, {
+    void Function(double)? onProgress,
+  }) async {
+    final pl = await _http
+        .get(Uri.parse(stream.urlOrPath), headers: stream.headers)
+        .timeout(const Duration(seconds: 15));
+    if (pl.statusCode != 200) throw Exception('HTTP ${pl.statusCode}');
+    final base = Uri.parse(stream.urlOrPath);
+    final segs = [
+      for (final raw in pl.body.split('\n'))
+        if (raw.trim().isNotEmpty && !raw.trim().startsWith('#')) base.resolve(raw.trim()),
+    ];
+    if (segs.isEmpty) throw Exception('Lista HLS vacía');
+    final out = BytesBuilder(copy: false);
+    for (var i = 0; i < segs.length; i++) {
+      Uint8List? data;
+      Object? err;
+      for (var a = 0; a < 3 && data == null; a++) {
+        try {
+          final r = await _http.get(segs[i], headers: stream.headers).timeout(const Duration(seconds: 20));
+          if (r.statusCode == 200) {
+            data = r.bodyBytes;
+          } else {
+            err = Exception('HTTP ${r.statusCode}');
+            if (r.statusCode == 403) break;
+          }
+        } catch (e) {
+          err = e;
+        }
+        if (data == null) await Future<void>.delayed(Duration(milliseconds: 400 * (a + 1)));
+      }
+      if (data == null) throw err ?? Exception('Segmento HLS falló');
+      out.add(stripId3(data));
+      onProgress?.call((i + 1) / segs.length);
+    }
+    return out.takeBytes();
+  }
+
+  /// Quita una etiqueta ID3v2 inicial (cabecera de 10 bytes + tamaño syncsafe).
+  static Uint8List stripId3(Uint8List d) {
+    if (d.length > 10 && d[0] == 0x49 && d[1] == 0x44 && d[2] == 0x33) {
+      final size = (d[6] & 0x7F) << 21 | (d[7] & 0x7F) << 14 | (d[8] & 0x7F) << 7 | (d[9] & 0x7F);
+      final footer = (d[5] & 0x10) != 0 ? 10 : 0;
+      final skip = 10 + size + footer;
+      if (skip < d.length) return Uint8List.sublistView(d, skip);
+    }
+    return d;
   }
 
   /// Downloads [url] in 256 KiB `&range=start-end` chunks (matching `ytm-rs/src/stream.rs`)

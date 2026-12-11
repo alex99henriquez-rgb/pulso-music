@@ -13,6 +13,7 @@ import '../controller/play_history_controller.dart';
 import '../controller/player_controller.dart';
 import '../controller/playlist_controller.dart';
 import '../controller/profile_controller.dart';
+import '../dao/taste_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/download_dto.dart';
 import '../dto/playlist_dto.dart';
@@ -105,6 +106,7 @@ class _HomeViewState extends State<HomeView>
     super.initState();
     _lastProfileId = widget.profiles.activeProfileId;
     widget.profiles.addListener(_onProfileChanged);
+    TasteDao.revision.addListener(_onTasteChanged);
     widget.player.addListener(_syncSpin);
     widget.history.addListener(_onHistory);
     _scroll.addListener(
@@ -128,6 +130,7 @@ class _HomeViewState extends State<HomeView>
   @override
   void dispose() {
     widget.profiles.removeListener(_onProfileChanged);
+    TasteDao.revision.removeListener(_onTasteChanged);
     widget.player.removeListener(_syncSpin);
     widget.history.removeListener(_onHistory);
     _spin.dispose();
@@ -154,6 +157,18 @@ class _HomeViewState extends State<HomeView>
     } else if (!shouldSpin && _spin.isAnimating) {
       _spin.stop();
     }
+  }
+
+  /// Pulso: gustos nuevos (artistas guardados, YouTube Music o Spotify
+  /// sincronizados): rehace al instante "Tu selección" y lo recomendado.
+  void _onTasteChanged() {
+    if (!mounted) return;
+    final playlistCtrl = PlaylistScope.maybeOf(context);
+    widget.controller.refreshRecommendations(
+      profileName: widget.profiles.activeProfile.name,
+      profileDownloads: widget.downloads.downloads,
+      profilePlaylists: playlistCtrl?.playlists ?? const [],
+    );
   }
 
   void _onProfileChanged() {
@@ -231,12 +246,15 @@ class _HomeViewState extends State<HomeView>
               widget.controller.isOfflineMode &&
               (downloads.isNotEmpty || playlists.isNotEmpty);
           final chipActive = widget.controller.activeChipParams != null;
-          final name = widget.profiles.activeProfile.name.trim();
+          final rawName = widget.profiles.activeProfile.name.trim();
+          // Perfil por defecto («Mi perfil»): se dice "para ti".
+          final name = rawName == 'Mi perfil' || rawName == 'Principal' ? '' : rawName;
 
           // Songs for "Tu selección" and the mix: personalized first.
+          final personal = widget.controller.personalizedShelves;
           ShelfDto? songsShelf;
           for (final s in [
-            ...widget.controller.personalizedShelves,
+            ...personal,
             ...page.shelves,
           ]) {
             if (s.kind == ShelfKind.songs && s.tracks.length >= 3) {
@@ -246,7 +264,8 @@ class _HomeViewState extends State<HomeView>
           }
           final stage = _stageItems(
             page,
-            songsShelf,
+            // La "mezcla" del escenario solo usa canciones de tus gustos.
+            songsShelf != null && personal.contains(songsShelf) ? songsShelf : null,
             chipActive,
             showOfflineHome,
           );
@@ -372,13 +391,18 @@ class _HomeViewState extends State<HomeView>
                       if (songsShelf != null) ...[
                         SliverToBoxAdapter(
                           child: HomeSectionHeader(
-                            strapline:
-                                songsShelf.strapline ??
-                                (name.isEmpty
-                                    ? 'Para ti'
-                                    : 'Seleccionado para $name'),
+                            // Pulso: solo lo armado con TUS gustos se
+                            // presenta como "para ti"; lo genérico de
+                            // YouTube Music se muestra como tendencia.
+                            strapline: personal
+                                    .contains(songsShelf)
+                                ? (songsShelf.strapline ??
+                                    (name.isEmpty
+                                        ? 'Para ti'
+                                        : 'Seleccionado para $name'))
+                                : 'Tendencias en YouTube Music',
                             title:
-                                widget.controller.personalizedShelves.contains(
+                                personal.contains(
                                   songsShelf,
                                 )
                                 ? 'Tu selección'
@@ -409,7 +433,7 @@ class _HomeViewState extends State<HomeView>
                         ),
                       ],
                       for (final shelf in [
-                        ...widget.controller.personalizedShelves,
+                        ...personal,
                         ...page.shelves,
                       ])
                         if (!identical(shelf, songsShelf))

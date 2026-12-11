@@ -1140,7 +1140,21 @@ class PlayerController extends ChangeNotifier {
           _currentSource =
               (uri: Uri.parse(resolved.urlOrPath), headers: resolved.headers);
         } else {
-          final proxyUri = await _audioProxy.register(resolved);
+          final proxyUri = await _audioProxy.register(
+            resolved,
+            refresh: () async {
+              try {
+                return await _streamDao.resolveAudio(
+                  track.id,
+                  preferOpus: resolved.isOpus,
+                  track: track,
+                  quality: await _currentQuality(net),
+                );
+              } catch (_) {
+                return null;
+              }
+            },
+          );
           if (gen != _playGeneration) return;
           await _player.setAudioSource(AudioSource.uri(proxyUri));
           _currentSource = (uri: proxyUri, headers: null);

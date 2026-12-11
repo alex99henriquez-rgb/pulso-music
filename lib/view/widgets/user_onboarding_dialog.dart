@@ -10,7 +10,7 @@ import '../../controller/profile_controller.dart';
 import '../../dao/backup_dao.dart';
 
 /// Mandatory first-run profile setup shown right after the WhatsApp community
-/// launcher. Requires both a username and a gallery-picked avatar photo, and
+/// launcher. Name and photo are optional ("Omitir por ahora"), and
 /// informs the user that both are sent to softwarescobedo.com.mx for app usage
 /// statistics.
 class UserOnboardingDialog {
@@ -120,19 +120,9 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
 
   Future<void> _submit() async {
     if (_saving) return;
-    final name = _nameCtrl.text.trim();
-    if (name.length < 2) {
-      setState(() {
-        _error = 'Ingresa un nombre de usuario (mínimo 2 caracteres).';
-      });
-      return;
-    }
-    if (_avatarBytes == null || _avatarBytes!.isEmpty) {
-      setState(() {
-        _error = 'Selecciona una foto de perfil desde tu galería.';
-      });
-      return;
-    }
+    // Pulso: nombre y foto son opcionales.
+    final typed = _nameCtrl.text.trim();
+    final name = typed.isEmpty ? defaultName : typed;
 
     setState(() {
       _saving = true;
@@ -140,10 +130,14 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
     });
 
     try {
-      await widget.profiles.saveOnboardingProfile(
-        name: name,
-        avatarBytes: _avatarBytes!,
-      );
+      if (_avatarBytes != null && _avatarBytes!.isNotEmpty) {
+        await widget.profiles.saveOnboardingProfile(
+          name: name,
+          avatarBytes: _avatarBytes!,
+        );
+      } else {
+        await widget.profiles.renameProfile(widget.profiles.activeProfileId, name);
+      }
       final appDir = await getApplicationDocumentsDirectory();
       await File('${appDir.path}/${UserOnboardingDialog._flagName}')
           .writeAsString(DateTime.now().toIso8601String(), flush: true);
@@ -159,6 +153,24 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
         _error = 'Error al guardar tu perfil. Inténtalo de nuevo.';
       });
     }
+  }
+
+  static const String defaultName = 'Mi perfil';
+
+  /// «Omitir por ahora»: perfil por defecto silencioso, editable luego en Perfil.
+  Future<void> _skip() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final current = widget.profiles.activeProfile.name.trim();
+      if (current.isEmpty || current == 'Principal') {
+        await widget.profiles.renameProfile(widget.profiles.activeProfileId, defaultName);
+      }
+      final appDir = await getApplicationDocumentsDirectory();
+      await File('${appDir.path}/${UserOnboardingDialog._flagName}')
+          .writeAsString(DateTime.now().toIso8601String(), flush: true);
+    } catch (_) {}
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -202,7 +214,7 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Ambos campos son obligatorios para continuar.',
+                'Opcional: puedes omitirlo y cambiarlo después en Perfil.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xAAFFFFFF),
@@ -270,7 +282,7 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
                       onPressed: _pickFromGallery,
                       child: Text(
                         _avatarBytes == null
-                            ? 'Seleccionar foto de la galería *'
+                            ? 'Elegir foto (opcional)'
                             : 'Cambiar foto de perfil',
                         style: const TextStyle(
                           color: CupertinoColors.white,
@@ -288,7 +300,7 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
               // Username Input
               CupertinoTextField(
                 controller: _nameCtrl,
-                placeholder: 'Nombre de usuario *',
+                placeholder: 'Tu nombre (opcional)',
                 placeholderStyle: const TextStyle(color: Color(0x66FFFFFF)),
                 style: const TextStyle(
                   color: CupertinoColors.white,
@@ -390,6 +402,18 @@ class _UserOnboardingSheetState extends State<_UserOnboardingSheet> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: CupertinoButton(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  onPressed: _saving ? null : _skip,
+                  child: const Text(
+                    'Omitir por ahora',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ],

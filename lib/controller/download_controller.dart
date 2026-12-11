@@ -162,16 +162,24 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      for (final t in pending) {
-        if (job.cancelled) break;
-        await downloadTrack(t);
-        if (_downloadDao.isDownloaded(t.id)) {
-          job.done++;
-        } else {
-          job.failed++;
+      // Pulso: 2 en paralelo como máximo (el limitador global también aplica).
+      var next = 0;
+      Future<void> worker() async {
+        while (!job.cancelled) {
+          final i = next++;
+          if (i >= pending.length) return;
+          final t = pending[i];
+          await downloadTrack(t);
+          if (_downloadDao.isDownloaded(t.id)) {
+            job.done++;
+          } else {
+            job.failed++;
+          }
+          notifyListeners();
         }
-        notifyListeners();
       }
+
+      await Future.wait([worker(), worker()]);
     } finally {
       if (job.cancelled) {
         // Drop songs that were still waiting; finished ones stay.
@@ -217,18 +225,86 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ------------------------------------------- Pulso: limitador y reintentos
+
+  /// Descargas simultáneas como máximo (evita que YouTube corte en lote).
+  static const int maxConcurrent = 2;
+  static const Duration _gap = Duration(milliseconds: 400);
+  int _running = 0;
+  final List<Completer<void>> _waiters = [];
+  final Set<String> _inFlight = {};
+
+  Future<void> _acquire() async {
+    while (_running >= maxConcurrent) {
+      final c = Completer<void>();
+      _waiters.add(c);
+      await c.future;
+    }
+    _running++;
+  }
+
+  void _release() {
+    _running--;
+    if (_waiters.isNotEmpty) _waiters.removeAt(0).complete();
+  }
+
+  /// Canciones cuya descarga falló (ícono rojo «!»).
+  List<DownloadTaskDto> get failedTasks =>
+      _activeTasks.values.where((t) => t.status == DownloadStatus.failed).toList();
+
+  /// Reintenta una canción fallida (al tocar el «!»).
+  Future<void> retry(String videoId) async {
+    final t = _activeTasks[videoId];
+    if (t == null || t.status != DownloadStatus.failed) return;
+    _activeTasks.remove(videoId);
+    await downloadTrack(t.track);
+  }
+
+  /// «Reintentar fallidas»: vuelve a encolar todas las que dieron error.
+  Future<void> retryFailed() async {
+    final failed = failedTasks.map((t) => t.track).toList();
+    for (final t in failed) {
+      _activeTasks[t.id] = DownloadTaskDto(track: t, status: DownloadStatus.queued);
+    }
+    notifyListeners();
+    await Future.wait([for (final t in failed) downloadTrack(t)]);
+  }
+
+  /// Quita de la lista las descargas fallidas sin reintentarlas.
+  void dismissFailed() {
+    _activeTasks.removeWhere((_, t) => t.status == DownloadStatus.failed);
+    notifyListeners();
+  }
+
   Future<void> downloadTrack(TrackDto track) async {
-    if (track.isLocal) return; // already a file on the phone
+    if (track.isLocal || track.id.isEmpty) return; // already a file on the phone
     if (_downloadDao.isDownloaded(track.id)) {
       if (_activeTasks.remove(track.id) != null && _sessionIds.contains(track.id)) {
         _sessionDone++;
       }
       return;
     }
-    if (_activeTasks[track.id]?.status == DownloadStatus.downloading) return;
+    if (!_inFlight.add(track.id)) return; // ya está en cola o descargando
     _startSession();
     _sessionIds.add(track.id);
+    if (_activeTasks[track.id]?.status != DownloadStatus.queued) {
+      _activeTasks[track.id] = DownloadTaskDto(track: track, status: DownloadStatus.queued);
+      notifyListeners();
+    }
 
+    await _acquire();
+    try {
+      // Cancelada mientras esperaba turno.
+      if (!_activeTasks.containsKey(track.id)) return;
+      await _downloadNow(track);
+      await Future<void>.delayed(_gap);
+    } finally {
+      _inFlight.remove(track.id);
+      _release();
+    }
+  }
+
+  Future<void> _downloadNow(TrackDto track) async {
     _activeTasks[track.id] = DownloadTaskDto(
       track: track,
       status: DownloadStatus.downloading,

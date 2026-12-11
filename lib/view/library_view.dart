@@ -262,6 +262,32 @@ class _LibraryViewState extends State<LibraryView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const _SectionTitle('Descargando'),
+                        if (downloads.failedTasks.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${downloads.failedTasks.length} con error',
+                                    style: const TextStyle(color: CupertinoColors.systemRed, fontSize: 13),
+                                  ),
+                                ),
+                                CupertinoButton(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  minimumSize: const Size(30, 30),
+                                  onPressed: downloads.dismissFailed,
+                                  child: const Text('Quitar', style: TextStyle(fontSize: 14)),
+                                ),
+                                CupertinoButton.filled(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(30, 30),
+                                  onPressed: downloads.retryFailed,
+                                  child: const Text('Reintentar fallidas', style: TextStyle(fontSize: 14)),
+                                ),
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: 10),
                         for (final j in jobs) _buildJobTile(j),
                         for (final t in tasks) _buildActiveTaskTile(t),
@@ -392,7 +418,11 @@ class _LibraryViewState extends State<LibraryView> {
 
   Widget _buildActiveTaskTile(DownloadTaskDto task) {
     final pct = (task.progress * 100).round();
-    return Container(
+    return GestureDetector(
+      onTap: task.status == DownloadStatus.failed
+          ? () => PulsoServices.I.downloads.retry(task.track.id)
+          : null,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -444,11 +474,17 @@ class _LibraryViewState extends State<LibraryView> {
           ),
           const SizedBox(width: 12),
           Text(
-            task.status == DownloadStatus.failed ? 'Error' : '$pct%',
-            style: TextStyle(color: AppleMusicTheme.labelSecondary(context), fontSize: 12.5),
+            task.status == DownloadStatus.failed ? 'Reintentar' : '$pct%',
+            style: TextStyle(
+              color: task.status == DownloadStatus.failed
+                  ? AppleMusicTheme.accent
+                  : AppleMusicTheme.labelSecondary(context),
+              fontSize: 12.5,
+            ),
           ),
         ],
       ),
+    ),
     );
   }
 }

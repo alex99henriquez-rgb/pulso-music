@@ -174,164 +174,193 @@ class _NotConnected extends StatelessWidget {
   }
 }
 
-class _Connected extends StatelessWidget {
+/// Vista de cuentas conectadas: varias cuentas, vista unificada "Todas",
+/// lista virtualizada con «Más escuchadas» / «Historial completo» / «Me gusta».
+class _Connected extends StatefulWidget {
   final YtmAccountController account;
   const _Connected({required this.account});
 
   @override
+  State<_Connected> createState() => _ConnectedState();
+}
+
+class _ConnectedState extends State<_Connected> {
+  /// 0 = Más escuchadas, 1 = Historial completo, 2 = Me gusta.
+  int _mode = 0;
+
+  YtmAccountController get account => widget.account;
+
+  @override
   Widget build(BuildContext context) {
     final s = PulsoServices.I;
-    final most = account.mostPlayed.take(50).toList();
-    final liked = account.liked;
-    final last = account.lastSync;
-    return ListView(
-      padding: const EdgeInsets.only(top: 12, bottom: 140),
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: PulsoGlassCard(
-            gradient: PulsoBrand.softGradient(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final tracks = switch (_mode) {
+      1 => account.historyTracks,
+      2 => account.liked,
+      _ => account.mostPlayed,
+    };
+    final scope = account.selectedId ?? 'all';
+    final modeKey = ['most', 'history', 'liked'][_mode];
+    final modeName = ['Más escuchadas', 'Historial completo', 'Me gusta'][_mode];
+    final who = account.selected?.display ?? (account.accounts.length > 1 ? 'todas tus cuentas' : account.accountName ?? 'YouTube Music');
+    return CustomScrollView(
+      slivers: [
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
+        for (final a in account.accounts)
+          SliverToBoxAdapter(child: _AccountCard(account: account, acc: a)),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(CupertinoIcons.checkmark_seal_fill, color: Color(0xFF34D399), size: 22),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        account.accountName == null ? 'Cuenta conectada' : 'Conectado como ${account.accountName}',
-                        style: const TextStyle(
-                            color: CupertinoColors.white, fontSize: 17, fontWeight: FontWeight.w700),
-                      ),
+                Expanded(
+                  child: PulsoGhostButton(
+                    label: 'Agregar otra cuenta',
+                    icon: CupertinoIcons.person_add_solid,
+                    onPressed: () => _YtmLoginPage.addAccount(context),
+                  ),
+                ),
+                if (account.accounts.length > 1) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PulsoGradientButton(
+                      label: 'Sincronizar todas',
+                      icon: CupertinoIcons.arrow_2_circlepath,
+                      busy: account.syncing,
+                      onPressed: account.syncAll,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  account.syncing
-                      ? 'Sincronizando historial y Me gusta…'
-                      : last == null
-                          ? 'Aún no se ha sincronizado.'
-                          : 'Última sincronización: ${_fmt(last)}',
-                  style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
-                ),
-                Text(
-                  '${account.historyAnalyzed} canciones del historial analizadas · ${liked.length} Me gusta',
-                  style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
-                ),
-                if (account.error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(account.error!, style: const TextStyle(color: PulsoBrand.coral, fontSize: 13.5)),
+                  ),
                 ],
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: PulsoGradientButton(
-                        label: 'Sincronizar ahora',
-                        icon: CupertinoIcons.arrow_2_circlepath,
-                        busy: account.syncing,
-                        onPressed: account.sync,
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
         ),
+        if (account.accounts.length > 1)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                children: [
+                  _ScopeChip(label: 'Todas', selected: account.selectedId == null, onTap: () => account.select(null)),
+                  for (final a in account.accounts)
+                    _ScopeChip(label: a.display, selected: account.selectedId == a.id, onTap: () => account.select(a.id)),
+                ],
+              ),
+            ),
+          ),
         if (account.topArtists.isNotEmpty) ...[
-          const PulsoSectionTitle('Lo que más escuchas en YouTube Music'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final a in account.topArtists)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0x14FFFFFF),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: PulsoBrand.cardBorder),
+          SliverToBoxAdapter(child: PulsoSectionTitle('Lo que más escuchas · $who')),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final a in account.topArtists)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0x14FFFFFF),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: PulsoBrand.cardBorder),
+                      ),
+                      child: Text('${a.$1} · ${a.$2}', style: const TextStyle(color: CupertinoColors.white, fontSize: 13)),
                     ),
-                    child: Text('${a.$1} · ${a.$2}',
-                        style: const TextStyle(color: CupertinoColors.white, fontSize: 13)),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
-        _CollectionHeader(
-          title: 'Tus más escuchadas',
-          id: 'ytm:most',
-          tracks: most,
-        ),
-        for (var i = 0; i < most.length && i < 15; i++)
-          TrackTile(
-            track: most[i],
-            playerController: s.player,
-            downloadController: s.downloads,
-            showDownloadButton: true,
-            onTap: () => s.player.playQueue(most, startIndex: i),
-          ),
-        _CollectionHeader(
-          title: 'Tus Me gusta',
-          id: 'ytm:liked',
-          tracks: liked,
-        ),
-        for (var i = 0; i < liked.length && i < 40; i++)
-          TrackTile(
-            track: liked[i],
-            playerController: s.player,
-            downloadController: s.downloads,
-            showDownloadButton: true,
-            onTap: () => s.player.playQueue(liked, startIndex: i),
-          ),
-        if (liked.length > 40)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text('…y ${liked.length - 40} más (se guardan todas al descargar).',
-                style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 13)),
-          ),
-        const SizedBox(height: 24),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: PulsoGhostButton(
-            label: 'Desconectar cuenta',
-            icon: CupertinoIcons.power,
-            color: PulsoBrand.coral,
-            onPressed: () => _confirmDisconnect(context),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<int>(
+                groupValue: _mode,
+                thumbColor: const Color(0xFF2A2A36),
+                backgroundColor: const Color(0xFF15151D),
+                children: const {
+                  0: _Seg('Más escuchadas'),
+                  1: _Seg('Historial completo'),
+                  2: _Seg('Me gusta'),
+                },
+                onValueChanged: (v) => setState(() => _mode = v ?? 0),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 20),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: _PrivacyNote()),
+        SliverToBoxAdapter(
+          child: _CollectionHeader(
+            title: modeName,
+            name: '$modeName (YouTube Music${account.selected != null ? ' · ${account.selected!.display}' : ''})',
+            id: 'ytm:$scope:$modeKey',
+            tracks: tracks,
+          ),
+        ),
+        if (tracks.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                account.syncing ? 'Sincronizando…' : 'Nada por aquí todavía. Toca «Sincronizar».',
+                style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 14),
+              ),
+            ),
+          )
+        else
+          // Lista virtualizada: miles de canciones sin trabar la pantalla.
+          SliverList.builder(
+            itemCount: tracks.length,
+            itemBuilder: (context, i) => TrackTile(
+              track: tracks[i],
+              playerController: s.player,
+              downloadController: s.downloads,
+              showDownloadButton: true,
+              onTap: () => s.player.playQueue(tracks, startIndex: i),
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+            child: PulsoGhostButton(
+              label: account.accounts.length > 1 ? 'Desconectar todas las cuentas' : 'Desconectar cuenta',
+              icon: CupertinoIcons.power,
+              color: PulsoBrand.coral,
+              onPressed: () => _confirmDisconnect(context, null),
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(
+          child: Padding(padding: EdgeInsets.fromLTRB(16, 20, 16, 140), child: _PrivacyNote()),
+        ),
       ],
     );
   }
 
-  static String _fmt(DateTime d) {
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final m = d.minute.toString().padLeft(2, '0');
-    return '${d.day}/${d.month}/${d.year} $h:$m ${d.hour < 12 ? 'a. m.' : 'p. m.'}';
-  }
-
-  void _confirmDisconnect(BuildContext context) {
+  static void _confirmDisconnect(BuildContext context, YtmAccount? acc) {
+    final ctrl = PulsoServices.I.account;
     showCupertinoDialog<void>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('¿Desconectar YouTube Music?'),
+        title: Text(acc == null ? '¿Desconectar YouTube Music?' : '¿Desconectar ${acc.display}?'),
         content: const Text(
-            'Se borran las cookies de la sesión y lo sincronizado. Tus descargas, playlists y gustos aprendidos se quedan.'),
+            'Se borran las cookies de esa sesión y lo sincronizado. Tus descargas, playlists y gustos aprendidos se quedan.'),
         actions: [
           CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () {
               Navigator.pop(ctx);
-              PulsoServices.I.account.disconnect();
+              if (acc == null) {
+                for (final a in [...ctrl.accounts]) {
+                  ctrl.disconnect(accountId: a.id);
+                }
+              } else {
+                ctrl.disconnect(accountId: acc.id);
+              }
             },
             child: const Text('Desconectar'),
           ),
@@ -341,11 +370,176 @@ class _Connected extends StatelessWidget {
   }
 }
 
+class _Seg extends StatelessWidget {
+  final String text;
+  const _Seg(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Text(text, style: const TextStyle(color: CupertinoColors.white, fontSize: 13)),
+      );
+}
+
+class _ScopeChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ScopeChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: selected ? PulsoBrand.gradient : null,
+              color: selected ? null : const Color(0x14FFFFFF),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: PulsoBrand.cardBorder),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                    color: CupertinoColors.white, fontSize: 13.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      );
+}
+
+/// Tarjeta de UNA cuenta: nombre, etiqueta, estado y acciones propias.
+class _AccountCard extends StatelessWidget {
+  final YtmAccountController account;
+  final YtmAccount acc;
+  const _AccountCard({required this.account, required this.acc});
+
+  @override
+  Widget build(BuildContext context) {
+    final last = acc.lastSync;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: PulsoGlassCard(
+        gradient: PulsoBrand.softGradient(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(CupertinoIcons.checkmark_seal_fill, color: Color(0xFF34D399), size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    acc.name == null ? acc.label : '${acc.name} · ${acc.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: CupertinoColors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(32, 32),
+                  onPressed: () => _menu(context),
+                  child: const Icon(CupertinoIcons.ellipsis_circle, color: CupertinoColors.white),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              acc.syncing
+                  ? 'Sincronizando historial y Me gusta…'
+                  : last == null
+                      ? 'Aún no se ha sincronizado.'
+                      : 'Última sincronización: ${_fmt(last)}',
+              style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
+            ),
+            Text(
+              '${acc.history.length} del historial · ${acc.liked.length} Me gusta',
+              style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13.5),
+            ),
+            if (acc.error != null) ...[
+              const SizedBox(height: 6),
+              Text(acc.error!, style: const TextStyle(color: PulsoBrand.coral, fontSize: 13.5)),
+            ],
+            const SizedBox(height: 12),
+            PulsoGradientButton(
+              label: 'Sincronizar ${acc.label}',
+              icon: CupertinoIcons.arrow_2_circlepath,
+              busy: acc.syncing,
+              onPressed: () => account.sync(accountId: acc.id),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _menu(BuildContext context) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(acc.display),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _rename(context);
+            },
+            child: const Text('Cambiar nombre (Personal, Trabajo…)'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _YtmLoginPage.addAccount(context);
+            },
+            child: const Text('Volver a iniciar sesión'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.pop(ctx);
+              _ConnectedState._confirmDisconnect(context, acc);
+            },
+            child: const Text('Desconectar esta cuenta'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+      ),
+    );
+  }
+
+  Future<void> _rename(BuildContext context) async {
+    final ctrl = TextEditingController(text: acc.label);
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Nombre de la cuenta'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: CupertinoTextField(controller: ctrl, placeholder: 'Personal, Trabajo…', autofocus: true),
+        ),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          CupertinoDialogAction(isDefaultAction: true, onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok == true) account.rename(acc.id, ctrl.text);
+    ctrl.dispose();
+  }
+
+  static String _fmt(DateTime d) {
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final m = d.minute.toString().padLeft(2, '0');
+    return '${d.day}/${d.month}/${d.year} $h:$m ${d.hour < 12 ? 'a. m.' : 'p. m.'}';
+  }
+}
+
 class _CollectionHeader extends StatelessWidget {
   final String title;
+  final String name;
   final String id;
   final List<TrackDto> tracks;
-  const _CollectionHeader({required this.title, required this.id, required this.tracks});
+  const _CollectionHeader({required this.title, required this.name, required this.id, required this.tracks});
 
   @override
   Widget build(BuildContext context) {
@@ -353,10 +547,13 @@ class _CollectionHeader extends StatelessWidget {
     final s = PulsoServices.I;
     final job = s.downloads.jobFor(id);
     final all = s.downloads.allDownloaded(tracks);
+    final pending = tracks.where((t) => !s.downloads.isDownloaded(t.id)).length;
+    final failed = s.downloads.failedTasks.where((t) => tracks.any((x) => x.id == t.track.id)).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PulsoSectionTitle(title, subtitle: '${tracks.length} canciones'),
+        PulsoSectionTitle(title,
+            subtitle: '${tracks.length} canciones${pending < tracks.length ? ' · ${tracks.length - pending} ya descargadas' : ''}'),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Row(
@@ -367,7 +564,7 @@ class _CollectionHeader extends StatelessWidget {
                       ? 'Todo descargado'
                       : job != null
                           ? 'Descargando ${job.finished}/${job.total}'
-                          : 'Descargar todas',
+                          : 'Descargar todas ($pending)',
                   icon: all ? CupertinoIcons.checkmark_alt : CupertinoIcons.arrow_down_circle_fill,
                   busy: job != null,
                   onPressed: all
@@ -375,26 +572,37 @@ class _CollectionHeader extends StatelessWidget {
                       : () async {
                           await s.playlists.saveDownloadedCollection(
                             sourceId: id,
-                            name: id == 'ytm:liked' ? 'Me gusta (YouTube Music)' : 'Más escuchadas (YouTube Music)',
+                            name: name,
                             thumbs: tracks.first.thumbs,
                             tracks: tracks,
                           );
+                          // Solo baja las que faltan (las descargadas se saltan).
                           unawaited(s.downloads.downloadCollection(id: id, title: title, tracks: tracks));
                           if (context.mounted) {
-                            showPulsoToast(context, 'Guardada en Biblioteca y descargando para escuchar sin conexión');
+                            showPulsoToast(context, 'Guardada en Biblioteca y descargando las que faltan');
                           }
                         },
                 ),
               ),
               const SizedBox(width: 10),
               PulsoGhostButton(
-                label: 'Reproducir',
+                label: 'Reproducir todas',
                 icon: CupertinoIcons.play_fill,
                 onPressed: () => s.player.playQueue(tracks),
               ),
             ],
           ),
         ),
+        if (failed > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: PulsoGhostButton(
+              label: 'Reintentar fallidas ($failed)',
+              icon: CupertinoIcons.arrow_clockwise,
+              color: PulsoBrand.coral,
+              onPressed: s.downloads.retryFailed,
+            ),
+          ),
       ],
     );
   }
@@ -425,6 +633,16 @@ class _PrivacyNote extends StatelessWidget {
 /// music.youtube.com, conecta la cuenta y se cierra sola.
 class _YtmLoginPage extends StatefulWidget {
   const _YtmLoginPage();
+
+  /// «Agregar otra cuenta»: limpia las cookies de Google del WebView (las
+  /// sesiones guardadas siguen en la app) y abre el inicio de sesión.
+  static Future<void> addAccount(BuildContext context) async {
+    await YtmAccountController.prepareAddAccount();
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute(fullscreenDialog: true, builder: (_) => const _YtmLoginPage()),
+    );
+  }
 
   @override
   State<_YtmLoginPage> createState() => _YtmLoginPageState();

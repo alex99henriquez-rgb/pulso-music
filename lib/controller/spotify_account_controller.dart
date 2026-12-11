@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/account_merge.dart';
 import '../dao/spotify_import_dao.dart';
+import '../dao/taste_dao.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dao/ytm_dao.dart';
 import '../dto/playlist_dto.dart';
@@ -32,6 +34,30 @@ class SpotifyAccountPlaylist {
     return SpotifyAccountPlaylist(id, j['name'] as String? ?? 'Playlist', (j['total'] as num?)?.toInt() ?? 0,
         j['cover'] as String?);
   }
+}
+
+/// Una cuenta de Spotify conectada (sesión y datos solo en el teléfono).
+class SpotifyAccountData {
+  final String id;
+  String label;
+  String? spDc;
+  String? token;
+  DateTime? exp;
+  String? name;
+  DateTime? last;
+  List<SpotifyTrackDto> liked = const [];
+  List<SpotifyTrackDto> recent = const [];
+  List<SpotifyTrackDto> top = const [];
+  List<String> artists = const [];
+  List<SpotifyAccountPlaylist> playlists = const [];
+  String? error;
+  bool needsLogin = false;
+  bool syncing = false;
+
+  SpotifyAccountData(this.id, this.label);
+
+  String get display => (name != null && name!.trim().isNotEmpty) ? name!.trim() : label;
+  bool get hasSession => spDc != null || token != null;
 }
 
 /// "Conectar Spotify" (100 % local): guarda la cookie `sp_dc` y el token de
@@ -82,18 +108,124 @@ class SpotifyAccountController extends ChangeNotifier {
   String? _importing;
   int _importDone = 0, _importTotal = 0, _importFound = 0;
 
-  bool get connected => _spDc != null || _token != null;
-  bool get syncing => _syncing;
-  bool get needsLogin => _needsLogin;
-  String? get accountName => _name;
-  DateTime? get lastSync => _lastSync;
-  String? get error => _error;
-  List<SpotifyTrackDto> get liked => _liked;
-  List<SpotifyTrackDto> get recent => _recent;
-  List<SpotifyTrackDto> get topTracks => _topTracks;
-  List<String> get topArtists => _topArtists;
-  List<SpotifyAccountPlaylist> get playlists => _playlistsList;
-  int get analyzed => {..._liked.map((t) => t.id), ..._recent.map((t) => t.id), ..._topTracks.map((t) => t.id)}.length;
+  // ----------------------------------------------------- Multicuenta
+  final List<SpotifyAccountData> _accounts = [];
+  String? _selectedId; // null = "Todas"
+  String? _slotId; // cuenta cargada en los campos de trabajo
+  String? _targetId; // «Renovar sesión» de esta cuenta
+  bool _adding = false; // «Agregar otra cuenta»
+
+  List<SpotifyAccountData> get accounts => List.unmodifiable(_accounts);
+  String? get selectedId => _selectedId;
+  SpotifyAccountData? get selected => _selectedId == null ? null : _byId(_selectedId!);
+  List<SpotifyAccountData> get _scope => selected != null ? [selected!] : _accounts;
+  SpotifyAccountData? _byId(String id) => _accounts.where((a) => a.id == id).firstOrNull;
+
+  void select(String? id) {
+    _selectedId = (id != null && _byId(id) != null) ? id : null;
+    notifyListeners();
+  }
+
+  /// Antes de abrir el inicio de sesión para AGREGAR otra cuenta: borra las
+  /// cookies de Spotify del WebView (las sesiones guardadas siguen en la app).
+  Future<void> beginAddAccount() async {
+    _adding = true;
+    _targetId = null;
+    try {
+      await _cookies.invokeMethod<bool>('clear', {'urls': spotifyUrls});
+      await _cookies.invokeMethod<bool>('flush');
+    } catch (_) {}
+  }
+
+  /// Antes de «Renovar sesión» de [id].
+  void beginRenew(String id) {
+    _adding = false;
+    _targetId = id;
+  }
+
+  static const List<String> spotifyUrls = [
+    'https://open.spotify.com',
+    'https://accounts.spotify.com',
+    'https://www.spotify.com',
+  ];
+
+  bool get connected => _accounts.isNotEmpty;
+  bool get syncing => _accounts.any((a) => a.syncing);
+  bool get needsLogin => _scope.any((a) => a.needsLogin);
+  String? get accountName {
+    if (_accounts.isEmpty) return null;
+    if (selected != null) return selected!.display;
+    if (_accounts.length == 1) return _accounts.first.display;
+    return '${_accounts.length} cuentas';
+  }
+
+  DateTime? get lastSync {
+    DateTime? best;
+    for (final a in _scope) {
+      if (a.last != null && (best == null || a.last!.isAfter(best))) best = a.last;
+    }
+    return best;
+  }
+
+  String? get error => _error ?? _scope.map((a) => a.error).whereType<String>().firstOrNull;
+
+  /// Fusiona listas de varias cuentas sin duplicados (id o título + artista).
+  static List<SpotifyTrackDto> mergeSpotify(List<List<SpotifyTrackDto>> lists) {
+    final out = <SpotifyTrackDto>[];
+    final count = <int>[];
+    final byId = <String, int>{};
+    final byKey = <String, int>{};
+    for (final l in lists) {
+      final here = <int>{};
+      for (final t in l) {
+        final k = '${AccountMerge.normTitle(t.title)}|${t.artists.isEmpty ? '' : AccountMerge.normArtist(t.artists.first)}';
+        var i = byId[t.id] ?? byKey[k];
+        if (i == null) {
+          i = out.length;
+          out.add(t);
+          count.add(0);
+        }
+        byId[t.id] = i;
+        byKey[k] = i;
+        if (here.add(i)) count[i]++;
+      }
+    }
+    final order = List<int>.generate(out.length, (i) => i)
+      ..sort((a, b) => count[b] != count[a] ? count[b].compareTo(count[a]) : a.compareTo(b));
+    return [for (final i in order) out[i]];
+  }
+
+  List<SpotifyTrackDto> get liked => mergeSpotify([for (final a in _scope) a.liked]);
+  List<SpotifyTrackDto> get recent => mergeSpotify([for (final a in _scope) a.recent]);
+  List<SpotifyTrackDto> get topTracks => mergeSpotify([for (final a in _scope) a.top]);
+
+  /// Artistas top: posición sumada entre cuentas (aparece en dos = sube).
+  List<String> get topArtists {
+    final score = <String, double>{};
+    final display = <String, String>{};
+    for (final a in _scope) {
+      for (var i = 0; i < a.artists.length; i++) {
+        final n = AccountMerge.normArtist(a.artists[i]);
+        display.putIfAbsent(n, () => a.artists[i]);
+        score[n] = (score[n] ?? 0) + (a.artists.length - i) / a.artists.length + 1;
+      }
+    }
+    final keys = score.keys.toList()..sort((x, y) => score[y]!.compareTo(score[x]!));
+    return [for (final k in keys) display[k]!];
+  }
+
+  List<SpotifyAccountPlaylist> get playlists {
+    final seen = <String>{};
+    return [
+      for (final a in _scope)
+        for (final p in a.playlists)
+          if (seen.add(p.id)) p,
+    ];
+  }
+
+  int get analyzed => {
+        for (final t in [...liked, ...recent, ...topTracks]) t.id,
+      }.length;
   String? get importing => _importing;
   int get importDone => _importDone;
   int get importTotal => _importTotal;
@@ -106,36 +238,157 @@ class SpotifyAccountController extends ChangeNotifier {
       File('${(await getApplicationSupportDirectory()).path}/pulso_spotify_session.json');
   static Future<File> _syncFile() async =>
       File('${(await getApplicationSupportDirectory()).path}/pulso_spotify_sync.json');
+  static Future<File> _accountsFile() async =>
+      File('${(await getApplicationSupportDirectory()).path}/pulso_spotify_accounts.json');
 
   Future<void> init() async {
     try {
-      final f = await _sessionFile();
+      final f = await _accountsFile();
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        _spDc = (j['sp_dc'] as String?)?.trim().isEmpty ?? true ? null : j['sp_dc'] as String;
-        _token = j['token'] as String?;
-        _tokenExpiry = DateTime.tryParse(j['exp'] as String? ?? '');
-        _name = j['name'] as String?;
-      }
-      final s = await _syncFile();
-      if (await s.exists()) {
-        final j = jsonDecode(await s.readAsString()) as Map<String, dynamic>;
-        _lastSync = DateTime.tryParse(j['last'] as String? ?? '');
-        _liked = _tracksFrom(j['liked']);
-        _recent = _tracksFrom(j['recent']);
-        _topTracks = _tracksFrom(j['top']);
-        _topArtists = (j['artists'] as List? ?? const []).whereType<String>().toList();
-        _playlistsList = [
-          for (final p in (j['playlists'] as List? ?? const []))
-            if (SpotifyAccountPlaylist.fromJson(p) case final pl?) pl,
-        ];
+        for (final raw in (j['accounts'] as List? ?? const []).whereType<Map>()) {
+          final d = _fromJson(raw);
+          if (d != null) _accounts.add(d);
+        }
+        _selectedId = j['selected'] as String?;
+        if (_selectedId != null && _byId(_selectedId!) == null) _selectedId = null;
         _boostedArtists.addAll((j['boosted'] as List? ?? const []).whereType<String>());
+      } else {
+        await _migrateLegacy();
       }
     } catch (_) {}
     notifyListeners();
-    if (connected && (_lastSync == null || DateTime.now().difference(_lastSync!) > const Duration(hours: 20))) {
-      unawaited(sync());
-    }
+    final stale = _accounts
+        .where((a) => a.last == null || DateTime.now().difference(a.last!) > const Duration(hours: 20))
+        .map((a) => a.id)
+        .toList();
+    if (stale.isNotEmpty) unawaited(_syncIds(stale));
+  }
+
+  /// v1.0.0 guardaba UNA cuenta en dos archivos: pasa a ser la primera.
+  Future<void> _migrateLegacy() async {
+    final f = await _sessionFile();
+    if (!await f.exists()) return;
+    try {
+      final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final d = SpotifyAccountData('sp1', 'Personal')
+        ..spDc = ((j['sp_dc'] as String?)?.trim().isEmpty ?? true) ? null : j['sp_dc'] as String
+        ..token = j['token'] as String?
+        ..exp = DateTime.tryParse(j['exp'] as String? ?? '')
+        ..name = j['name'] as String?;
+      final s = await _syncFile();
+      if (await s.exists()) {
+        final k = jsonDecode(await s.readAsString()) as Map<String, dynamic>;
+        d.last = DateTime.tryParse(k['last'] as String? ?? '');
+        d.liked = _tracksFrom(k['liked']);
+        d.recent = _tracksFrom(k['recent']);
+        d.top = _tracksFrom(k['top']);
+        d.artists = (k['artists'] as List? ?? const []).whereType<String>().toList();
+        d.playlists = [
+          for (final p in (k['playlists'] as List? ?? const []))
+            if (SpotifyAccountPlaylist.fromJson(p) case final pl?) pl,
+        ];
+        for (final b in (k['boosted'] as List? ?? const []).whereType<String>()) {
+          _boostedArtists.add('sp1:$b');
+        }
+      }
+      if (!d.hasSession) return;
+      _accounts.add(d);
+      await _save();
+      for (final x in [f, s]) {
+        try {
+          if (await x.exists()) await x.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  static SpotifyAccountData? _fromJson(Map raw) {
+    final id = raw['id'] as String? ?? '';
+    if (id.isEmpty) return null;
+    final d = SpotifyAccountData(id, raw['label'] as String? ?? 'Cuenta')
+      ..spDc = raw['sp_dc'] as String?
+      ..token = raw['token'] as String?
+      ..exp = DateTime.tryParse(raw['exp'] as String? ?? '')
+      ..name = raw['name'] as String?
+      ..last = DateTime.tryParse(raw['last'] as String? ?? '')
+      ..liked = _tracksFrom(raw['liked'])
+      ..recent = _tracksFrom(raw['recent'])
+      ..top = _tracksFrom(raw['top'])
+      ..artists = (raw['artists'] as List? ?? const []).whereType<String>().toList()
+      ..playlists = [
+        for (final p in (raw['playlists'] as List? ?? const []))
+          if (SpotifyAccountPlaylist.fromJson(p) case final pl?) pl,
+      ];
+    return d.hasSession ? d : null;
+  }
+
+  static Map<String, dynamic> _toJson(SpotifyAccountData d) => {
+        'id': d.id,
+        'label': d.label,
+        'sp_dc': d.spDc,
+        'token': d.token,
+        'exp': d.exp?.toIso8601String(),
+        'name': d.name,
+        'last': d.last?.toIso8601String(),
+        'liked': _tracksTo(d.liked),
+        'recent': _tracksTo(d.recent),
+        'top': _tracksTo(d.top),
+        'artists': d.artists,
+        'playlists': d.playlists.map((p) => p.toJson()).toList(),
+      };
+
+  Future<void> _save() async {
+    try {
+      final f = await _accountsFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode({
+        'v': 2,
+        'selected': _selectedId,
+        'accounts': _accounts.map(_toJson).toList(),
+        'boosted': _boostedArtists.toList(),
+      }), flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {}
+  }
+
+  /// Carga una cuenta en los campos de trabajo (sync / token).
+  void _load(SpotifyAccountData d) {
+    _slotId = d.id;
+    _spDc = d.spDc;
+    _token = d.token;
+    _tokenExpiry = d.exp;
+    _name = d.name;
+    _lastSync = d.last;
+    _liked = d.liked;
+    _recent = d.recent;
+    _topTracks = d.top;
+    _topArtists = d.artists;
+    _playlistsList = d.playlists;
+    _needsLogin = d.needsLogin;
+  }
+
+  /// Guarda los campos de trabajo en su cuenta.
+  void _store(SpotifyAccountData d) {
+    d.spDc = _spDc;
+    d.token = _token;
+    d.exp = _tokenExpiry;
+    d.name = _name;
+    d.last = _lastSync;
+    d.liked = _liked;
+    d.recent = _recent;
+    d.top = _topTracks;
+    d.artists = _topArtists;
+    d.playlists = _playlistsList;
+    d.needsLogin = _needsLogin;
+  }
+
+  void rename(String id, String label) {
+    final d = _byId(id);
+    if (d == null || label.trim().isEmpty) return;
+    d.label = label.trim();
+    notifyListeners();
+    unawaited(_save());
   }
 
   static List<SpotifyTrackDto> _tracksFrom(Object? raw) => [
@@ -153,29 +406,12 @@ class SpotifyAccountController extends ChangeNotifier {
       ];
 
   Future<void> _saveSession() async {
-    try {
-      await (await _sessionFile()).writeAsString(jsonEncode({
-        'sp_dc': _spDc,
-        'token': _token,
-        'exp': _tokenExpiry?.toIso8601String(),
-        'name': _name,
-      }), flush: true);
-    } catch (_) {}
+    final d = _slotId == null ? null : _byId(_slotId!);
+    if (d != null) _store(d);
+    await _save();
   }
 
-  Future<void> _saveSync() async {
-    try {
-      await (await _syncFile()).writeAsString(jsonEncode({
-        'last': _lastSync?.toIso8601String(),
-        'liked': _tracksTo(_liked),
-        'recent': _tracksTo(_recent),
-        'top': _tracksTo(_topTracks),
-        'artists': _topArtists,
-        'playlists': _playlistsList.map((p) => p.toJson()).toList(),
-        'boosted': _boostedArtists.toList(),
-      }));
-    } catch (_) {}
-  }
+  Future<void> _saveSync() => _saveSession();
 
   // ------------------------------------------------------------- Sesión
 
@@ -186,21 +422,43 @@ class SpotifyAccountController extends ChangeNotifier {
   /// Guarda lo que llegó del WebView: token Bearer capturado y/o cookie.
   Future<bool> connect({String? token, String? cookie, Duration validFor = const Duration(minutes: 50)}) async {
     final dc = cookie == null ? null : spDcFrom(cookie);
+    // ¿A qué cuenta va esta sesión? Misma sp_dc → esa cuenta; «Renovar
+    // sesión» → la indicada; «Agregar» o primera vez → una nueva.
+    SpotifyAccountData? target = dc == null ? null : _accounts.where((a) => a.spDc == dc).firstOrNull;
+    target ??= _targetId != null ? _byId(_targetId!) : null;
+    if (target == null && !_adding && _accounts.isNotEmpty && dc == null) {
+      target = selected ?? _accounts.first;
+    }
+    var created = false;
+    if (target == null) {
+      var n = _accounts.length + 1;
+      while (_byId('sp$n') != null) {
+        n++;
+      }
+      target = SpotifyAccountData('sp$n', _accounts.isEmpty ? 'Personal' : 'Cuenta $n');
+      created = true;
+    }
+    _adding = false;
+    _targetId = null;
+    _load(target);
     if (dc != null) _spDc = dc;
     if (token != null && token.trim().length > 40) {
       _token = token.trim().replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '');
       _tokenExpiry = DateTime.now().add(validFor);
     }
-    if (!connected) {
+    if (_spDc == null && _token == null) {
       _error = 'No encontramos la sesión de Spotify. Inicia sesión de nuevo.';
       notifyListeners();
       return false;
     }
     _needsLogin = false;
     _error = null;
+    if (created) _accounts.add(target);
+    _store(target);
+    target.error = null;
     notifyListeners();
-    await _saveSession();
-    unawaited(sync());
+    await _save();
+    unawaited(sync(accountId: target.id));
     return true;
   }
 
@@ -299,11 +557,50 @@ class SpotifyAccountController extends ChangeNotifier {
     return out;
   }
 
-  Future<void> sync() async {
-    if (!connected || _syncing) return;
+  /// Sincroniza una cuenta, la seleccionada o (sin selección) todas.
+  Future<void> sync({String? accountId}) => _syncIds(accountId != null
+      ? [accountId]
+      : (_selectedId != null ? [_selectedId!] : _accounts.map((a) => a.id).toList()));
+
+  /// «Sincronizar todas».
+  Future<void> syncAll() => _syncIds(_accounts.map((a) => a.id).toList());
+
+  Future<void> _syncIds(List<String> ids) async {
+    if (_syncing) return;
     _syncing = true;
-    _error = null;
-    notifyListeners();
+    var changed = false;
+    try {
+      for (final id in ids) {
+        final d = _byId(id);
+        if (d == null) continue;
+        d.syncing = true;
+        d.error = null;
+        _error = null;
+        _load(d);
+        notifyListeners();
+        final before = d.last;
+        try {
+          await _syncSlot();
+        } finally {
+          _store(d);
+          d.error = _error;
+          _error = null;
+          d.syncing = false;
+          if (d.last != before) changed = true;
+          notifyListeners();
+        }
+      }
+      if (changed) {
+        await _save();
+        TasteDao.revision.value++;
+      }
+    } finally {
+      _syncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _syncSlot() async {
     try {
       if (!await _ensureToken()) return;
       Future<void> run() async {
@@ -352,9 +649,6 @@ class SpotifyAccountController extends ChangeNotifier {
       _error = 'Spotify tardó demasiado en responder. Intenta de nuevo.';
     } catch (_) {
       _error ??= 'No se pudo sincronizar con Spotify. Revisa tu conexión.';
-    } finally {
-      _syncing = false;
-      notifyListeners();
     }
   }
 
@@ -364,7 +658,7 @@ class SpotifyAccountController extends ChangeNotifier {
     final signals = TasteSignals.I;
     for (var i = 0; i < _topArtists.length; i++) {
       final a = _topArtists[i];
-      if (_boostedArtists.add('top:${TasteSignals.norm(a)}')) {
+      if (_boostedArtists.add('$_slotId:top:${TasteSignals.norm(a)}')) {
         signals.boostArtist(a, i < 10 ? 3 : (i < 25 ? 2 : 1));
       }
     }
@@ -374,7 +668,7 @@ class SpotifyAccountController extends ChangeNotifier {
       count[t.artists.first] = (count[t.artists.first] ?? 0) + 1;
     }
     for (final e in count.entries) {
-      final key = 'trk:${TasteSignals.norm(e.key)}:${e.value ~/ 3}';
+      final key = '$_slotId:trk:${TasteSignals.norm(e.key)}:${e.value ~/ 3}';
       if (_boostedArtists.add(key)) signals.boostArtist(e.key, (0.4 * e.value).clamp(0.4, 2.5).toDouble());
     }
   }
@@ -385,7 +679,7 @@ class SpotifyAccountController extends ChangeNotifier {
   /// playlist en Biblioteca y los descarga para escuchar sin conexión.
   Future<LocalPlaylistDto?> importAndDownload(String kind) async {
     if (_importing != null) return null;
-    final source = kind == 'liked' ? _liked : _recent;
+    final source = kind == 'liked' ? liked : recent;
     if (source.isEmpty) return null;
     final title = kind == 'liked' ? 'Me gusta de Spotify' : 'Recientes de Spotify';
     _importing = kind;
@@ -442,28 +736,28 @@ class SpotifyAccountController extends ChangeNotifier {
 
   // ------------------------------------------------------------ Desconectar
 
-  Future<void> disconnect() async {
+  /// Desconecta UNA cuenta ([accountId]) o, sin id, la seleccionada / todas.
+  Future<void> disconnect({String? accountId}) async {
+    final ids = accountId != null
+        ? [accountId]
+        : (_selectedId != null ? [_selectedId!] : _accounts.map((a) => a.id).toList());
+    for (final id in ids) {
+      _accounts.removeWhere((a) => a.id == id);
+      _boostedArtists.removeWhere((k) => k.startsWith('$id:'));
+      if (_slotId == id) _slotId = null;
+    }
+    if (_selectedId != null && _byId(_selectedId!) == null) _selectedId = null;
     _token = null;
     _tokenExpiry = null;
     _spDc = null;
-    _name = null;
-    _lastSync = null;
     _error = null;
     _needsLogin = false;
-    _liked = _recent = _topTracks = const [];
-    _topArtists = const [];
-    _playlistsList = const [];
-    _boostedArtists.clear();
-    try {
-      await _cookies.invokeMethod<bool>('clear', {
-        'urls': ['https://open.spotify.com', 'https://accounts.spotify.com', 'https://www.spotify.com'],
-      });
-    } catch (_) {}
-    for (final f in [await _sessionFile(), await _syncFile()]) {
+    if (_accounts.isEmpty) {
       try {
-        if (await f.exists()) await f.delete();
+        await _cookies.invokeMethod<bool>('clear', {'urls': spotifyUrls});
       } catch (_) {}
     }
+    await _save();
     notifyListeners();
   }
 
