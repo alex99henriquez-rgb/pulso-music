@@ -39,6 +39,9 @@ import 'dao/home_widget_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
 import 'dao/playlist_dao.dart';
+import 'dao/forgotten_hits.dart';
+import 'dao/dj_sets.dart';
+import 'dao/android_auto_tree.dart';
 import 'dao/taste_signals_dao.dart';
 import 'dao/profile_dao.dart';
 import 'dao/storage_access_dao.dart';
@@ -76,6 +79,14 @@ Future<void> main() async {
       androidNotificationChannelDescription:
           'Controles de reproducción de Pulso',
       androidNotificationIcon: 'drawable/ic_stat_pulso',
+      // v1.0.9: estilo de contenido de Android Auto (tarjetas en cuadrícula).
+      androidBrowsableRootExtras: {
+        AndroidContentStyle.supportedKey: true,
+        AndroidContentStyle.browsableHintKey:
+            AndroidContentStyle.gridItemHintValue,
+        AndroidContentStyle.playableHintKey:
+            AndroidContentStyle.gridItemHintValue,
+      },
       androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
       notificationColor: AppleMusicTheme.accent,
@@ -322,37 +333,134 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       await _voiceController.handle(q, e);
     }
 
-    // v1.0.7 · Android Auto: Recientes, Descargadas, Me gusta y DJ Pulso.
+    // v1.0.9 · Android Auto: Inicio, Biblioteca, Sin conexión y DJ Pulso.
     _audioHandler.autoTracks = (folder) {
       switch (folder) {
-        case ApoloAudioHandler.autoRecent:
+        case AutoIds.recent:
           return _historyController.recentTracks(
             limit: ApoloAudioHandler.autoLimit,
           );
-        case ApoloAudioHandler.autoDownloads:
+        case AutoIds.downloads:
           final list = [..._downloadController.downloads]
             ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
           return [for (final d in list) d.track];
-        case ApoloAudioHandler.autoLiked:
+        case AutoIds.liked:
           return [
             for (final p in _playlistController.playlists)
               if (p.id == PlaylistDao.favoritesId) ...p.tracks,
             ...TasteSignals.I.likedTracks,
           ];
+        case AutoIds.replay:
+          // «Volver a escuchar»: lo reciente y tus Me gusta, mezclados.
+          final recent = _historyController.recentTracks(limit: 8);
+          final liked = [
+            for (final p in _playlistController.playlists)
+              if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+            ...TasteSignals.I.likedTracks,
+          ];
+          final seen = <String>{};
+          return [
+            for (final t in [...recent, ...liked])
+              if (!TasteSignals.I.isBlocked(t) && seen.add(t.id)) t,
+          ].take(12).toList();
+        case AutoIds.discoveries:
+          return _discoveryController.freshPool.take(12).toList();
+        case AutoIds.forgotten:
+          final now = DateTime.now();
+          final cut = now.subtract(const Duration(days: 14));
+          final entries = _historyController.entries;
+          return ForgottenHits.compute(
+            liked: [
+              ..._accountController.liked,
+              for (final p in _playlistController.playlists)
+                if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+            ],
+            ytmHistory: _accountController.historyTracks,
+            pulsoHistory: [
+              for (final e in entries) (e.track, e.plays, e.lastPlayed),
+            ],
+            recentPulsoIds: {
+              for (final e in entries)
+                if (e.lastPlayed.isAfter(cut)) e.track.id,
+            },
+            isDisliked: TasteSignals.I.isDisliked,
+            limit: 40,
+          );
+      }
+      if (folder.startsWith('playlist:')) {
+        final id = folder.substring('playlist:'.length);
+        for (final p in _playlistController.playlists) {
+          if (p.id == id) return p.tracks;
+        }
       }
       return const [];
     };
+    _audioHandler.autoStations = () {
+      final out = <AutoStation>[];
+      for (final c in _discoveryController.styles.clusters) {
+        String? art;
+        for (final t in c.seeds) {
+          if (t.thumbs.isNotEmpty && t.thumbs.last.url.startsWith('http')) {
+            art = t.thumbs.last.url;
+            break;
+          }
+        }
+        out.add(
+          AutoStation(
+            id: '${AutoIds.stylePrefix}${c.style.id}',
+            title: c.style.short,
+            subtitle: 'Estación',
+            artUrl: art,
+            artAsset: AutoIds.artStyle(c.style.id),
+          ),
+        );
+      }
+      return out;
+    };
+    _audioHandler.autoPlaylists = () => [
+      for (final p in _playlistController.playlists)
+        if (p.id != PlaylistDao.favoritesId && p.tracks.isNotEmpty)
+          AutoPlaylist(
+            id: p.id,
+            name: p.name,
+            count: p.tracks.length,
+            coverUrl: p.thumbs.isNotEmpty
+                ? p.thumbs.last.url
+                : (p.tracks.first.thumbs.isNotEmpty
+                      ? p.tracks.first.thumbs.last.url
+                      : null),
+          ),
+    ];
     _audioHandler.onAutoPlayQueue = (queue, index) async {
       try {
         await _initFuture;
       } catch (_) {}
       await _playerController.playQueue(queue, startIndex: index);
     };
-    _audioHandler.onAutoStartDj = () async {
+    _audioHandler.onAutoCommand = (cmd) async {
       try {
         await _initFuture;
       } catch (_) {}
-      await _djController.start();
+      final dj = _djController;
+      if (cmd == 'dj:start') return dj.start();
+      if (cmd == 'dj:switch') {
+        return dj.active ? dj.changeVibra() : dj.start();
+      }
+      if (cmd.startsWith('dj:mood:')) {
+        final kind = switch (cmd.substring('dj:mood:'.length)) {
+          'energy' => DjKind.energy,
+          'fresh' => DjKind.fresh,
+          'relax' => DjKind.relax,
+          'forgotten' => DjKind.forgotten,
+          _ => null,
+        };
+        if (kind != null) return dj.request(DjRequest(kind));
+      }
+      if (cmd.startsWith('style:')) {
+        return dj.request(
+          DjRequest(DjKind.style, styleId: cmd.substring('style:'.length)),
+        );
+      }
     };
     _audioHandler.onPlayFromSearch = voice;
     VoiceSearchDao.onVoiceQuery = (q, e) => unawaited(voice(q, e));

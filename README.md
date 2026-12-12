@@ -20,6 +20,19 @@
 
 ---
 
+## Novedades en v1.0.9
+
+versionCode: 20
+
+1. **Android Auto con diseño propio:** tema oscuro con el violeta de Pulso y cuatro pestañas con ícono: **Inicio**, **Biblioteca**, **Sin conexión** y **DJ Pulso**.
+2. **Inicio:** sección «DJ y tu vibra» (DJ Pulso, tus estaciones por estilo, «Con energía» y «Para relajarse»), «Volver a escuchar» y «Descubrimientos para ti», en tarjetas con portada.
+3. **Biblioteca:** Me gusta, Recientes, Éxitos olvidados y tus playlists (cada una con «Reproducir playlist» y sus canciones).
+4. **Sin conexión:** «Reproducir todo sin conexión» (en orden aleatorio) y tus descargas marcadas como descargadas.
+5. **DJ Pulso:** Iniciar DJ, Cambiar vibra, estaciones de tus estilos y ánimos (Más prendido, Solo descubrimientos, Relajado, Éxitos olvidados), todo desde la pantalla del carro.
+6. **Arte propio:** portadas con degradado e ícono para el DJ, descubrimientos, descargas, Me gusta, olvidados, recientes, ánimos y cada estilo, de modo que ninguna tarjeta queda vacía. Las canciones sin carátula usan el arte de su sección.
+7. Se mantienen los botones Me gusta / No me gusta / Cambiar vibra de v1.0.8 y todo lo anterior.
+8. Nota: en apps instaladas fuera de Play Store hay que activar «Fuentes desconocidas» en los ajustes para desarrolladores de Android Auto.
+
 ## Novedades en v1.0.8
 
 versionCode: 19

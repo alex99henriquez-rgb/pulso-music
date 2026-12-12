@@ -15,4 +15,12 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- v1.0.9 · Tema de Android Auto: fondo oscuro con el violeta de Pulso. -->
+    <style name="PulsoCarTheme" parent="@android:style/Theme.Material">
+        <item name="android:colorPrimary">#FFA78BFA</item>
+        <item name="android:colorPrimaryDark">#FF0B0B12</item>
+        <item name="android:colorAccent">#FFA78BFA</item>
+        <item name="android:colorBackground">#FF0B0B12</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>
