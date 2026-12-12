@@ -26,3 +26,11 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   count INTEGER NOT NULL,
   window_start INTEGER NOT NULL
 );
+-- v1.0.10 · voz del DJ: frases generadas con ElevenLabs (caché permanente)
+CREATE TABLE IF NOT EXISTS dj_tts_cache (
+  hash TEXT PRIMARY KEY,
+  voice_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  audio_b64 TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);

@@ -202,6 +202,104 @@ async function deleteAccount(request, env) {
   return json({ ok: true, deleted: true });
 }
 
+// ------------------------------------------------ v1.0.10 · Voz del DJ (TTS)
+// Genera la voz del DJ con ElevenLabs y la guarda para siempre en D1: una
+// frase ya generada nunca vuelve a gastar créditos.
+const TTS_DEFAULT_VOICE = 'b2htR0pMe28pYwCY9gnP'; // Sofía - Confianza & Calidez
+const TTS_VOICES = new Set([TTS_DEFAULT_VOICE]);
+const TTS_MAX_CHARS = 220;
+const TTS_MISS_LIMIT = 60; // generaciones nuevas por IP cada 15 min
+
+const normText = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+
+function bytesToB64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+const b64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+
+function audio(bytes, cache, hash) {
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': 'audio/mpeg',
+      'x-cache': cache,
+      'x-tts-hash': hash,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'x-cache, x-tts-hash',
+    },
+  });
+}
+
+async function ensureTtsTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS dj_tts_cache (
+      hash TEXT PRIMARY KEY,
+      voice_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      audio_b64 TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+  ).run();
+}
+
+async function djTts(request, env) {
+  const body = await readJson(request, 8 * 1024);
+  const text = normText(body.text);
+  const voiceId = String(body.voiceId || TTS_DEFAULT_VOICE);
+  if (!text) throw new HttpError(400, 'Falta el texto');
+  if (text.length > TTS_MAX_CHARS) throw new HttpError(400, `Máximo ${TTS_MAX_CHARS} caracteres`);
+  if (!TTS_VOICES.has(voiceId)) throw new HttpError(400, 'Voz no permitida');
+  const hash = await sha256(`${voiceId}:${text}`);
+  let row;
+  try {
+    row = await env.DB.prepare('SELECT audio_b64 FROM dj_tts_cache WHERE hash = ?').bind(hash).first();
+  } catch (e) {
+    await ensureTtsTable(env);
+  }
+  if (row) return audio(b64ToBytes(row.audio_b64), 'HIT', hash);
+  if (!env.ELEVENLABS_API_KEY) throw new HttpError(503, 'Voz no configurada');
+  await throttleTts(env, `tts:${request.headers.get('cf-connecting-ip') || '?'}`);
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_64`, {
+    method: 'POST',
+    headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+    body: JSON.stringify({
+      text,
+      model_id: 'eleven_multilingual_v2',
+      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.25, use_speaker_boost: true },
+    }),
+  });
+  if (!r.ok) {
+    console.error('elevenlabs', r.status, (await r.text()).slice(0, 200));
+    throw new HttpError(502, 'No se pudo generar la voz');
+  }
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.length < 1000) throw new HttpError(502, 'Audio vacío');
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO dj_tts_cache (hash, voice_id, text, audio_b64, created_at) VALUES (?, ?, ?, ?, ?)',
+  )
+    .bind(hash, voiceId, text, bytesToB64(bytes), Date.now())
+    .run();
+  return audio(bytes, 'MISS', hash);
+}
+
+async function throttleTts(env, key) {
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT count, window_start FROM login_attempts WHERE key = ?').bind(key).first();
+  if (row && now - row.window_start < ATTEMPT_WINDOW_MS) {
+    if (row.count >= TTS_MISS_LIMIT) throw new HttpError(429, 'Demasiadas frases nuevas. Espera unos minutos.');
+    await env.DB.prepare('UPDATE login_attempts SET count = count + 1 WHERE key = ?').bind(key).run();
+  } else {
+    await env.DB.prepare('INSERT OR REPLACE INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)')
+      .bind(key, now)
+      .run();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -223,6 +321,8 @@ export default {
           return await putSync(request, env);
         case 'DELETE /api/account':
           return await deleteAccount(request, env);
+        case 'POST /api/dj/tts':
+          return await djTts(request, env);
         default:
           return err(404, 'Ruta no encontrada');
       }

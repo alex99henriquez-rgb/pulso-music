@@ -169,7 +169,7 @@ class DjController extends ChangeNotifier {
   final DjSpeaker _speaker;
   final Random _rng = Random();
   final DjPhraseMemory _memory = DjPhraseMemory();
-  late final DjDucker _ducker;
+  late final DjVoicePipeline _voice;
 
   DjController(
     this._ytm,
@@ -177,12 +177,14 @@ class DjController extends ChangeNotifier {
     this._history,
     this._playlists, {
     DjSpeaker? speaker,
-  }) : _speaker = speaker ?? PlatformDjSpeaker() {
-    _ducker = DjDucker(
-      duck: _player.duckVolume,
+  }) : _speaker = speaker ?? HybridDjSpeaker.standard() {
+    // v1.0.10: voz humana (ElevenLabs) con caché local → Worker → clip
+    // empaquetado; la música baja a 0.22 y siempre se restaura.
+    _voice = DjVoicePipeline(
+      speaker: _speaker,
+      duck: () => _player.duckVolume(level: DjVoicePipeline.duckLevel),
       restore: _player.restoreFromDuck,
-      speak: _speaker.speak,
-      stopSpeaking: _speaker.stop,
+      mode: () => _voiceMode,
     );
     _player.addListener(_onPlayer);
     unawaited(
@@ -333,7 +335,9 @@ class DjController extends ChangeNotifier {
   /// TTS habló. Las frases se encolan: una nueva corta a la anterior.
   Future<bool> say(
     String text, {
+    DjVoiceCue? cue,
     Duration? cap,
+    Duration? netTimeout,
     Duration maxWait = const Duration(seconds: 10),
   }) {
     if (!_voiceMode.speaks) return Future.value(false);
@@ -342,7 +346,7 @@ class DjController extends ChangeNotifier {
     final c = Completer<bool>();
     _speechChain = _speechChain.then((_) async {
       try {
-        c.complete(await _sayNow(id, text, cap, maxWait));
+        c.complete(await _sayNow(id, text, cue, cap, netTimeout, maxWait));
       } catch (_) {
         if (!c.isCompleted) c.complete(false);
       }
@@ -353,29 +357,42 @@ class DjController extends ChangeNotifier {
   Future<bool> _sayNow(
     int id,
     String text,
+    DjVoiceCue? cue,
     Duration? cap,
+    Duration? netTimeout,
     Duration maxWait,
   ) async {
     if (id != _speechId || !_voiceMode.speaks) return false;
-    // Solo se habla con la canción sonando de verdad (nada cargando ni
-    // fundiéndose): así el ducking es seguro.
-    final deadline = DateTime.now().add(maxWait);
-    while (!_player.canDuck) {
-      if (DateTime.now().isAfter(deadline) || id != _speechId) return false;
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    if (id != _speechId) return false;
-    _speaking = true;
-    notifyListeners();
-    final spoke = await _ducker.run(text, cap: cap);
-    if (id == _speechId) {
+    final spoke = await _voice.run(
+      text,
+      cue: cue,
+      cap: cap,
+      netTimeout: netTimeout,
+      // Solo se habla con la canción sonando de verdad (nada cargando ni
+      // fundiéndose): así el ducking es seguro.
+      ready: () async {
+        final deadline = DateTime.now().add(maxWait);
+        while (!_player.canDuck) {
+          if (DateTime.now().isAfter(deadline) || id != _speechId) {
+            return false;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        return id == _speechId;
+      },
+      onStart: () {
+        _speaking = true;
+        notifyListeners();
+      },
+    );
+    if (id == _speechId && _speaking) {
       _speaking = false;
       notifyListeners();
     }
     if (!spoke && id == _speechId && !_voiceWarned && _voiceMode.speaks) {
       _voiceWarned = true;
       _player.showNotice(
-        'No pude usar la voz del teléfono: te muestro lo que dice el DJ en pantalla.',
+        'No pude reproducir la voz del DJ: te muestro lo que dice en pantalla.',
       );
     }
     return spoke;
@@ -583,7 +600,9 @@ class DjController extends ChangeNotifier {
       if (_voiceMode.speaks) {
         await say(
           line,
-          cap: const Duration(milliseconds: 3600),
+          cue: DjVoiceCue.transition(to: next.kind, styleId: next.styleId),
+          cap: const Duration(milliseconds: 6500),
+          netTimeout: const Duration(seconds: 2),
           maxWait: const Duration(seconds: 1),
         );
       }
@@ -630,19 +649,33 @@ class DjController extends ChangeNotifier {
     }
     final first = _firstIntroPending;
     _firstIntroPending = false;
-    final text = DjScripts.intro(
-      set,
-      name: _userName,
-      hour: _hour,
-      first: first,
-      memory: _memory,
-      rng: _rng,
-    );
+    // v1.0.10: si la frase ya se armó (y pre-cacheó) en segundo plano,
+    // suena al instante desde el disco.
+    final planned = first ? null : _plannedIntro.remove(set.serial);
+    final text =
+        planned ??
+        DjScripts.intro(
+          set,
+          name: _userName,
+          hour: _hour,
+          first: first,
+          memory: _memory,
+          rng: _rng,
+        );
     // Tras «Cambiar vibra» ya se habló la transición: el texto va en pantalla.
     final spoken = _changing;
     _announcement = text;
     notifyListeners();
-    if (!spoken) unawaited(say(text));
+    if (!spoken) {
+      unawaited(
+        say(
+          text,
+          cue: first
+              ? DjVoiceCue.greeting(_hour)
+              : DjVoiceCue.set(set.kind, styleId: set.styleId, hour: _hour),
+        ),
+      );
+    }
   }
 
   /// Mantiene un set listo por delante: cuando suena el último armado, se
@@ -687,9 +720,31 @@ class DjController extends ChangeNotifier {
       for (final t in next.plainTracks) {
         _player.addToQueue(t);
       }
+      _planIntro(next, online: net.connected);
     } catch (_) {
     } finally {
       _aheadBuilding = false;
+    }
+  }
+
+  /// v1.0.10 · Pre-caché: arma ya la frase del próximo set y, si hay red,
+  /// la deja guardada para que al entrar suene al instante (0 ms).
+  final Map<int, String> _plannedIntro = {};
+
+  void _planIntro(DjSet next, {required bool online}) {
+    final text = DjScripts.intro(
+      next,
+      name: _userName,
+      hour: _hour,
+      memory: _memory,
+      rng: _rng,
+    );
+    _plannedIntro[next.serial] = text;
+    while (_plannedIntro.length > 6) {
+      _plannedIntro.remove(_plannedIntro.keys.first);
+    }
+    if (online && _voiceMode.speaks) {
+      unawaited(_speaker.prefetch(text).catchError((Object _) => false));
     }
   }
 

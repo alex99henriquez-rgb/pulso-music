@@ -20,6 +20,17 @@
 
 ---
 
+## Novedades en v1.0.10
+
+versionCode: 21
+
+1. **Voz humana para el DJ Pulso:** la voz robótica del teléfono se reemplaza por **Sofía – Confianza & Calidez** (ElevenLabs), una voz femenina cálida y natural.
+2. **30 clips empaquetados** con la voz de Sofía (saludos de mañana/tarde/noche, cambios de vibra, favoritas, descubrimientos, éxitos olvidados, energía, chill, rap, regional, urbano y más; ~820 KB en total). Suenan al instante y sin internet.
+3. **Frases personalizadas con tus artistas:** si una frase no está guardada, se genera al momento con ElevenLabs (a través del servidor propio de Pulso) y **se guarda para siempre** en el teléfono y en el servidor. La misma frase nunca vuelve a gastar créditos.
+4. **Pre-caché inteligente:** mientras suena un set, el DJ deja lista la frase del siguiente para que al cambiar suene sin espera.
+5. **Sin internet o con red lenta:** usa al instante el clip de Sofía de esa categoría. Nunca vuelve la voz robótica.
+6. Mientras habla el DJ, la música baja suave (a ~22 %) y siempre vuelve a su volumen. Se mantienen los modos **Con voz**, **Solo texto** y **Silencioso**.
+
 ## Novedades en v1.0.9
 
 versionCode: 20
