@@ -225,6 +225,71 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   static const String favoriteAction = 'favorite';
   bool _favorite = false;
 
+  // v1.0.8 · botones personalizados de Android Auto / notificación.
+  static const String likeAction = 'com.nexodigital.pulsomusic.action.LIKE';
+  static const String dislikeAction =
+      'com.nexodigital.pulsomusic.action.DISLIKE';
+  static const String djSwitchVibeAction =
+      'com.nexodigital.pulsomusic.action.DJ_SWITCH_VIBE';
+  bool _liked = false;
+  bool _djActive = false;
+
+  /// Alterna «Me gusta» en la canción actual.
+  Future<void> Function()? onToggleLike;
+
+  /// Marca «No me gusta» la canción actual y salta a la siguiente.
+  Future<void> Function()? onDislike;
+
+  /// «Cambiar vibra» del DJ (o iniciar el DJ si no está activo).
+  Future<void> Function()? onDjSwitchVibe;
+
+  /// Me gusta de la canción actual: cambia el ícono (relleno / contorno).
+  void setLiked(bool value) {
+    if (_liked == value) return;
+    _liked = value;
+    _broadcastState(player.playbackEvent);
+  }
+
+  /// Vuelve a publicar el estado (y sus botones) actual.
+  void refreshControls() => _broadcastState(player.playbackEvent);
+
+  bool get liked => _liked;
+  bool get djActive => _djActive;
+
+  /// DJ Pulso activo: muestra (y prioriza) el botón «Cambiar vibra».
+  void setDjActive(bool value) {
+    if (_djActive == value) return;
+    _djActive = value;
+    _broadcastState(player.playbackEvent);
+  }
+
+  /// Botones personalizados según el estado actual. Con el DJ activo
+  /// «Cambiar vibra» va primero (junto a los controles de transporte); si no,
+  /// queda al final para poder iniciar o cambiar la vibra del DJ.
+  static List<MediaControl> customControls({
+    required bool liked,
+    required bool djActive,
+  }) {
+    final like = MediaControl.custom(
+      androidIcon: liked
+          ? 'drawable/ic_aa_thumb_up_filled'
+          : 'drawable/ic_aa_thumb_up_outline',
+      label: liked ? 'Quitar Me gusta' : 'Me gusta',
+      name: likeAction,
+    );
+    final dislike = MediaControl.custom(
+      androidIcon: 'drawable/ic_aa_thumb_down',
+      label: 'No me gusta',
+      name: dislikeAction,
+    );
+    final vibe = MediaControl.custom(
+      androidIcon: 'drawable/ic_aa_dj_vibe',
+      label: djActive ? 'Cambiar vibra' : 'DJ Pulso',
+      name: djSwitchVibeAction,
+    );
+    return djActive ? [vibe, like, dislike] : [like, dislike, vibe];
+  }
+
   /// Shows the star filled or empty for the current song.
   void setFavorite(bool value) {
     if (_favorite == value) return;
@@ -325,6 +390,8 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
               label: _favorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
               name: favoriteAction,
             ),
+            // v1.0.8: Me gusta, No me gusta y Cambiar vibra (Android Auto).
+            ...customControls(liked: _liked, djActive: _djActive),
           ],
           systemActions: const {
             MediaAction.seek,
@@ -389,6 +456,18 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   ]) async {
     if (name == favoriteAction) {
       await onToggleFavorite?.call();
+      return null;
+    }
+    if (name == likeAction) {
+      await onToggleLike?.call();
+      return null;
+    }
+    if (name == dislikeAction) {
+      await onDislike?.call();
+      return null;
+    }
+    if (name == djSwitchVibeAction) {
+      await onDjSwitchVibe?.call();
       return null;
     }
     return super.customAction(name, extras);

@@ -237,6 +237,51 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
 
     // Star in the notification / lock screen.
     _audioHandler.onToggleFavorite = _toggleFavoriteFromSystem;
+    // v1.0.8 · botones de Android Auto / notificación: Me gusta, No me gusta
+    // y Cambiar vibra.
+    _audioHandler.onToggleLike = () async {
+      final t = _playerController.currentTrack;
+      if (t == null) return;
+      await _tasteController.toggleLike(t);
+      _syncFavoriteStar();
+    };
+    _audioHandler.onDislike = () async {
+      final t = _playerController.currentTrack;
+      if (t == null) return;
+      if (_tasteController.isDisliked(t)) {
+        // Ya estaba marcada: solo pasar a la siguiente.
+        await _playerController.skipNext();
+      } else {
+        // Lógica existente: guarda «No me gusta», quita de favoritos y de lo
+        // que viene, y salta a la siguiente si es la que suena.
+        await _tasteController.toggleDislike(t);
+      }
+      _syncFavoriteStar();
+    };
+    _audioHandler.onDjSwitchVibe = () async {
+      try {
+        await _initFuture;
+      } catch (_) {}
+      final dj = _djController;
+      if (dj.changing || dj.building) return;
+      if (dj.active) {
+        await dj.changeVibra();
+      } else {
+        await dj.start();
+      }
+    };
+    void syncAutoControls() {
+      final t = _playerController.currentTrack;
+      _audioHandler.setLiked(t != null && _tasteController.isLiked(t));
+      _audioHandler.setDjActive(_djController.active);
+    }
+
+    _playerController.addListener(syncAutoControls);
+    _tasteController.addListener(syncAutoControls);
+    _djController.addListener(syncAutoControls);
+    TasteSignals.I.addListener(syncAutoControls);
+    _playlistController.addListener(syncAutoControls);
+    syncAutoControls();
     _playerController.addListener(_syncFavoriteStar);
     _playlistController.addListener(_syncFavoriteStar);
 
@@ -281,7 +326,9 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _audioHandler.autoTracks = (folder) {
       switch (folder) {
         case ApoloAudioHandler.autoRecent:
-          return _historyController.recentTracks(limit: ApoloAudioHandler.autoLimit);
+          return _historyController.recentTracks(
+            limit: ApoloAudioHandler.autoLimit,
+          );
         case ApoloAudioHandler.autoDownloads:
           final list = [..._downloadController.downloads]
             ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));

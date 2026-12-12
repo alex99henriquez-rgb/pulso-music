@@ -20,6 +20,17 @@
 
 ---
 
+## Novedades en v1.0.8
+
+versionCode: 19
+
+1. **Botones personalizados en Android Auto (y en la notificación multimedia):** junto a Anterior / Play-Pausa / Siguiente aparecen **Me gusta**, **No me gusta** y **Cambiar vibra**.
+2. **Me gusta** (`…action.LIKE`): alterna Me gusta en la canción actual (gustos, favoritos y la app se actualizan). El ícono sale relleno si la canción ya tiene Me gusta y en contorno si no, y cambia al instante en el carro.
+3. **No me gusta** (`…action.DISLIKE`): marca la canción actual como No me gusta con la lógica de siempre de Pulso Music (no se vuelve a recomendar, sale de favoritos y de lo que viene) y salta a la siguiente canción.
+4. **Cambiar vibra** (`…action.DJ_SWITCH_VIBE`): con el DJ Pulso activo hace la misma transición que el botón «Cambiar vibra» (baja suave el volumen, frase corta y salta al siguiente set) y va primero entre los botones nuevos. Sin DJ activo aparece al final como «DJ Pulso» y lo inicia.
+5. La estrella de Favoritos de siempre se mantiene. Se mantiene todo lo de v1.0.7 (DJ por sets, autoplay ∞ sin conexión, Android Auto navegable).
+6. Nota: en apps instaladas fuera de Play Store hay que activar «Fuentes desconocidas» en los ajustes para desarrolladores de Android Auto.
+
 ## Novedades en v1.0.7
 
 versionCode: 18
