@@ -26,6 +26,7 @@ import '../dto/download_dto.dart';
 import '../dto/stream_dto.dart';
 import '../dto/track_dto.dart';
 import 'equalizer_controller.dart';
+import 'local_music_controller.dart';
 import 'sleep_timer_controller.dart';
 import '../dao/taste_signals_dao.dart';
 
@@ -524,6 +525,58 @@ class PlayerController extends ChangeNotifier {
     await _player.setVolume(1);
   }
 
+  // v1.0.7 · ducking para la voz del DJ -----------------------------------
+
+  bool _duckActive = false;
+  int _duckGen = -1;
+  double _duckBefore = 1;
+
+  bool get isDucked => _duckActive;
+
+  /// ¿Se puede bajar el volumen ahora para que hable el DJ?
+  bool get canDuck => VolumeGuard.canDuck(
+    loading: _loadingTrack,
+    tailActive: _tailPlayer != null,
+    crossfading: _crossfadeGen == _playGeneration,
+    playing: _player.playing,
+  );
+
+  /// Baja suave el volumen del reproductor (no el del teléfono).
+  Future<void> duckVolume({
+    double level = 0.26,
+    Duration over = const Duration(milliseconds: 320),
+  }) async {
+    if (_duckActive || !canDuck) return;
+    _duckActive = true;
+    _duckGen = _playGeneration;
+    _duckBefore = VolumeGuard.restoreTarget(_player.volume);
+    await _rampVolume(level, over);
+  }
+
+  /// Devuelve el volumen con una rampa suave; nunca deja la canción baja.
+  Future<void> restoreFromDuck({
+    Duration over = const Duration(milliseconds: 520),
+  }) async {
+    if (!_duckActive) return;
+    _duckActive = false;
+    final same = VolumeGuard.shouldRestoreAfterDuck(
+      sameGeneration: _duckGen == _playGeneration,
+      tailActive: _tailPlayer != null,
+      crossfading: _crossfadeGen == _playGeneration,
+    );
+    if (!same) return;
+    await _rampVolume(_duckBefore, over);
+    // Por si otra rampa cortó la nuestra a medias.
+    if (_duckGen == _playGeneration &&
+        _tailPlayer == null &&
+        _player.volume < _duckBefore - 0.02) {
+      ++_volumeRampId;
+      try {
+        await _player.setVolume(_duckBefore);
+      } catch (_) {}
+    }
+  }
+
   /// Stops a sleep-timer fade-out in progress and restores the volume.
   Future<void> cancelFadeOut() async {
     ++_volumeRampId;
@@ -654,7 +707,9 @@ class PlayerController extends ChangeNotifier {
       await _loadAndPlayCurrent();
       return;
     }
-    if (_currentIndex + 1 >= _queue.length && _radioMode && _autoplayRadio) {
+    if (_currentIndex + 1 >= _queue.length &&
+        _autoplayRadio &&
+        (_radioMode || await _isOffline())) {
       await _appendRadio(_queue[_currentIndex].id);
     }
     if (_currentIndex + 1 < _queue.length) {
@@ -990,7 +1045,8 @@ class PlayerController extends ChangeNotifier {
     if (_currentIndex + 1 < _queue.length ||
         _repeat == PlaybackRepeatMode.all ||
         _shuffle ||
-        (_radioMode && _autoplayRadio)) {
+        (_radioMode && _autoplayRadio) ||
+        (_autoplayRadio && await _isOffline())) {
       _autoAdvance = true;
       await skipNext();
     }
@@ -1085,6 +1141,7 @@ class PlayerController extends ChangeNotifier {
       unawaited(_stopTail());
     }
     final gen = ++_playGeneration;
+    _duckActive = false; // una carga nueva empieza a volumen 1
     ResolvedAudioDto? attempted;
     _cancelStallWatchdog();
     _pickShuffleNext();
@@ -1455,6 +1512,7 @@ class PlayerController extends ChangeNotifier {
     Timer(const Duration(seconds: 4), () {
       if (gen != _playGeneration || _loadingTrack) return;
       if (_audioHandler.pauseCount != pauseMark) return;
+      if (_duckActive) return; // el DJ está hablando: se restaura al terminar
       if (VolumeGuard.shouldRestoreLater(
             sameGeneration: true,
             loading: false,
@@ -1553,54 +1611,109 @@ class PlayerController extends ChangeNotifier {
 
   /// In radio mode, fetches more similar songs when 3 or fewer are left.
   void _maybeExtendRadio() {
+    if (!_radioMode && _autoplayRadio && _queue.isNotEmpty) {
+      unawaited(_extendIfOffline());
+      return;
+    }
     if (!_radioMode || !_autoplayRadio || _queue.isEmpty) return;
     if (_queue.length - 1 - _currentIndex > 3) return;
     unawaited(_appendRadio(_queue[_currentIndex].id));
+  }
+
+  /// Descargadas y locales que existen en el disco (pool del autoplay sin
+  /// conexión). En pruebas se reemplaza con [offlinePoolProvider].
+  List<TrackDto> _offlinePool() {
+    final custom = offlinePoolProvider;
+    if (custom != null) return custom();
+    final seen = <String>{};
+    final out = <TrackDto>[];
+    try {
+      if (PulsoServices.ready) {
+        for (final d in PulsoServices.I.downloads.downloads) {
+          if (d.audioPath.isNotEmpty &&
+              File(d.audioPath).existsSync() &&
+              seen.add(d.track.id)) {
+            out.add(d.track);
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      for (final t in LocalMusicController.instance.tracks) {
+        final path = t.localPath;
+        if (path != null && File(path).existsSync() && seen.add(t.id)) {
+          out.add(t);
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Reemplaza el pool offline (solo pruebas).
+  @visibleForTesting
+  List<TrackDto> Function()? offlinePoolProvider;
+
+  /// ¿No hay internet ahora? (para que el autoplay ∞ siga con descargadas).
+  Future<bool> _isOffline() async {
+    try {
+      return !(await NetworkDao.status()).connected;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Sin internet no hay «modo radio»: si el ∞ está activo y quedan pocas
+  /// pistas, se completa la cola con descargadas/locales.
+  Future<void> _extendIfOffline() async {
+    if (!_autoplayRadio || _queue.isEmpty) return;
+    if (_queue.length - 1 - _currentIndex > 3) return;
+    if (await _isOffline()) await _appendRadio(_queue[_currentIndex].id);
   }
 
   Future<void> _appendRadio(String seedVideoId) async {
     if (_radioFetching) return;
     _radioFetching = true;
     try {
-      final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
-      final existingIds = _queue.map((t) => t.id).toSet();
       final seed = _queue.where((t) => t.id == seedVideoId).firstOrNull;
-      // Pulso: fuera lo que tiene "No me gusta" o se salta siempre.
-      var fresh = TasteSignals.I
-          .filter(tracks)
-          .where((t) => !existingIds.contains(t.id))
-          .toList();
-      // Radio drifts (rap mexicano → corridos): when the song it started from
-      // is inside the profile's circle, keep only songs from that circle.
-      final circle = TasteDao.active.value?.circle;
-      if (circle != null &&
-          !circle.isEmpty &&
-          seed != null &&
-          seed.artists.any(circle.containsArtist)) {
-        final inCircle = fresh.where(circle.containsTrack).toList();
-        if (inCircle.isNotEmpty) fresh = inCircle;
-      }
-      // v1.0.6: la cola «Siguiente» aprende de lo que escuchas: misma vibra
-      // que la canción actual, más afinidad aprendida (escuchas completas, Me
-      // gusta, saltos, No me gusta) y un balance de conocidas + nuevas.
-      if (seed != null) {
-        final signals = TasteSignals.I;
-        fresh = NextQueueRanker.rank(
-          current: seed,
-          candidates: fresh,
-          existingIds: existingIds,
-          isBlocked: signals.isBlocked,
-          affinity: signals.affinity,
-          trackScore: signals.trackAffinity,
-          isKnown: (t) =>
-              signals.isLiked(t.id) || signals.trackAffinity(t.id) > 0,
-          learnedStyles: PulsoServices.ready
-              ? (PulsoServices.I.discovery?.styles.learned ?? const {})
-              : const {},
-          seed: DateTime.now().millisecondsSinceEpoch & 0x3fffffff,
-          limit: 20,
-        );
-      }
+      final current = seed ?? currentTrack;
+      if (current == null) return;
+      final signals = TasteSignals.I;
+      // v1.0.6: la cola «Siguiente» aprende de lo que escuchas (misma vibra,
+      // afinidad aprendida, saltos, No me gusta, conocidas + nuevas).
+      // v1.0.7: si la radio online falla o llega vacía (sin internet), sigue
+      // con descargadas y locales para que el ∞ nunca deje la cola vacía.
+      final fresh = await NextQueueRanker.autoplayBatch(
+        current: current,
+        fetchOnline: () async {
+          final tracks = await _ytmDao.fetchRadio(seedVideoId, limit: 20);
+          return signals.filter(tracks);
+        },
+        offlinePool: _offlinePool,
+        queue: _queue,
+        currentIndex: _currentIndex,
+        isBlocked: signals.isBlocked,
+        affinity: signals.affinity,
+        trackScore: signals.trackAffinity,
+        isKnown: (t) =>
+            signals.isLiked(t.id) || signals.trackAffinity(t.id) > 0,
+        // Radio drifts (rap mexicano → corridos): when the song it started
+        // from is inside the profile's circle, keep only songs from there.
+        refineOnline: (list) {
+          final circle = TasteDao.active.value?.circle;
+          if (circle != null &&
+              !circle.isEmpty &&
+              seed != null &&
+              seed.artists.any(circle.containsArtist)) {
+            final inCircle = list.where(circle.containsTrack).toList();
+            if (inCircle.isNotEmpty) return inCircle;
+          }
+          return list;
+        },
+        learnedStyles: PulsoServices.ready
+            ? (PulsoServices.I.discovery?.styles.learned ?? const {})
+            : const {},
+        seed: DateTime.now().millisecondsSinceEpoch & 0x3fffffff,
+      );
       if (fresh.isNotEmpty) {
         _queue.addAll(fresh);
         if (_shuffle) _pickShuffleNext();

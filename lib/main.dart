@@ -39,6 +39,7 @@ import 'dao/home_widget_dao.dart';
 import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
 import 'dao/playlist_dao.dart';
+import 'dao/taste_signals_dao.dart';
 import 'dao/profile_dao.dart';
 import 'dao/storage_access_dao.dart';
 import 'dao/stream_dao.dart';
@@ -276,6 +277,36 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       await _voiceController.handle(q, e);
     }
 
+    // v1.0.7 · Android Auto: Recientes, Descargadas, Me gusta y DJ Pulso.
+    _audioHandler.autoTracks = (folder) {
+      switch (folder) {
+        case ApoloAudioHandler.autoRecent:
+          return _historyController.recentTracks(limit: ApoloAudioHandler.autoLimit);
+        case ApoloAudioHandler.autoDownloads:
+          final list = [..._downloadController.downloads]
+            ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
+          return [for (final d in list) d.track];
+        case ApoloAudioHandler.autoLiked:
+          return [
+            for (final p in _playlistController.playlists)
+              if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+            ...TasteSignals.I.likedTracks,
+          ];
+      }
+      return const [];
+    };
+    _audioHandler.onAutoPlayQueue = (queue, index) async {
+      try {
+        await _initFuture;
+      } catch (_) {}
+      await _playerController.playQueue(queue, startIndex: index);
+    };
+    _audioHandler.onAutoStartDj = () async {
+      try {
+        await _initFuture;
+      } catch (_) {}
+      await _djController.start();
+    };
     _audioHandler.onPlayFromSearch = voice;
     VoiceSearchDao.onVoiceQuery = (q, e) => unawaited(voice(q, e));
     unawaited(() async {

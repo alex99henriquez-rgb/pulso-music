@@ -20,6 +20,20 @@
 
 ---
 
+## Novedades en v1.0.7
+
+versionCode: 18
+
+1. **DJ Pulso rediseñado, vivo y amigable (estilo DJ de Spotify):** un orbe / anillo de luz animado que respira suave cuando suena música, pulsa más marcado cuando el DJ habla y cambia de colores con la vibra del set (Rap conciencia índigo/violeta, Regional ámbar/cobre, Energía magenta/coral, Noche chill azul/cian, Descubrimientos esmeralda/turquesa, Olvidados dorado/vino). La tarjeta «Empezar DJ» de Inicio lleva un mini orbe con la misma paleta.
+2. **Sets temáticos de 4–5 canciones con motivo real:** «Arrancamos con lo que más repetís de …», «Ahora van 4 joyas nuevas en la línea de …», «Un respiro con éxitos que tenías olvidados», «Subimos el ritmo con tu lado más prendido», «Sesión de Rap conciencia / Regional…». Se arman con tus señales de gusto, historial, estilos reales, descubrimientos y éxitos olvidados, sin repetir canciones. La pantalla muestra el título del set, la frase del DJ en una burbuja de vidrio y el progreso («Canción 2 de 5 · Set de Rap conciencia»).
+3. **«Cambiar vibra» en 1 toque:** botón flotante protagonista; baja el volumen suave, el DJ dice una frase corta distinta y salta enseguida a otro set, nunca al que acabas de saltar.
+4. **Voz natural + ducking real + 3 modos:** muchas más frases en español cercano (sin repetir seguidas, según la hora y tu nombre/artistas). La voz del teléfono habla mientras la música baja suave y vuelve sola, y nunca se queda muda aunque la voz falle. Selector **Con voz / Solo texto / Silencioso**, guardado en preferencias.
+5. **Pídele algo al DJ:** chips con tus estilos reales (Rap conciencia, Regional / Banda…) y accesos rápidos: Más prendido, Solo descubrimientos, Relajado, Éxitos olvidados, Sin repetir. Cambian al instante a un set de esa petición.
+6. **Vista previa del set:** las canciones del set con portada, título, artista y una etiqueta de por qué entró (Tu favorita, Nueva para ti, Olvidada, Misma vibra); toca una para saltar a ella.
+7. **Autoplay ∞ sin conexión:** al llegar al final de «A continuación» sin internet (o con la radio vacía), la cola sigue sola con tus descargadas y música local: nada que ya esté en la cola, nunca «No me gusta», misma vibra que la canción actual, afinidad aprendida y tope por artista. Si ya sonó todo lo descargado, recicla las más antiguas sin repetir las últimas 20.
+8. **Android Auto:** Pulso Music aparece en la pantalla del carro con carpetas Recientes, Descargadas y Me gusta (canciones reales con portada y duración) y «DJ Pulso · Iniciar DJ». Al tocar una canción se reproduce con la cola de esa carpeta. Nota: en apps instaladas fuera de Play Store hay que activar «Fuentes desconocidas» en los ajustes para desarrolladores de Android Auto.
+9. Se mantiene todo lo de v1.0.6 y anteriores (reproducción desde Buscar, Inicio, Perfil, Sin conexión y voz de Android).
+
 ## Novedades en v1.0.6
 
 versionCode: 17

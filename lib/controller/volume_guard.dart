@@ -31,4 +31,29 @@ class VolumeGuard {
     required double volume,
   }) =>
       sameGeneration && !loading && !userPaused && !tailActive && !crossfading && volume < 0.95;
+
+  // ---------------------------------------------------------- v1.0.7 · ducking
+
+  /// Solo se baja el volumen para que hable el DJ si hay una canción sonando
+  /// de verdad (nada cargando, ni crossfade o cola de fundido en curso).
+  static bool canDuck({
+    required bool loading,
+    required bool tailActive,
+    required bool crossfading,
+    required bool playing,
+  }) =>
+      !loading && !tailActive && !crossfading && playing;
+
+  /// A qué volumen se vuelve tras hablar: el de antes, salvo que estuviera
+  /// casi en silencio (entonces 1, para no dejarlo mudo).
+  static double restoreTarget(double before) => before < 0.5 ? 1.0 : before;
+
+  /// Tras hablar solo se restaura con rampa si seguimos en la MISMA carga y
+  /// sin crossfade (una carga nueva ya empieza a volumen 1 por sí sola).
+  static bool shouldRestoreAfterDuck({
+    required bool sameGeneration,
+    required bool tailActive,
+    required bool crossfading,
+  }) =>
+      sameGeneration && !tailActive && !crossfading;
 }

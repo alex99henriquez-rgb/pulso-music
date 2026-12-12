@@ -113,4 +113,162 @@ class NextQueueRanker {
     }
     return out;
   }
+
+  // ------------------------------------------------- v1.0.7 · sin conexión
+
+  /// Lote de pistas para el autoplay (∞) SIN internet (o con la radio vacía):
+  /// toma del pool de descargadas y locales, nunca las que ya están en la
+  /// cola, nunca «No me gusta», y ordena con [rank] (misma vibra que la
+  /// actual + afinidad aprendida + rotación ponderada, tope por artista).
+  ///
+  /// Si ya se recorrió todo lo descargado, recicla las más antiguas
+  /// excluyendo las últimas [recentWindow] reproducidas, para que la cola
+  /// nunca se quede vacía.
+  static List<TrackDto> offlineFallback({
+    required TrackDto current,
+    required List<TrackDto> pool,
+    required List<TrackDto> queue,
+    required int currentIndex,
+    required bool Function(TrackDto) isBlocked,
+    required double Function(TrackDto) affinity,
+    required double Function(String trackId) trackScore,
+    Map<String, String> learnedStyles = const {},
+    int seed = 1,
+    int limit = 12,
+    int recentWindow = 20,
+    int maxPerArtist = 3,
+  }) {
+    // Limpieza del pool: sin bloqueadas, sin repetidas, sin la actual.
+    final seen = <String>{current.id};
+    final keys = <String>{TrackDedupe.titleArtistKey(current)};
+    final clean = <TrackDto>[];
+    for (final t in pool) {
+      if (t.id.isEmpty || isBlocked(t)) continue;
+      if (!seen.add(t.id)) continue;
+      if (!keys.add(TrackDedupe.titleArtistKey(t))) continue;
+      clean.add(t);
+    }
+    if (clean.isEmpty) return const [];
+
+    final queueIds = {for (final t in queue) t.id};
+    // Las últimas reproducidas (incluida la actual) no se reciclan.
+    final upto = (currentIndex + 1).clamp(0, queue.length);
+    final played = queue.sublist(0, upto);
+    final recent = {
+      for (final t in played.skip(math.max(0, played.length - recentWindow)))
+        t.id,
+    };
+
+    final unseen = clean.where((t) => !queueIds.contains(t.id)).toList();
+    var candidates = unseen;
+    if (candidates.length < limit) {
+      // Reciclar: las que ya sonaron hace tiempo (fuera de las últimas N).
+      final old = clean
+          .where((t) => queueIds.contains(t.id) && !recent.contains(t.id))
+          .toList();
+      candidates = [...unseen, ...old];
+    }
+    if (candidates.isEmpty) {
+      // Muy pocas descargadas: todo menos la actual, para no cortar.
+      candidates = clean;
+    }
+
+    bool isKnown(TrackDto t) => true; // todo lo descargado ya es del usuario
+    var out = rank(
+      current: current,
+      candidates: candidates,
+      existingIds: const {},
+      isBlocked: isBlocked,
+      affinity: affinity,
+      trackScore: trackScore,
+      isKnown: isKnown,
+      learnedStyles: learnedStyles,
+      seed: seed,
+      limit: limit,
+      maxPerArtist: maxPerArtist,
+    );
+    if (out.length < math.min(limit, candidates.length) && maxPerArtist < 99) {
+      // El tope por artista dejó el lote corto (pocos artistas): se relaja.
+      out = rank(
+        current: current,
+        candidates: candidates,
+        existingIds: const {},
+        isBlocked: isBlocked,
+        affinity: affinity,
+        trackScore: trackScore,
+        isKnown: isKnown,
+        learnedStyles: learnedStyles,
+        seed: seed,
+        limit: limit,
+        maxPerArtist: 99,
+      );
+    }
+    return out;
+  }
+
+  /// Siguiente lote del autoplay: primero la radio online (filtrada y
+  /// ordenada con [rank]); si falla, tarda de más o llega vacía, cae al pool
+  /// de descargadas/locales con [offlineFallback].
+  static Future<List<TrackDto>> autoplayBatch({
+    required TrackDto current,
+    required Future<List<TrackDto>> Function() fetchOnline,
+    required List<TrackDto> Function() offlinePool,
+    required List<TrackDto> queue,
+    required int currentIndex,
+    required bool Function(TrackDto) isBlocked,
+    required double Function(TrackDto) affinity,
+    required double Function(String trackId) trackScore,
+    required bool Function(TrackDto) isKnown,
+
+    /// Ajustes extra sobre la radio (p. ej. círculo de artistas del perfil).
+    List<TrackDto> Function(List<TrackDto>)? refineOnline,
+    Map<String, String> learnedStyles = const {},
+    int seed = 1,
+    int limit = 20,
+    int offlineLimit = 12,
+    Duration onlineTimeout = const Duration(seconds: 10),
+  }) async {
+    var online = const <TrackDto>[];
+    try {
+      online = await fetchOnline().timeout(onlineTimeout);
+    } catch (_) {
+      online = const [];
+    }
+    if (online.isNotEmpty) {
+      final existing = {for (final t in queue) t.id};
+      var fresh = online.where((t) => !existing.contains(t.id)).toList();
+      if (refineOnline != null) fresh = refineOnline(fresh);
+      final ranked = rank(
+        current: current,
+        candidates: fresh,
+        existingIds: existing,
+        isBlocked: isBlocked,
+        affinity: affinity,
+        trackScore: trackScore,
+        isKnown: isKnown,
+        learnedStyles: learnedStyles,
+        seed: seed,
+        limit: limit,
+      );
+      if (ranked.isNotEmpty) return ranked;
+    }
+    List<TrackDto> pool;
+    try {
+      pool = offlinePool();
+    } catch (_) {
+      pool = const [];
+    }
+    return offlineFallback(
+      current: current,
+      pool: pool,
+      queue: queue,
+      currentIndex: currentIndex,
+      isBlocked: isBlocked,
+      affinity: affinity,
+      trackScore: trackScore,
+      learnedStyles: learnedStyles,
+      seed: seed,
+      limit: offlineLimit,
+    );
+  }
 }

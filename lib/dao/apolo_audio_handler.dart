@@ -61,6 +61,161 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     await h(query, extras);
   }
 
+  // ------------------------------------------------ v1.0.7 · Android Auto
+
+  /// Carpetas de la pantalla del carro.
+  static const String autoRecent = 'recent';
+  static const String autoDownloads = 'downloads';
+  static const String autoLiked = 'liked';
+  static const String autoDj = 'dj';
+
+  /// Máximo de ítems por carpeta (Android Auto recomienda listas cortas).
+  static const int autoLimit = 100;
+
+  /// Canciones de cada carpeta («recent», «downloads», «liked»). La app lo
+  /// conecta con el historial, las descargas y los Me gusta.
+  List<TrackDto> Function(String folder)? autoTracks;
+
+  /// Reproduce [queue] empezando en [index] (la cola de esa carpeta).
+  Future<void> Function(List<TrackDto> queue, int index)? onAutoPlayQueue;
+
+  /// «Iniciar DJ» desde la pantalla del carro.
+  Future<void> Function()? onAutoStartDj;
+
+  static const Map<String, String> _autoTitles = {
+    autoRecent: 'Recientes',
+    autoDownloads: 'Descargadas',
+    autoLiked: 'Me gusta',
+    autoDj: 'DJ Pulso',
+  };
+
+  /// Id de un ítem de canción: `carpeta/idDeLaCanción`.
+  static String autoItemId(String folder, String trackId) => '$folder/$trackId';
+
+  /// (carpeta, idDeLaCanción) de un ítem; la carpeta es null si el id es
+  /// solo el de una canción.
+  static (String?, String) parseAutoItemId(String mediaId) {
+    final i = mediaId.indexOf('/');
+    if (i > 0) {
+      final folder = mediaId.substring(0, i);
+      if (_autoTitles.containsKey(folder)) {
+        return (folder, mediaId.substring(i + 1));
+      }
+    }
+    return (null, mediaId);
+  }
+
+  static MediaItem autoFolderItem(String id) => MediaItem(
+    id: id,
+    title: _autoTitles[id] ?? id,
+    playable: id == autoDj,
+    extras: const {
+      // Lista (no cuadrícula) para carpetas y canciones en Android Auto.
+      'android.media.browse.CONTENT_STYLE_BROWSABLE_HINT': 1,
+      'android.media.browse.CONTENT_STYLE_PLAYABLE_HINT': 1,
+    },
+  );
+
+  static MediaItem autoTrackItem(String folder, TrackDto t) {
+    final art = t.thumbs.isEmpty ? null : t.thumbs.last.url;
+    return MediaItem(
+      id: autoItemId(folder, t.id),
+      title: t.title,
+      artist: t.artistLine,
+      album: t.album?.name,
+      duration: t.durationSeconds == null || t.durationSeconds! <= 0
+          ? null
+          : Duration(seconds: t.durationSeconds!),
+      artUri: art != null && art.startsWith('http') ? Uri.tryParse(art) : null,
+      playable: true,
+    );
+  }
+
+  List<TrackDto> _folderTracks(String folder) {
+    try {
+      final all = autoTracks?.call(folder) ?? const <TrackDto>[];
+      final seen = <String>{};
+      return [
+        for (final t in all)
+          if (t.id.isNotEmpty && seen.add(t.id)) t,
+      ].take(autoLimit).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Árbol de la pantalla del carro: raíz con 4 entradas y, dentro de cada
+  /// carpeta, sus canciones reales (reproducibles).
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async {
+    if (parentMediaId == AudioService.browsableRootId ||
+        parentMediaId == AudioService.recentRootId) {
+      if (parentMediaId == AudioService.recentRootId) {
+        return [
+          for (final t in _folderTracks(autoRecent).take(10))
+            autoTrackItem(autoRecent, t),
+        ];
+      }
+      return [
+        autoFolderItem(autoRecent).copyWith(playable: false),
+        autoFolderItem(autoDownloads).copyWith(playable: false),
+        autoFolderItem(autoLiked).copyWith(playable: false),
+        // DJ: ítem reproducible directo.
+        MediaItem(
+          id: autoDj,
+          title: 'DJ Pulso · Iniciar DJ',
+          artist: 'Sets con tu música, sin parar',
+          playable: true,
+        ),
+      ];
+    }
+    if (parentMediaId == autoDj) {
+      return [
+        const MediaItem(
+          id: autoDj,
+          title: 'Iniciar DJ',
+          artist: 'DJ Pulso',
+          playable: true,
+        ),
+      ];
+    }
+    if (_autoTitles.containsKey(parentMediaId)) {
+      return [
+        for (final t in _folderTracks(parentMediaId))
+          autoTrackItem(parentMediaId, t),
+      ];
+    }
+    return const [];
+  }
+
+  /// Un toque en la pantalla del carro: una canción (con la cola de su
+  /// carpeta) o «Iniciar DJ».
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (mediaId == autoDj || mediaId == '$autoDj/$autoDj') {
+      await onAutoStartDj?.call();
+      return;
+    }
+    final (folder, trackId) = parseAutoItemId(mediaId);
+    final folders = folder != null
+        ? [folder]
+        : const [autoRecent, autoDownloads, autoLiked];
+    for (final f in folders) {
+      final list = _folderTracks(f);
+      final i = list.indexWhere((t) => t.id == trackId);
+      if (i >= 0) {
+        await onAutoPlayQueue?.call(list, i);
+        return;
+      }
+    }
+  }
+
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
 

@@ -14,6 +14,7 @@ import '../../dto/track_dto.dart';
 import '../../dao/track_dedupe.dart';
 import '../dj_pulso_view.dart';
 import '../widgets/artwork_image.dart';
+import 'dj_orb.dart';
 import 'pulso_widgets.dart';
 import '../widgets/track_context_menu.dart';
 
@@ -148,19 +149,18 @@ class GlassDjCard extends StatelessWidget {
             tint: const Color(0x1FA78BFA),
             child: Row(
               children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: const LinearGradient(
-                      colors: [PulsoBrand.accent, PulsoBrand.softFuchsia],
+                // v1.0.7: mini orbe vivo con la paleta de la vibra actual.
+                SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: Center(
+                    child: DjOrb(
+                      colors: dj.palette.colors,
+                      playing: PulsoServices.I.player.isPlaying && dj.active,
+                      speaking: dj.speaking,
+                      size: 54,
+                      animate: dj.active || dj.building || dj.changing,
                     ),
-                  ),
-                  child: const Icon(
-                    CupertinoIcons.waveform,
-                    color: CupertinoColors.white,
-                    size: 24,
                   ),
                 ),
                 const SizedBox(width: 12),

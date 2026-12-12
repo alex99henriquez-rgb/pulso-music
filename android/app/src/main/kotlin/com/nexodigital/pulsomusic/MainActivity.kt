@@ -31,6 +31,7 @@ class MainActivity : AudioServiceActivity() {
     /** Pedido de voz que abrió la app en frío; Flutter lo recoge con consumePendingVoiceQuery. */
     private var pendingVoice: Map<String, String?>? = null
     private var pendingFolderResult: MethodChannel.Result? = null
+    private var djSpeech: DjSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,9 @@ class MainActivity : AudioServiceActivity() {
         NativeCrashRecorder.install(this)
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        // v1.0.7: voz del DJ (TTS del teléfono).
+        djSpeech?.shutdown()
+        djSpeech = DjSpeech(this, messenger)
 
         // Connection state for streaming quality (Wi-Fi vs mobile data) and
         // for skipping straight to downloads when offline.
@@ -499,6 +503,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        djSpeech?.shutdown()
         unregisterVolumeReceiver()
         super.onDestroy()
     }
