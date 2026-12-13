@@ -513,7 +513,7 @@ class _SettingsViewState extends State<SettingsView> {
                     CupertinoListTile(
                       leading: const Icon(CupertinoIcons.cloud, color: AppleMusicTheme.accent),
                       title: Text('Cuenta en la nube', style: TextStyle(color: primary)),
-                      additionalInfo: Text(CloudSyncController.I.signedIn ? 'Conectada' : 'Opcional'),
+                      additionalInfo: Text(CloudSyncController.I.signedIn ? (CloudSyncController.I.lastSync == null ? 'Conectada' : 'Sincronizada') : 'Opcional'),
                       trailing: const CupertinoListTileChevron(),
                       onTap: () => CloudAccountView.open(context),
                     ),

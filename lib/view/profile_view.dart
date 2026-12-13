@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import '../controller/cloud_sync_controller.dart';
+import '../app/pulso_services.dart';
+import 'widgets/tu_pulso_card.dart';
 import 'cloud_account_view.dart';
 import 'pulso/pulso_widgets.dart';
 
@@ -685,6 +687,26 @@ class _ProfileViewState extends State<ProfileView> {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          CupertinoListTile(
+            key: const Key('profile_tu_pulso_card'),
+            leading: const Icon(
+              CupertinoIcons.waveform_path_ecg,
+              color: AppleMusicTheme.accent,
+            ),
+            title: Text('Tu Pulso del mes', style: TextStyle(color: primary)),
+            additionalInfo: const Text('Compartir'),
+            trailing: const CupertinoListTileChevron(),
+            onTap: () => TuPulsoCardSheet.show(
+              context,
+              dataFor: PulsoServices.I.stats.cardFor,
+              userName: widget.profiles.activeProfile.name,
+            ),
+          ),
+          Container(
+            height: 0.5,
+            margin: const EdgeInsets.only(left: 56),
+            color: AppleMusicTheme.separator(context),
+          ),
           CupertinoListTile(
             leading: const Icon(
               CupertinoIcons.slider_horizontal_3,

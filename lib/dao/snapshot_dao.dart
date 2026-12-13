@@ -7,7 +7,9 @@ import '../app/pulso_brand.dart';
 import '../app/pulso_services.dart';
 import '../dto/playlist_dto.dart';
 import '../dto/taste_dto.dart';
+import 'dj_voice.dart';
 import 'playback_settings_dao.dart';
+import 'sync_merge.dart';
 import 'taste_dao.dart';
 import 'taste_signals_dao.dart';
 
@@ -19,7 +21,105 @@ import 'taste_signals_dao.dart';
 class SnapshotDao {
   SnapshotDao._();
 
-  static const int format = 1;
+  /// v1.0.14: formato 2 agrega «sections» con fecha (fusión por fecha).
+  static const int format = 2;
+
+  /// Secciones con fecha que viajan en la nube / respaldo.
+  static const List<String> sectionNames = ['taste_signals', 'taste', 'dj', 'audio'];
+
+  static Future<File> _stampsFile() async =>
+      File('${(await getApplicationSupportDirectory()).path}/pulso_sync_stamps.json');
+
+  static Future<SyncStamps> loadStamps(String profileId) async {
+    try {
+      final f = await _stampsFile();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map) return SyncStamps.fromJson(j[profileId]);
+      }
+    } catch (_) {}
+    return SyncStamps();
+  }
+
+  static Future<void> saveStamps(String profileId, SyncStamps stamps) async {
+    try {
+      final f = await _stampsFile();
+      Map<String, dynamic> all = {};
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map) all = Map<String, dynamic>.from(j);
+      }
+      all[profileId] = stamps.toJson();
+      await f.writeAsString(jsonEncode(all), flush: true);
+    } catch (_) {}
+  }
+
+  /// Datos actuales de cada sección (perfil activo).
+  static Future<Map<String, Object?>> localSections() async {
+    final s = PulsoServices.I;
+    Object? dj;
+    Object? taste;
+    try {
+      final f = await DjPrefs.file();
+      if (await f.exists()) dj = jsonDecode(await f.readAsString());
+    } catch (_) {}
+    try {
+      taste = (await TasteDao.load(s.profiles.activeProfileId))?.toJson();
+    } catch (_) {}
+    return {
+      'taste_signals': TasteSignals.I.toJson(),
+      'taste': taste,
+      'dj': dj,
+      'audio': s.player.equalizer.toJson(),
+    };
+  }
+
+  static Future<void> _applySection(String name, Object? data) async {
+    if (data is! Map) return;
+    final s = PulsoServices.I;
+    final m = Map<String, dynamic>.from(data);
+    switch (name) {
+      case 'taste_signals':
+        await TasteSignals.I.restoreFrom(m);
+      case 'taste':
+        await TasteDao.save(s.profiles.activeProfileId, TasteProfileDto.fromJson(m));
+      case 'dj':
+        await (await DjPrefs.file()).writeAsString(jsonEncode(m), flush: true);
+      case 'audio':
+        final dir = await getApplicationDocumentsDirectory();
+        await File('${dir.path}/apolo_equalizer.json').writeAsString(jsonEncode(m), flush: true);
+        await s.player.equalizer.reload();
+    }
+  }
+
+  /// Fusiona las secciones con fecha de [remote] con las locales.
+  /// Devuelve cuántas secciones cambiaron en el teléfono.
+  static Future<int> mergeSections(Map<String, dynamic> remote, {bool replace = false}) async {
+    final s = PulsoServices.I;
+    final pid = s.profiles.activeProfileId;
+    final stamps = await loadStamps(pid);
+    final local = await localSections();
+    var changed = 0;
+    for (final name in sectionNames) {
+      final rEnv = remote[name] is Map ? Map<String, dynamic>.from(remote[name] as Map) : null;
+      if (rEnv == null) continue;
+      final lStamp = stamps.touch(name, local[name]);
+      final lEnv = local[name] == null ? null : SyncMerge.envelope(local[name], lStamp.at);
+      final (data, winner) = replace
+          ? (rEnv['data'], SyncWinner.remote)
+          : SyncMerge.section(name, lEnv, rEnv);
+      if (winner == SyncWinner.local) continue;
+      if (SyncStamps.hashOf(data) == lStamp.hash) continue;
+      await _applySection(name, data);
+      changed++;
+      final at = winner == SyncWinner.remote
+          ? (SyncMerge.atOf(rEnv) ?? DateTime.now())
+          : DateTime.now();
+      stamps.adopt(name, data, at);
+    }
+    await saveStamps(pid, stamps);
+    return changed;
+  }
 
   static Future<Map<String, dynamic>> build() async {
     final s = PulsoServices.I;
@@ -32,6 +132,16 @@ class SnapshotDao {
       final f = File('${dir.path}/apolo_equalizer.json');
       if (await f.exists()) eq = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
       taste = (await TasteDao.load(profile.id))?.toJson();
+    } catch (_) {}
+    final stamps = await loadStamps(profile.id);
+    final sections = <String, dynamic>{};
+    try {
+      final local = await localSections();
+      for (final e in local.entries) {
+        if (e.value == null) continue;
+        sections[e.key] = SyncMerge.envelope(e.value, stamps.touch(e.key, e.value).at);
+      }
+      await saveStamps(profile.id, stamps);
     } catch (_) {}
     return {
       'app': PulsoBrand.appName,
@@ -47,6 +157,7 @@ class SnapshotDao {
         'playback': settings.toJson(),
         'equalizer': ?eq,
       },
+      'sections': sections,
     };
   }
 
@@ -76,12 +187,11 @@ class SnapshotDao {
     final pls = <LocalPlaylistDto>[];
     for (final m in (j['playlists'] as List? ?? const []).whereType<Map>()) {
       try {
-        final incoming = Map<String, dynamic>.from(m);
+        var incoming = Map<String, dynamic>.from(m);
         final mine = local[incoming['id']];
         if (!replace && mine != null) {
-          final mj = mine.toJson();
-          incoming['tracks'] = unionTracks(mj['tracks'] as List, incoming['tracks'] as List? ?? const []);
-          incoming['name'] = mj['name'];
+          // v1.0.14: fusión por fecha (nombre del más reciente, canciones unidas).
+          incoming = SyncMerge.playlists([mine.toJson()], [incoming]).first;
         }
         pls.add(LocalPlaylistDto.fromJson(incoming));
       } catch (_) {}
@@ -89,10 +199,16 @@ class SnapshotDao {
     final nPl = await s.playlists.mergeImported(pls);
     final nHist = await s.history.restoreEntries(j['history'] as List? ?? const []);
     if (j['stats'] is Map) await s.stats.restoreFrom(Map<String, dynamic>.from(j['stats'] as Map));
-    if (j['taste_signals'] is Map) {
+    final sections = j['sections'];
+    final hasSections = sections is Map && sections.isNotEmpty;
+    if (hasSections) {
+      // v1.0.14: gustos, Me gusta, «No encaja aquí», DJ y audio por fecha.
+      await mergeSections(Map<String, dynamic>.from(sections), replace: replace);
+    }
+    if (!hasSections && j['taste_signals'] is Map) {
       await TasteSignals.I.restoreFrom(Map<String, dynamic>.from(j['taste_signals'] as Map));
     }
-    if (j['taste'] is Map && (replace || await TasteDao.load(s.profiles.activeProfileId) == null)) {
+    if (!hasSections && j['taste'] is Map && (replace || await TasteDao.load(s.profiles.activeProfileId) == null)) {
       await TasteDao.save(
         s.profiles.activeProfileId,
         TasteProfileDto.fromJson(Map<String, dynamic>.from(j['taste'] as Map)),

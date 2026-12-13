@@ -15,6 +15,11 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   /// System equalizer attached to the player (Android only).
   final AndroidEqualizer equalizer = AndroidEqualizer();
 
+  /// v1.0.14 · Normalización de volumen (LoudnessEnhancer de Android). Va en
+  /// el mismo pipeline del reproductor, así que también suena en Android
+  /// Auto sin la app abierta.
+  final AndroidLoudnessEnhancer loudness = AndroidLoudnessEnhancer();
+
   /// iOS: start as soon as AVPlayer can play instead of waiting to buffer
   /// a large chunk first (that wait made every song take seconds to begin).
   static const AudioLoadConfiguration loadConfiguration =
@@ -27,7 +32,7 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   late final AudioPlayer player = AudioPlayer(
     audioLoadConfiguration: loadConfiguration,
     audioPipeline: AudioPipeline(
-      androidAudioEffects: Platform.isAndroid ? [equalizer] : const [],
+      androidAudioEffects: Platform.isAndroid ? [loudness, equalizer] : const [],
     ),
   );
 
@@ -115,6 +120,9 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     MediaAction.prepareFromSearch,
     MediaAction.playFromMediaId,
     MediaAction.skipToQueueItem,
+    // v1.0.14: aleatorio y repetir de la pantalla de bloqueo / notificación.
+    MediaAction.setShuffleMode,
+    MediaAction.setRepeatMode,
   };
 
   @override
@@ -365,6 +373,48 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     await onSkipToQueueItem?.call(index);
   }
 
+  // ------------------- v1.0.14 · controles fuera de la app (bloqueo/notif.)
+
+  /// «Play» desde fuera de la app cuando el reproductor quedó sin canción
+  /// cargada (idle: tras un error, un stop o que Android liberó el audio).
+  /// La app lo conecta con PlayerController.playFromSystem.
+  Future<void> Function()? onPlayRequest;
+
+  /// Botón aleatorio (pantalla de bloqueo, notificación, Bluetooth, Auto).
+  Future<void> Function(bool enabled)? onSetShuffle;
+
+  /// Botón repetir (fuera de la app).
+  Future<void> Function(AudioServiceRepeatMode mode)? onSetRepeat;
+
+  bool _shuffle = false;
+  AudioServiceRepeatMode _repeat = AudioServiceRepeatMode.none;
+  bool get shuffleEnabled => _shuffle;
+  AudioServiceRepeatMode get repeatMode => _repeat;
+
+  /// La app avisa el estado real de aleatorio / repetir para el ícono.
+  void setShuffleState(bool value, {AudioServiceRepeatMode? repeat}) {
+    final r = repeat ?? _repeat;
+    if (_shuffle == value && _repeat == r) return;
+    _shuffle = value;
+    _repeat = r;
+    _broadcastState(player.playbackEvent);
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    final on = shuffleMode != AudioServiceShuffleMode.none;
+    _shuffle = on;
+    _broadcastState(player.playbackEvent);
+    await onSetShuffle?.call(on);
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    _repeat = repeatMode;
+    _broadcastState(player.playbackEvent);
+    await onSetRepeat?.call(repeatMode);
+  }
+
   /// Star button in the notification / lock screen: adds or removes the
   /// current song from "Favoritos".
   Future<void> Function()? onToggleFavorite;
@@ -552,6 +602,8 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
           speed: player.speed,
           // v1.0.13: la cola publicada siempre empieza en la actual.
           queueIndex: _queuePublished ? 0 : (event.currentIndex ?? 0),
+          shuffleMode: _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+          repeatMode: _repeat,
         ),
       );
     } catch (_) {}
@@ -559,6 +611,13 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    // v1.0.14: sin canción cargada, player.play() no hacía nada (el botón
+    // de la notificación / pantalla de bloqueo parecía muerto).
+    final req = onPlayRequest;
+    if (req != null && player.processingState == ProcessingState.idle) {
+      await req();
+      return;
+    }
     unawaited(player.play());
   }
 

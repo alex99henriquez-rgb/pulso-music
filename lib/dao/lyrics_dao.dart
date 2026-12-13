@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 
 import '../dto/lyrics_dto.dart';
 import '../dto/track_dto.dart';
+import 'lrclib_client.dart';
 import 'ytm_dao.dart';
 
 /// Multi-provider synced lyrics, parsers (TTML, Enhanced LRC, LRC, Plain),
@@ -24,13 +25,24 @@ class LyricsDao {
   final http.Client _http;
   final YtmDao _ytm;
   final Map<String, LyricsSetDto> _memoryCache = {};
+  final LrclibClient _lrclib;
+  final LyricsDiskCache _disk;
 
-  LyricsDao(this._ytm, {http.Client? client}) : _http = client ?? http.Client();
+  LyricsDao(this._ytm, {http.Client? client, LyricsDiskCache? diskCache})
+      : _http = client ?? http.Client(),
+        _lrclib = LrclibClient(client),
+        _disk = diskCache ?? LyricsDiskCache();
 
   /// Fetches lyrics in parallel from Unison, LRCLib, and YouTube Music's Lyrics tab.
   Future<LyricsSetDto> fetchLyrics(TrackDto track) async {
     final cached = _memoryCache[track.id];
     if (cached != null) return cached;
+    // v1.0.14: caché en disco (sin internet también hay letra).
+    final disk = await _disk.read(track.id);
+    if (disk != null && !disk.$2) {
+      _memoryCache[track.id] = disk.$1;
+      return disk.$1;
+    }
 
     final (bareSong, mainArtist) = YtmDao.lyricsNames(track);
     final durationSec = track.durationSeconds ?? 0;
@@ -45,8 +57,9 @@ class LyricsDao {
         durationSec: durationSec,
       ).catchError((_) => <LyricsDto>[]),
       _fetchLrcLib(
-        bareSong: bareSong,
-        mainArtist: mainArtist,
+        bareSong: bareSong.isNotEmpty ? bareSong : track.title,
+        mainArtist: mainArtist.isNotEmpty ? mainArtist : track.artistLine,
+        album: track.album?.name,
         durationSec: durationSec,
       ).catchError((_) => <LyricsDto>[]),
       if (track.isLocal)
@@ -65,6 +78,11 @@ class LyricsDao {
     final set = LyricsSetDto(sources: all);
     if (!set.isEmpty) {
       _memoryCache[track.id] = set;
+      await _disk.write(track.id, set);
+    } else if (disk != null) {
+      // Sin red: la copia vieja del disco es mejor que nada.
+      _memoryCache[track.id] = disk.$1;
+      return disk.$1;
     }
     return set;
   }
@@ -150,44 +168,23 @@ class LyricsDao {
   Future<List<LyricsDto>> _fetchLrcLib({
     required String bareSong,
     required String mainArtist,
+    String? album,
     required int durationSec,
   }) async {
-    if (bareSong.isEmpty || mainArtist.isEmpty) return const [];
-    final uri = Uri.parse(lrclibSearch).replace(queryParameters: {
-      'track_name': bareSong,
-      'artist_name': mainArtist,
-    });
-    final resp = await _http.get(
-      uri,
-      headers: const {'User-Agent': 'apple_ytm/1.0 (https://github.com/grapedjuice/ytm-rs)'},
-    ).timeout(const Duration(seconds: 10));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) return const [];
-
-    final hits = (jsonDecode(resp.body) as List<dynamic>).whereType<Map<String, dynamic>>();
-    final durMs = durationSec * 1000;
-
-    Map<String, dynamic>? best;
-    int bestDiff = 1 << 30;
-    bool bestHasSynced = false;
-
-    for (final h in hits) {
-      if (h['instrumental'] == true) continue;
-      final d = ((h['duration'] as num?)?.toDouble() ?? 0.0) * 1000.0;
-      final diff = durMs > 0 ? (d.round() - durMs).abs() : 0;
-      if (durMs > 0 && diff > 3000) continue;
-
-      final hasSynced = ((h['syncedLyrics'] as String?) ?? '').trim().isNotEmpty;
-      final better = best == null ||
-          (hasSynced && !bestHasSynced) ||
-          (hasSynced == bestHasSynced && diff < bestDiff);
-      if (better) {
-        best = h;
-        bestDiff = diff;
-        bestHasSynced = hasSynced;
-      }
-    }
-
+    if (bareSong.isEmpty) return const [];
+    final best = await _lrclib.find(
+      rawTitle: bareSong,
+      rawArtist: mainArtist,
+      album: album,
+      durationSec: durationSec,
+    );
     if (best == null) return const [];
+    return lrclibToLyrics(best, durationSec);
+  }
+
+  /// v1.0.14 · Respuesta de lrclib → letras (sincronizada y/o simple).
+  static List<LyricsDto> lrclibToLyrics(Map<String, dynamic> best, int durationSec) {
+    final durMs = durationSec * 1000;
     final out = <LyricsDto>[];
     final synced = (best['syncedLyrics'] as String?)?.trim() ?? '';
     final plain = (best['plainLyrics'] as String?)?.trim() ?? '';

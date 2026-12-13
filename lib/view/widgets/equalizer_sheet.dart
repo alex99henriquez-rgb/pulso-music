@@ -96,9 +96,11 @@ class EqualizerSheet extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  _NormalizeRow(eq: eq),
                   const SizedBox(height: 14),
                   const Text(
-                    'Se aplica a todas las canciones. Los ajustes se guardan en tu respaldo.',
+                    'Se aplica a todas las canciones (también en Android Auto). Los ajustes se guardan en tu respaldo.',
                     style: TextStyle(color: AppleMusicTheme.labelTertiaryDark, fontSize: 12),
                   ),
                 ],
@@ -138,6 +140,68 @@ class EqualizerSheet extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// v1.0.14 · Normalización de volumen: interruptor + nivel.
+class _NormalizeRow extends StatelessWidget {
+  final EqualizerController eq;
+  const _NormalizeRow({required this.eq});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+      decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Normalizar volumen', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+                    SizedBox(height: 2),
+                    Text('Todas las canciones al mismo nivel',
+                        style: TextStyle(color: AppleMusicTheme.labelSecondaryDark, fontSize: 12.5)),
+                  ],
+                ),
+              ),
+              CupertinoSwitch(
+                key: const Key('eq_normalize_switch'),
+                value: eq.normalize,
+                activeTrackColor: AppleMusicTheme.accent,
+                onChanged: (v) {
+                  HapticFeedback.selectionClick();
+                  eq.setNormalize(v);
+                },
+              ),
+            ],
+          ),
+          if (eq.normalize) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<NormalizeLevel>(
+                groupValue: eq.normalizeLevel,
+                children: {
+                  for (final l in NormalizeLevel.values)
+                    l: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(l.label, style: const TextStyle(color: CupertinoColors.white, fontSize: 13)),
+                    ),
+                },
+                onValueChanged: (l) {
+                  if (l != null) eq.setNormalizeLevel(l);
+                },
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

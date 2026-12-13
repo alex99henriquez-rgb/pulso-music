@@ -165,6 +165,12 @@ class _CloudAccountViewState extends State<CloudAccountView> {
       ];
 
   List<Widget> _signedIn(BuildContext context) => [
+        Text('Última sincronización: ${_fmt(cloud.lastSync)}',
+            key: const Key('cloud_last_sync'),
+            style: const TextStyle(color: CupertinoColors.white, fontWeight: FontWeight.w600)),
+        if (cloud.serverUp == false)
+          const Text('Servidor no disponible: tus datos siguen seguros en el teléfono.',
+              style: TextStyle(color: Color(0xFFFF9F0A), fontSize: 13)),
         Text('Última subida: ${_fmt(cloud.lastUpload)}', style: const TextStyle(color: Color(0xCCFFFFFF))),
         Text(
           'En la nube: ${cloud.remoteUpdated == null ? 'vacío' : '${_fmt(cloud.remoteUpdated)} · ${(cloud.remoteSize / 1024).toStringAsFixed(0)} KB'}',

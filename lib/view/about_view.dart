@@ -56,9 +56,6 @@ class AboutView extends StatefulWidget {
 }
 
 class _AboutViewState extends State<AboutView> {
-  static const String _ytmRsRepoUrl = 'https://github.com/grapedjuice/ytm-rs';
-  static const String _gplUrl = 'https://www.gnu.org/licenses/gpl-3.0.html';
-
   bool _checkingUpdate = false;
   bool _backingUp = false;
   String? _updateStatus;
@@ -325,40 +322,6 @@ class _AboutViewState extends State<AboutView> {
               ),
             ],
           ),
-          CupertinoListSection.insetGrouped(
-            backgroundColor: bg,
-            header: header('CRÉDITOS Y LICENCIA'),
-            children: [
-              tile(
-                icon: CupertinoIcons.chevron_left_slash_chevron_right,
-                title: 'Código fuente de Pulso Music',
-                subtitle: PulsoBrand.repoUrl.replaceFirst('https://', ''),
-                onTap: () => _open(PulsoBrand.repoUrl),
-              ),
-              tile(
-                icon: CupertinoIcons.heart_fill,
-                title: 'Basado en ${PulsoBrand.baseProjectName}',
-                subtitle: 'Proyecto de ${PulsoBrand.baseProjectAuthor} (GPL-3.0). '
-                    'Pulso Music es una versión modificada y rediseñada.',
-                onTap: () => _open(PulsoBrand.baseProjectUrl),
-                color: PulsoBrand.coral,
-              ),
-              tile(
-                icon: CupertinoIcons.cube_box_fill,
-                title: 'ytm-rs',
-                subtitle: 'Backend de referencia de YouTube Music (grapedjuice y comunidad, GPL-3.0)',
-                onTap: () => _open(_ytmRsRepoUrl),
-                color: PulsoBrand.violet,
-              ),
-              tile(
-                icon: CupertinoIcons.doc_plaintext,
-                title: 'Licencia GNU GPL v3.0',
-                subtitle: 'Eres libre de usar, estudiar, compartir y modificar este software.',
-                onTap: () => _open(_gplUrl),
-                color: const Color(0xFF8E8E93),
-              ),
-            ],
-          ),
           const SizedBox(height: 12),
           Text(
             'Pulso Music · Nexo Digital\nLa música se reproduce desde YouTube Music. '
@@ -366,7 +329,117 @@ class _AboutViewState extends State<AboutView> {
             textAlign: TextAlign.center,
             style: TextStyle(color: tertiary, fontSize: 11.5, height: 1.4),
           ),
+          // v1.0.14: créditos y licencia GPL-3.0 en un enlace discreto.
+          Center(
+            child: CupertinoButton(
+              key: const Key('about_licenses_link'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              minimumSize: const Size(0, 28),
+              onPressed: () => PulsoLicensesSheet.show(context),
+              child: Text(
+                'Licencias',
+                style: TextStyle(
+                  color: tertiary,
+                  fontSize: 11.5,
+                  decoration: TextDecoration.underline,
+                  decorationColor: tertiary,
+                ),
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// v1.0.14 · Créditos y licencia (GPL-3.0) en una hoja: misma información
+/// que antes ocupaba un bloque grande en «Información».
+class PulsoLicensesSheet extends StatelessWidget {
+  const PulsoLicensesSheet({super.key});
+
+  static const String ytmRsRepoUrl = 'https://github.com/grapedjuice/ytm-rs';
+  static const String gplUrl = 'https://www.gnu.org/licenses/gpl-3.0.html';
+
+  static Future<void> show(BuildContext context) => showCupertinoModalPopup<void>(
+        context: context,
+        builder: (_) => const PulsoLicensesSheet(),
+      );
+
+  static Future<void> _open(String url) async {
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(IconData, String, String, String)>[
+      (
+        CupertinoIcons.chevron_left_slash_chevron_right,
+        'Código fuente de Pulso Music',
+        PulsoBrand.repoUrl.replaceFirst('https://', ''),
+        PulsoBrand.repoUrl,
+      ),
+      (
+        CupertinoIcons.heart_fill,
+        'Basado en ${PulsoBrand.baseProjectName}',
+        'Proyecto de ${PulsoBrand.baseProjectAuthor} (GPL-3.0). '
+            'Pulso Music es una versión modificada y rediseñada.',
+        PulsoBrand.baseProjectUrl,
+      ),
+      (
+        CupertinoIcons.cube_box_fill,
+        'ytm-rs',
+        'Backend de referencia de YouTube Music (grapedjuice y comunidad, GPL-3.0)',
+        ytmRsRepoUrl,
+      ),
+      (
+        CupertinoIcons.doc_plaintext,
+        'Licencia GNU GPL v3.0',
+        'Eres libre de usar, estudiar, compartir y modificar este software.',
+        gplUrl,
+      ),
+    ];
+    return CupertinoActionSheet(
+      title: const Text('Créditos y licencia'),
+      message: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final it in items)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              onPressed: () => _open(it.$4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(it.$1, size: 20, color: AppleMusicTheme.accent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(it.$2,
+                            style: TextStyle(
+                                color: AppleMusicTheme.labelPrimary(context),
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(it.$3,
+                            style: TextStyle(
+                                color: AppleMusicTheme.labelSecondary(context), fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+      cancelButton: CupertinoActionSheetAction(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cerrar'),
       ),
     );
   }

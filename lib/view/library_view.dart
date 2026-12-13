@@ -1,5 +1,6 @@
 import '../app/pulso_services.dart';
 import '../dao/taste_signals_dao.dart';
+import '../dao/playlist_share.dart';
 import 'tu_pulso_view.dart';
 import 'ytm_account_view.dart';
 import 'package:flutter/cupertino.dart';
@@ -568,6 +569,13 @@ void showLibraryAddSheet(
             openImport(ImportSource.text);
           },
           child: const Text('Importar lista de texto'),
+        ),
+        CupertinoActionSheetAction(
+          onPressed: () {
+            Navigator.pop(ctx);
+            importSharedPlaylist(context, playlists);
+          },
+          child: const Text('Importar playlist compartida'),
         ),
         CupertinoActionSheetAction(
           onPressed: () {
@@ -1384,4 +1392,63 @@ class _EmptyMessage extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// v1.0.14 · Importa una playlist compartida desde Pulso (mensaje con código
+/// «PULSO-PL1:…»): primero mira el portapapeles; si no, pide pegarlo.
+Future<void> importSharedPlaylist(BuildContext context, PlaylistController playlists) async {
+  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+  var shared = PlaylistShare.decode(clip);
+  if (shared == null) {
+    if (!context.mounted) return;
+    final ctrl = TextEditingController();
+    final text = await showCupertinoDialog<String>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Importar playlist compartida'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: CupertinoTextField(
+            controller: ctrl,
+            placeholder: 'Pega aquí el mensaje que te enviaron',
+            maxLines: 4,
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Importar'),
+          ),
+        ],
+      ),
+    );
+    if (text == null) return;
+    shared = PlaylistShare.decode(text);
+  }
+  if (!context.mounted) return;
+  if (shared == null) {
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('No se encontró una playlist'),
+        content: const Text('El mensaje debe incluir el código «PULSO-PL1:…» que genera «Compartir playlist».'),
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+    return;
+  }
+  final pl = PlaylistShare.toPlaylist(shared);
+  await playlists.mergeImported([pl]);
+  if (!context.mounted) return;
+  await showCupertinoDialog<void>(
+    context: context,
+    builder: (ctx) => CupertinoAlertDialog(
+      title: const Text('Playlist importada'),
+      content: Text('«${pl.name}» · ${pl.tracks.length} canciones ya está en tu Biblioteca.'),
+      actions: [CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ),
+  );
 }

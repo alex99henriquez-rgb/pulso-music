@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
 import '../app/pulso_brand.dart';
+import 'widgets/tu_pulso_card.dart';
 import '../app/pulso_services.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dto/track_dto.dart';
@@ -24,9 +25,19 @@ class TuPulsoView extends StatelessWidget {
     final s = PulsoServices.I;
     return CupertinoPageScaffold(
       backgroundColor: PulsoBrand.base,
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('Tu Pulso'),
-        backgroundColor: Color(0xD90E0E16),
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('Tu Pulso'),
+        backgroundColor: const Color(0xD90E0E16),
+        // v1.0.14: tarjeta mensual para compartir.
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () => TuPulsoCardSheet.show(
+            context,
+            dataFor: PulsoServices.I.stats.cardFor,
+            userName: PulsoServices.I.profiles.activeProfile.name,
+          ),
+          child: const Icon(CupertinoIcons.square_arrow_up, size: 22),
+        ),
       ),
       child: SafeArea(
         bottom: false,

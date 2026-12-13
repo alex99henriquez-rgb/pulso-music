@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_session/audio_session.dart';
+import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -118,7 +119,14 @@ class PlayerController extends ChangeNotifier {
   String? _error;
   String? _statusHint;
   ArtPaletteDto _palette = ArtPaletteDto.fallback;
-  ResolvedAudioDto? _currentStream;
+  ResolvedAudioDto? _currentStreamField;
+  ResolvedAudioDto? get _currentStream => _currentStreamField;
+
+  /// v1.0.14: cada canción resuelta ajusta la normalización de volumen.
+  set _currentStream(ResolvedAudioDto? v) {
+    _currentStreamField = v;
+    if (v != null) equalizer.setTrackLoudness(v.loudnessDb);
+  }
   ActiveCollectionContext? _activeCollection;
   int _playGeneration = 0;
   int _completedGeneration = -1;
@@ -151,6 +159,7 @@ class PlayerController extends ChangeNotifier {
   /// Android system equalizer applied to everything Apolo plays.
   late final EqualizerController equalizer = EqualizerController(
     _audioHandler.equalizer,
+    _audioHandler.loudness,
   );
 
   Duration _position = Duration.zero;
@@ -172,6 +181,20 @@ class PlayerController extends ChangeNotifier {
     unawaited(_loadSettings());
     _audioHandler.onSkipNext = skipNext;
     _audioHandler.onSkipPrevious = skipPrevious;
+    // v1.0.14: play / aleatorio / repetir desde la pantalla de bloqueo.
+    _audioHandler.onPlayRequest = playFromSystem;
+    _audioHandler.onSetShuffle = (on) async {
+      if (_shuffle != on) toggleShuffle();
+    };
+    _audioHandler.onSetRepeat = (mode) async {
+      _repeat = switch (mode) {
+        AudioServiceRepeatMode.none => PlaybackRepeatMode.off,
+        AudioServiceRepeatMode.one => PlaybackRepeatMode.one,
+        _ => PlaybackRepeatMode.all,
+      };
+      _publishModes();
+      notifyListeners();
+    };
     _initAudioSession();
     _subs.add(
       _player.positionStream.listen((pos) {
@@ -920,7 +943,34 @@ class PlayerController extends ChangeNotifier {
   void toggleShuffle() {
     _shuffle = !_shuffle;
     _pickShuffleNext();
+    _publishModes();
     notifyListeners();
+  }
+
+  /// v1.0.14: aleatorio / repetir visibles en la notificación y el bloqueo.
+  void _publishModes() {
+    _audioHandler.setShuffleState(
+      _shuffle,
+      repeat: switch (_repeat) {
+        PlaybackRepeatMode.off => AudioServiceRepeatMode.none,
+        PlaybackRepeatMode.all => AudioServiceRepeatMode.all,
+        _ => AudioServiceRepeatMode.one,
+      },
+    );
+  }
+
+  /// v1.0.14 · «Play» desde fuera de la app con el reproductor vacío (idle):
+  /// vuelve a cargar la canción actual en vez de no hacer nada.
+  Future<void> playFromSystem() async {
+    if (_currentIndex < 0 || _currentIndex >= _queue.length) {
+      unawaited(_player.play().catchError((_) {}));
+      return;
+    }
+    if (_player.processingState == ProcessingState.idle) {
+      await _loadAndPlayCurrent();
+    } else {
+      unawaited(_player.play().catchError((_) {}));
+    }
   }
 
   void cycleRepeat() {
@@ -930,6 +980,7 @@ class PlayerController extends ChangeNotifier {
       PlaybackRepeatMode.once => PlaybackRepeatMode.one,
       PlaybackRepeatMode.one => PlaybackRepeatMode.off,
     };
+    _publishModes();
     notifyListeners();
   }
 

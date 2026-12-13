@@ -17,30 +17,76 @@ class EqPreset {
   const EqPreset(this.id, this.name, this.gainsDb);
 }
 
+/// v1.0.14 · Nivel de la normalización de volumen.
+enum NormalizeLevel {
+  suave('Suave', 2, 1),
+  equilibrado('Equilibrado', 4, 2),
+  carro('Carro', 6, 3);
+
+  final String label;
+
+  /// Nivel objetivo (escala loudnessDb de YouTube; 0 = referencia).
+  final double targetDb;
+
+  /// Ganancia cuando la canción no trae su sonoridad (descargas viejas).
+  final double fallbackDb;
+  const NormalizeLevel(this.label, this.targetDb, this.fallbackDb);
+
+  static NormalizeLevel parse(String? id) =>
+      NormalizeLevel.values.where((l) => l.name == id).firstOrNull ?? NormalizeLevel.equilibrado;
+}
+
+/// v1.0.14 · Normalización por pista: con la sonoridad que reporta YouTube
+/// ([loudnessDb]: positivo = más fuerte que la referencia) calcula la
+/// ganancia del LoudnessEnhancer de Android para que todas las canciones
+/// suenen parejas (sube las bajas; baja un poco las muy fuertes). El
+/// limitador del efecto evita saturar.
+class LoudnessPolicy {
+  LoudnessPolicy._();
+  static const double minGainDb = -4;
+  static const double maxGainDb = 8;
+
+  static double gainFor(double? loudnessDb, NormalizeLevel level, {bool enabled = true}) {
+    if (!enabled) return 0;
+    if (loudnessDb == null || loudnessDb.isNaN) return level.fallbackDb;
+    final g = level.targetDb - loudnessDb;
+    return g.clamp(minGainDb, maxGainDb).toDouble();
+  }
+}
+
 /// Equalizer on top of Android's system effect. The UI always shows five
 /// bands ([referenceHz]); each device band (count and frequencies vary by
 /// phone) gets the curve interpolated at its centre frequency.
 class EqualizerController extends ChangeNotifier {
   final AndroidEqualizer _eq;
 
-  EqualizerController(this._eq);
+  /// v1.0.14 · Efecto de sonoridad (normalización); null = sin normalizar.
+  final AndroidLoudnessEnhancer? _loud;
+
+  EqualizerController(this._eq, [this._loud]);
 
   static const List<double> referenceHz = [60, 230, 910, 3600, 14000];
   static const List<String> referenceLabels = ['60', '230', '910', '3.6k', '14k'];
   static const double _limitDb = 12;
 
+  /// v1.0.14 · Presets de la Entrega 2 (+ «Personalizado»).
   static const List<EqPreset> presets = [
-    EqPreset('plano', 'Plano', [0, 0, 0, 0, 0]),
-    EqPreset('graves', 'Más graves', [6, 4, 0, 0, 0]),
-    EqPreset('urbano', 'Urbano', [5, 3, -1, 1, 2]),
+    EqPreset('plano', 'Plana', [0, 0, 0, 0, 0]),
+    EqPreset('carro', 'Carro', [4, 2, -1, 2, 3]),
+    EqPreset('graves', 'Bajo potente', [7, 4, 0, -1, 1]),
+    EqPreset('urbano', 'Urbano / Reggaetón', [5, 3, -1, 1, 2]),
     EqPreset('pop', 'Pop', [-1, 2, 3, 1, -1]),
     EqPreset('rock', 'Rock', [4, 2, -1, 2, 4]),
-    EqPreset('electronica', 'Electrónica', [5, 2, 0, 2, 4]),
-    EqPreset('acustico', 'Acústico', [3, 1, 1, 2, 2]),
-    EqPreset('voz', 'Voz', [-2, 0, 3, 3, 1]),
-    EqPreset('agudos', 'Más agudos', [0, 0, 0, 3, 5]),
-    EqPreset('noche', 'Noche', [-1, 0, 1, 0, -3]),
+    EqPreset('acustico', 'Vocal / Acústico', [-1, 1, 3, 3, 2]),
   ];
+
+  /// Ids de versiones anteriores → preset actual.
+  static const Map<String, String> legacyIds = {
+    'voz': 'acustico',
+    'electronica': 'urbano',
+    'agudos': 'pop',
+    'noche': 'plano',
+  };
   static const String customId = 'personalizado';
 
   bool _enabled = false;
@@ -48,6 +94,70 @@ class EqualizerController extends ChangeNotifier {
   List<double> _custom = List.filled(5, 0);
   AndroidEqualizerParameters? _params;
   bool _loaded = false;
+  bool _normalize = true;
+  NormalizeLevel _level = NormalizeLevel.equilibrado;
+  double? _trackLoudness;
+  bool _loudEnabledApplied = false;
+
+  bool get normalize => _normalize;
+  NormalizeLevel get normalizeLevel => _level;
+
+  /// Ganancia de normalización para la canción actual (dB).
+  double get normalizeGainDb => LoudnessPolicy.gainFor(_trackLoudness, _level, enabled: _normalize);
+
+  /// Estado serializable (archivo, respaldo y nube).
+  Map<String, dynamic> toJson() => {
+        'enabled': _enabled,
+        'preset': _presetId,
+        'custom': _custom,
+        'normalize': _normalize,
+        'normalize_level': _level.name,
+      };
+
+  /// Aplica un estado guardado (archivo o nube).
+  void applyJson(Map<String, dynamic> data) {
+    _enabled = data['enabled'] == true;
+    final raw = (data['preset'] as String?) ?? 'plano';
+    final id = legacyIds[raw] ?? raw;
+    _presetId = (id == customId || presets.any((p) => p.id == id)) ? id : 'plano';
+    final c = (data['custom'] as List?)?.map((e) => (e as num).toDouble()).toList();
+    if (c != null && c.length == 5) _custom = c;
+    if (data['normalize'] is bool) _normalize = data['normalize'] as bool;
+    _level = NormalizeLevel.parse(data['normalize_level'] as String?);
+    notifyListeners();
+  }
+
+  Future<void> setNormalize(bool value) async {
+    _normalize = value;
+    notifyListeners();
+    _applyLoudness();
+    _save();
+  }
+
+  void setNormalizeLevel(NormalizeLevel level) {
+    _level = level;
+    notifyListeners();
+    _applyLoudness();
+    _save();
+  }
+
+  /// La llama el reproductor al resolver cada canción.
+  void setTrackLoudness(double? loudnessDb) {
+    _trackLoudness = loudnessDb;
+    _applyLoudness();
+  }
+
+  void _applyLoudness() {
+    final loud = _loud;
+    if (!supported || loud == null) return;
+    final gain = normalizeGainDb;
+    final on = _normalize && gain != 0;
+    if (on != _loudEnabledApplied) {
+      _loudEnabledApplied = on;
+      unawaited(loud.setEnabled(on).catchError((_) {}));
+    }
+    if (on) unawaited(loud.setTargetGain(gain).catchError((_) {}));
+  }
 
   bool get supported => Platform.isAndroid;
   bool get enabled => _enabled;
@@ -71,6 +181,7 @@ class EqualizerController extends ChangeNotifier {
     await _load();
     if (!supported) return;
     unawaited(_safeEnable(_enabled));
+    _applyLoudness();
     // Band info arrives once the player is active (first song loaded).
     unawaited(_eq.parameters.then((p) {
       _params = p;
@@ -85,6 +196,14 @@ class EqualizerController extends ChangeNotifier {
     if (supported) await _safeEnable(value);
     _apply();
     _save();
+  }
+
+  /// Recarga el archivo (tras restaurar desde la nube o un respaldo).
+  Future<void> reload() async {
+    _loaded = false;
+    await _load();
+    _apply();
+    _applyLoudness();
   }
 
   void selectPreset(String id) {
@@ -171,22 +290,14 @@ class EqualizerController extends ChangeNotifier {
       final f = await _file();
       if (!await f.exists()) return;
       final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      _enabled = data['enabled'] == true;
-      _presetId = (data['preset'] as String?) ?? 'plano';
-      final c = (data['custom'] as List?)?.map((e) => (e as num).toDouble()).toList();
-      if (c != null && c.length == 5) _custom = c;
-      notifyListeners();
+      applyJson(data);
     } catch (_) {}
   }
 
   Future<void> _save() async {
     try {
       final f = await _file();
-      await f.writeAsString(jsonEncode({
-        'enabled': _enabled,
-        'preset': _presetId,
-        'custom': _custom,
-      }));
+      await f.writeAsString(jsonEncode(toJson()));
       BackupDao.scheduleBackup(reason: 'equalizer');
     } catch (_) {}
   }

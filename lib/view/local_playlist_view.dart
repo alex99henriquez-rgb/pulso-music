@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import '../dao/playlist_share.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/apple_music_theme.dart';
 import '../controller/download_controller.dart';
@@ -464,6 +466,20 @@ class _LocalPlaylistViewState extends State<LocalPlaylistView> {
       builder: (ctx) => CupertinoActionSheet(
         title: Text(currentName),
         actions: [
+          if (pl != null && pl.tracks.isNotEmpty)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.pop(ctx);
+                // v1.0.14: resumen + código importable en Pulso.
+                final box = context.findRenderObject() as RenderBox?;
+                SharePlus.instance.share(ShareParams(
+                  text: PlaylistShare.shareText(pl.name, pl.tracks),
+                  subject: 'Playlist «${pl.name}» · Pulso Music',
+                  sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+                ));
+              },
+              child: const Text('Compartir playlist'),
+            ),
           if (widget.ytmDao != null)
             CupertinoActionSheetAction(
               onPressed: () {

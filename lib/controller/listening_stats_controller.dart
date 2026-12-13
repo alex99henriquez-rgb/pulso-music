@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/monthly_pulse.dart';
+
 import '../dao/track_dedupe.dart';
 import '../dto/track_dto.dart';
 import 'player_controller.dart';
@@ -55,6 +57,13 @@ class ListeningStatsController extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> _tracks = {}; // id -> {t, s, p, last}
   final Map<String, List<int>> _artists = {}; // nombre -> [segundos, plays]
   DateTime? _since;
+
+  /// v1.0.14: escucha por mes (tarjeta «Tu Pulso»).
+  final MonthlyPulseLog months = MonthlyPulseLog();
+
+  /// Tarjeta del mes de [month] (mes actual o anterior).
+  TuPulsoCardData cardFor(DateTime month) =>
+      TuPulsoCardData.build(months.months[MonthlyPulseLog.keyOf(month)], month);
 
   String? _sessionTrackId;
   int _sessionSeconds = 0;
@@ -111,6 +120,7 @@ class ListeningStatsController extends ChangeNotifier {
       _sessionCounted = true;
       entry['p'] = ((entry['p'] as num?)?.toInt() ?? 0) + 1;
     }
+    months.tick(track, now, countPlay: countNow);
     for (final a in track.artists) {
       final name = a.name.trim();
       if (name.isEmpty) continue;
@@ -285,9 +295,11 @@ class ListeningStatsController extends ChangeNotifier {
     'days': _daySeconds,
     'tracks': _tracks,
     'artists': _artists,
+    'months': months.toJson(),
   };
 
   void _fromJson(Map<String, dynamic> j) {
+    months.load(j['months']);
     _totalSeconds = (j['total'] as num?)?.toInt() ?? 0;
     _since = DateTime.tryParse(j['since'] as String? ?? '');
     final days = j['days'];
@@ -327,6 +339,7 @@ class ListeningStatsController extends ChangeNotifier {
     _daySeconds.clear();
     _tracks.clear();
     _artists.clear();
+    months.months.clear();
     _sessionTrackId = null;
   }
 

@@ -62,9 +62,10 @@ void main() {
     ListeningContext.clear();
   });
 
-  test('versión 1.0.13 (24) en app_version.dart', () {
-    expect(kPulsoVersion, '1.0.13');
-    expect(kPulsoVersionCode, 24);
+  test('versión 1.0.13 (24) o posterior en app_version.dart', () {
+    // v1.0.14 subió la versión; la prueba exacta vive en pulso_v1014_test.
+    expect(kPulsoVersionCode, greaterThanOrEqualTo(24));
+    expect(kPulsoVersion.compareTo('1.0.13') >= 0, isTrue);
   });
 
   // ------------------------------------------------ 1. Onboarding rápido
