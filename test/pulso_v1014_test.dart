@@ -34,10 +34,9 @@ TrackDto _t(String id, String title, String artist, {int dur = 200}) => TrackDto
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('versión 1.0.14 (25) en app_version.dart y pubspec', () {
-    expect(kPulsoVersion, '1.0.14');
-    expect(kPulsoVersionCode, 25);
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.0.14+25'));
+  test('versión 1.0.14 (25) o posterior', () {
+    expect(kPulsoVersionCode, greaterThanOrEqualTo(25));
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: $kPulsoVersion+$kPulsoVersionCode'));
   });
 
   // ------------------------------------------------------- 7. Ecualizador

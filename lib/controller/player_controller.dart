@@ -14,6 +14,7 @@ import 'package:just_audio/just_audio.dart';
 import '../app/pulso_services.dart';
 import '../dao/adaptive_queue.dart';
 import '../dao/home_blocks.dart';
+import '../dao/infinite_queue.dart';
 import '../dao/listening_context.dart';
 import '../dao/music_styles.dart';
 import '../dao/next_queue_ranker.dart';
@@ -82,6 +83,10 @@ class PlayerController extends ChangeNotifier {
   AudioPlayer get _player => _audioHandler.player;
 
   List<TrackDto> _queue = [];
+
+  /// v1.0.15: cambia cada vez que la cola se reemplaza por otra (para no
+  /// pegar un relleno ∞ viejo en una cola nueva).
+  int _queueEpoch = 0;
   int _currentIndex = -1;
   bool _loadingTrack = false;
   bool _isBuffering = false;
@@ -454,6 +459,9 @@ class PlayerController extends ChangeNotifier {
   bool get shuffle => _shuffle;
   PlaybackRepeatMode get repeat => _repeat;
   bool get autoplayRadio => _autoplayRadio;
+
+  /// Sesión iniciada como radio (una canción suelta, DJ o «Similares»).
+  bool get radioMode => _radioMode;
   PlaybackSettings get settings => _settings;
 
   Future<void> _loadSettings() async {
@@ -799,6 +807,7 @@ class PlayerController extends ChangeNotifier {
     _lastChangeDirection = 0;
     _radioMode = false;
     if (contextQueue != null && contextQueue.isNotEmpty) {
+      _queueEpoch++;
       _queue = List<TrackDto>.from(contextQueue);
       final idx = _queue.indexWhere((t) => t.id == track.id);
       if (idx >= 0) {
@@ -808,6 +817,7 @@ class PlayerController extends ChangeNotifier {
         _currentIndex = 0;
       }
     } else {
+      _queueEpoch++;
       _queue = [track];
       _currentIndex = 0;
     }
@@ -832,6 +842,7 @@ class PlayerController extends ChangeNotifier {
     _activeCollection = collection;
     _lastChangeDirection = 0;
     _radioMode = false;
+    _queueEpoch++;
     _queue = List<TrackDto>.from(tracks);
     _shuffle = shuffled;
     // v1.0.13: cola nueva → memoria de la cola viva desde cero.
@@ -906,10 +917,25 @@ class PlayerController extends ChangeNotifier {
       await _loadAndPlayCurrent();
       return;
     }
+    // v1.0.15: con ∞ activo, en la última canción se rellena YA (esperando
+    // la petición en curso si la hay) y se avanza; antes solo pasaba en
+    // «modo radio» o sin internet y la reproducción se quedaba trabada.
     if (_currentIndex + 1 >= _queue.length &&
         _autoplayRadio &&
-        (_radioMode || await _isOffline())) {
-      await _appendRadio(_queue[_currentIndex].id);
+        _repeat != PlaybackRepeatMode.one) {
+      final epoch = _queueEpoch;
+      final growable = List<TrackDto>.from(_queue);
+      final before = growable.length;
+      await _filler.advance(
+        queue: growable,
+        currentIndex: _currentIndex,
+        autoplay: true,
+      );
+      if (epoch == _queueEpoch && growable.length > before) {
+        _queue.addAll(growable.sublist(before));
+        if (_shuffle) _pickShuffleNext();
+        notifyListeners();
+      }
     }
     if (_currentIndex + 1 < _queue.length) {
       _currentIndex++;
@@ -1272,8 +1298,8 @@ class PlayerController extends ChangeNotifier {
     if (_currentIndex + 1 < _queue.length ||
         _repeat == PlaybackRepeatMode.all ||
         _shuffle ||
-        (_radioMode && _autoplayRadio) ||
-        (_autoplayRadio && await _isOffline())) {
+        // v1.0.15: ∞ activo siempre sigue (skipNext rellena si hace falta).
+        _autoplayRadio) {
       _autoAdvance = true;
       await skipNext();
     }
@@ -1838,13 +1864,175 @@ class PlayerController extends ChangeNotifier {
 
   /// In radio mode, fetches more similar songs when 3 or fewer are left.
   void _maybeExtendRadio() {
-    if (!_radioMode && _autoplayRadio && _queue.isNotEmpty) {
-      unawaited(_extendIfOffline());
-      return;
-    }
-    if (!_radioMode || !_autoplayRadio || _queue.isEmpty) return;
-    if (_queue.length - 1 - _currentIndex > 3) return;
-    unawaited(_appendRadio(_queue[_currentIndex].id));
+    unawaited(_ensureUpcoming());
+  }
+
+  // ------------------------------------------- v1.0.15 · Cola infinita (∞)
+
+  late final InfiniteQueueFiller _filler = InfiniteQueueFiller(
+    stages: _refillStages(),
+  );
+  bool _refillScheduled = false;
+
+  /// ¿Se está buscando más música para la cola ∞?
+  bool get refillingQueue => _filler.inFlight;
+
+  /// Fuente que trajo el último relleno (radio, búsqueda, gustos, rotación).
+  String? get lastRefillSource => _filler.lastStage;
+
+  bool get _needsRefill => InfiniteQueueFiller.needsRefill(
+    queueLength: _queue.length,
+    currentIndex: _currentIndex,
+    autoplay: _autoplayRadio,
+    repeatOne: _repeat == PlaybackRepeatMode.one,
+    minAhead: _filler.minAhead,
+  );
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _scheduleRefill();
+  }
+
+  /// Revisión barata en cada cambio (empezar, saltar, reordenar, quitar,
+  /// activar ∞, cola adaptable): si quedan 3 o menos, rellena en segundo plano.
+  void _scheduleRefill() {
+    if (_refillScheduled || !_needsRefill) return;
+    if (_filler.inFlight || _filler.inBackoff()) return;
+    _refillScheduled = true;
+    scheduleMicrotask(() {
+      _refillScheduled = false;
+      unawaited(_ensureUpcoming());
+    });
+  }
+
+  /// Agrega canciones a «A continuación» si quedan pocas. Devuelve true si
+  /// agregó alguna.
+  Future<bool> _ensureUpcoming({bool force = false}) async {
+    if (!_needsRefill) return false;
+    final epoch = _queueEpoch;
+    final fresh = await _filler.refill(
+      queue: _queue,
+      currentIndex: _currentIndex,
+      force: force,
+    );
+    if (fresh.isEmpty || epoch != _queueEpoch || _queue.isEmpty) return false;
+    final current = currentTrack?.id;
+    final upcomingIds = {
+      for (final t in _queue.sublist(_currentIndex.clamp(0, _queue.length))) t.id,
+    };
+    final add = [
+      for (final t in fresh)
+        if (t.id != current && upcomingIds.add(t.id)) t,
+    ];
+    if (add.isEmpty) return false;
+    _queue.addAll(add);
+    if (_shuffle) _pickShuffleNext();
+    notifyListeners();
+    return true;
+  }
+
+  /// Cascada de fuentes del ∞ (neutral por usuario):
+  /// 1. Radio / Similares de YouTube Music de la canción actual.
+  /// 2. Radio de otra canción de la cola (si la primera viene vacía o repetida).
+  /// 3. Búsqueda relacionada por artista y título.
+  /// 4. Afines del propio usuario: Me gusta, playlists e historial.
+  /// 5. Último recurso: descargadas, locales, historial o canciones viejas de
+  ///    la cola (nunca la actual ni las recién escuchadas).
+  List<RefillStage> _refillStages() {
+    final signals = TasteSignals.I;
+    List<TrackDto> clean(List<TrackDto> l, Set<String> exclude) => [
+      for (final t in signals.filter(l))
+        if (!exclude.contains(t.id)) t,
+    ];
+    return [
+      RefillStage('radio', (seed, exclude) async {
+        if (seed.isLocal || await _isOffline()) return const [];
+        final ranked = await NextQueueRanker.autoplayBatch(
+          current: seed,
+          fetchOnline: () async =>
+              signals.filter(await _ytmDao.fetchRadio(seed.id, limit: 25)),
+          offlinePool: () => const [],
+          queue: [..._queue, for (final id in exclude) TrackDto(id: id, title: '')],
+          currentIndex: _currentIndex,
+          isBlocked: signals.isBlocked,
+          affinity: signals.affinity,
+          trackScore: signals.trackAffinity,
+          isKnown: (t) => signals.isLiked(t.id) || signals.trackAffinity(t.id) > 0,
+          learnedStyles: PulsoServices.ready
+              ? (PulsoServices.I.discovery?.styles.learned ?? const {})
+              : const {},
+          seed: DateTime.now().millisecondsSinceEpoch & 0x3fffffff,
+        );
+        return ranked;
+      }),
+      RefillStage('radio-cola', (seed, exclude) async {
+        if (await _isOffline()) return const [];
+        final others = _queue.where((t) => !t.isLocal && t.id != seed.id).toList();
+        if (others.isEmpty) return const [];
+        others.shuffle();
+        return clean(await _ytmDao.fetchRadio(others.first.id, limit: 25), exclude);
+      }),
+      RefillStage('busqueda', (seed, exclude) async {
+        if (await _isOffline()) return const [];
+        final artist = seed.artists.isEmpty ? '' : seed.artists.first.name;
+        final q = artist.isNotEmpty ? artist : seed.title;
+        if (q.trim().isEmpty) return const [];
+        final found = await _ytmDao.searchTracks(q);
+        return clean(found, exclude).where((t) => t.title != seed.title).toList();
+      }),
+      RefillStage('gustos', (seed, exclude) async {
+        final offline = await _isOffline();
+        final playable = offline ? {for (final t in _offlinePool()) t.id} : null;
+        final pool = <String, TrackDto>{};
+        for (final t in signals.likedTracks) {
+          pool[t.id] = t;
+        }
+        if (PulsoServices.ready) {
+          for (final p in PulsoServices.I.playlists.playlists) {
+            for (final t in p.tracks) {
+              pool.putIfAbsent(t.id, () => t);
+            }
+          }
+          for (final e in PulsoServices.I.history.entries.take(150)) {
+            pool.putIfAbsent(e.track.id, () => e.track);
+          }
+        }
+        final list = clean(pool.values.toList(), exclude)
+            .where((t) => playable == null || playable.contains(t.id))
+            .toList()
+          ..shuffle();
+        list.sort((a, b) {
+          double score(TrackDto t) =>
+              signals.trackAffinity(t.id) + (signals.isLiked(t.id) ? 1.5 : 0);
+          return score(b).compareTo(score(a));
+        });
+        final top = list.take(30).toList()..shuffle();
+        return top;
+      }),
+      RefillStage('rotacion', (seed, exclude) async {
+        final pool = <String, TrackDto>{};
+        for (final t in _offlinePool()) {
+          pool[t.id] = t;
+        }
+        final offline = await _isOffline();
+        if (!offline) {
+          if (PulsoServices.ready) {
+            for (final e in PulsoServices.I.history.entries.take(100)) {
+              pool.putIfAbsent(e.track.id, () => e.track);
+            }
+          }
+          for (final t in _queue) {
+            pool.putIfAbsent(t.id, () => t);
+          }
+        }
+        final list = [
+          for (final t in pool.values)
+            if (!exclude.contains(t.id) && !signals.isBlocked(t)) t,
+        ]..shuffle();
+        return list;
+      }, allowQueueRepeats: true),
+    ];
   }
 
   /// Descargadas y locales que existen en el disco (pool del autoplay sin
@@ -1889,13 +2077,6 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// Sin internet no hay «modo radio»: si el ∞ está activo y quedan pocas
-  /// pistas, se completa la cola con descargadas/locales.
-  Future<void> _extendIfOffline() async {
-    if (!_autoplayRadio || _queue.isEmpty) return;
-    if (_queue.length - 1 - _currentIndex > 3) return;
-    if (await _isOffline()) await _appendRadio(_queue[_currentIndex].id);
-  }
 
   Future<void> _appendRadio(String seedVideoId) async {
     if (_radioFetching) return;
@@ -1942,7 +2123,8 @@ class PlayerController extends ChangeNotifier {
         seed: DateTime.now().millisecondsSinceEpoch & 0x3fffffff,
       );
       if (fresh.isNotEmpty) {
-        _queue.addAll(fresh);
+        final have = {for (final t in _queue) t.id};
+        _queue.addAll(fresh.where((t) => have.add(t.id)));
         if (_shuffle) _pickShuffleNext();
         notifyListeners();
       }
@@ -1959,6 +2141,7 @@ class PlayerController extends ChangeNotifier {
     sleepTimer.cancel();
     _loadingTrack = false;
     _error = null;
+    _queueEpoch++;
     _queue = [];
     _currentIndex = -1;
     _currentStream = null;
