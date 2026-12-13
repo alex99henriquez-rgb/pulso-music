@@ -11,7 +11,12 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../app/pulso_services.dart';
+import '../dao/adaptive_queue.dart';
+import '../dao/home_blocks.dart';
+import '../dao/listening_context.dart';
+import '../dao/music_styles.dart';
 import '../dao/next_queue_ranker.dart';
+import '../dao/no_fit.dart';
 import '../dao/apolo_audio_handler.dart';
 import '../dao/art_dao.dart';
 import '../dao/audio_proxy_dao.dart';
@@ -319,6 +324,106 @@ class PlayerController extends ChangeNotifier {
       : null;
 
   List<TrackDto> get queue => List.unmodifiable(_queue);
+
+  // ------------------------------------- v1.0.13 · Cola visible adaptable
+
+  final AdaptiveQueueEngine _adaptive = AdaptiveQueueEngine(stableCount: 2);
+  final Set<String> _pinned = {};
+  String? _queueNote;
+  DateTime? _queueNoteAt;
+
+  /// Canciones que el usuario fijó (tocó, agregó o reordenó a mano): el
+  /// motor de la cola no las mueve ni las borra.
+  Set<String> get pinnedIds => Set.unmodifiable(_pinned);
+  bool isPinned(String id) => _pinned.contains(id);
+
+  /// Lo que viene después de la que suena.
+  List<TrackDto> get upcoming => _currentIndex < 0 || _currentIndex >= _queue.length
+      ? const []
+      : List.unmodifiable(_queue.sublist(_currentIndex + 1));
+
+  /// Etiqueta discreta («Cola ajustada según lo que acabas de escuchar»)
+  /// visible un rato después de que el motor reordenó la cola.
+  String? get queueAdjustedNote {
+    final at = _queueNoteAt;
+    if (_queueNote == null || at == null) return null;
+    if (DateTime.now().difference(at) > const Duration(seconds: 45)) {
+      return null;
+    }
+    return _queueNote;
+  }
+
+  int get queueAdjustments => _adaptive.adjustments;
+
+  QueueFeatures get _queueFeatures {
+    final signals = TasteSignals.I;
+    final learned = PulsoServices.ready
+        ? (PulsoServices.I.discovery?.styles.learned ?? const <String, String>{})
+        : const <String, String>{};
+    return QueueFeatures(
+      score: (t) =>
+          signals.trackAffinity(t.id) + (signals.isLiked(t.id) ? 2 : 0),
+      energy: HomeEnergy.score,
+      styleOf: (t) => MusicStyles.ofTrack(t, learned: learned)?.id,
+      isFresh: (t) => signals.trackAffinity(t.id) == 0 && !signals.isLiked(t.id),
+    );
+  }
+
+  /// Llamado al terminar / saltar cada canción con la parte REAL escuchada
+  /// (TasteSignalsController). Reordena de la #3 en adelante.
+  void onListenSignal(
+    TrackDto track,
+    double fraction, {
+    bool loved = false,
+    bool repeated = false,
+  }) {
+    final kind = QueueSignal.classify(
+      fraction,
+      repeated: repeated,
+      loved: loved,
+    );
+    if (kind == null) return;
+    adaptUpcoming(QueueSignal(track, kind));
+  }
+
+  /// Aplica una señal a la cola viva (público para pruebas y «No encaja»).
+  bool adaptUpcoming(QueueSignal signal) {
+    if (_shuffle || _currentIndex < 0 || _currentIndex >= _queue.length) {
+      return false;
+    }
+    final up = _queue.sublist(_currentIndex + 1);
+    if (up.length <= _adaptive.stableCount) return false;
+    final res = _adaptive.adapt(
+      up,
+      signal,
+      features: _queueFeatures,
+      pinnedIds: _pinned,
+    );
+    if (!res.changed) return false;
+    _queue = [..._queue.sublist(0, _currentIndex + 1), ...res.upcoming];
+    _queueNote = res.note;
+    _queueNoteAt = DateTime.now();
+    notifyListeners();
+    Timer(const Duration(seconds: 46), notifyListeners);
+    return true;
+  }
+
+  /// v1.0.13 · «No encaja aquí»: sin tocar el gusto global, saca la canción
+  /// de la sesión / contexto, debilita su asociación con el estilo, salta
+  /// a la siguiente y recalcula la cola.
+  Future<void> noFitCurrent({String? fallbackContextKey}) async {
+    final t = currentTrack;
+    if (t == null) return;
+    NoFit.apply(
+      t,
+      context: ListeningContext.current,
+      fallbackKey: fallbackContextKey,
+    );
+    removeUpcoming(t.id);
+    // Lo de la vibra / estilo de esa canción se reacomoda en esta sesión.
+    adaptUpcoming(QueueSignal(t, QueueSignalKind.contextualSkip));
+    await skipNext();
+  }
   int get currentIndex => _currentIndex;
   bool get loadingTrack => _loadingTrack;
   bool get isBuffering => _isBuffering;
@@ -369,6 +474,7 @@ class PlayerController extends ChangeNotifier {
     final cur = _currentIndex;
     final item = _queue.removeAt(oldIndex);
     _queue.insert(newIndex, item);
+    _pinned.add(item.id); // v1.0.13: reordenada a mano → fijada
     if (oldIndex == cur) {
       _currentIndex = newIndex;
     } else {
@@ -413,6 +519,7 @@ class PlayerController extends ChangeNotifier {
     if (_queue.isEmpty) return;
     final at = (_currentIndex + 1).clamp(0, _queue.length);
     _queue.insert(at, track);
+    _pinned.add(track.id);
     if (_shuffle) _pickShuffleNext();
     notifyListeners();
   }
@@ -704,6 +811,10 @@ class PlayerController extends ChangeNotifier {
     _radioMode = false;
     _queue = List<TrackDto>.from(tracks);
     _shuffle = shuffled;
+    // v1.0.13: cola nueva → memoria de la cola viva desde cero.
+    _pinned.clear();
+    _adaptive.reset();
+    _queueNote = null;
     if (shuffled) {
       _queue.shuffle(Random());
       _currentIndex = 0;
@@ -713,8 +824,10 @@ class PlayerController extends ChangeNotifier {
     await _loadAndPlayCurrent();
   }
 
-  void addToQueue(TrackDto track) {
+  /// [pin]: la agregó el usuario a mano (no la mueve la cola adaptable).
+  void addToQueue(TrackDto track, {bool pin = false}) {
     _queue.add(track);
+    if (pin) _pinned.add(track.id);
     notifyListeners();
   }
 
@@ -725,6 +838,7 @@ class PlayerController extends ChangeNotifier {
     }
     final insertAt = (_currentIndex + 1).clamp(0, _queue.length);
     _queue.insert(insertAt, track);
+    _pinned.add(track.id); // «A continuación» → fijada por el usuario
     notifyListeners();
   }
 

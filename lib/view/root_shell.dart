@@ -44,6 +44,7 @@ import 'widgets/mini_player.dart';
 import 'widgets/recover_songs_prompt.dart';
 import 'widgets/storage_access_sheet.dart';
 import 'widgets/update_progress_pill.dart';
+import 'widgets/taste_quick_start_sheet.dart';
 import 'widgets/user_onboarding_dialog.dart';
 
 /// Root Apple Music shell: CupertinoTabScaffold (Inicio, Biblioteca, Buscar)
@@ -147,6 +148,14 @@ class _RootShellState extends State<RootShell> {
       );
       if (!mounted) return;
       await UserOnboardingDialog.maybeShowMandatorySetup(
+        context,
+        profiles: widget.profileController,
+      );
+      if (!mounted) return;
+      // v1.0.13 · Onboarding rápido de gustos (15 s) para quien no tiene
+      // historial ni gustos; si lo completa u omite, el selector grande ya
+      // no es obligatorio (queda en Ajustes).
+      await TasteQuickStartSheet.maybeShowFirstRun(
         context,
         profiles: widget.profileController,
       );

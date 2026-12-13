@@ -17,6 +17,19 @@ class NetworkStatus {
 class NetworkDao {
   static const MethodChannel _channel = MethodChannel('apolo/network');
 
+  /// v1.0.13 · Bytes libres del almacenamiento de la app (-1 si no se sabe).
+  static Future<int> freeBytes() async {
+    if (!Platform.isAndroid) return -1;
+    try {
+      final v = await _channel
+          .invokeMethod<int>('freeBytes')
+          .timeout(const Duration(seconds: 2));
+      return v ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
   /// Never throws; when unknown it reports "online, Wi-Fi" (old behavior).
   static Future<NetworkStatus> status() async {
     if (!Platform.isAndroid) return NetworkStatus.unknown;

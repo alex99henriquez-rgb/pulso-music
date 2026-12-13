@@ -352,6 +352,11 @@ class TasteDao {
         while (next < who.length) {
           final a = who[next++];
           if (lists.containsKey(a.id)) continue;
+          // v1.0.13: artistas del onboarding rápido (sin browse id).
+          if (a.id.startsWith('quick:')) {
+            lists[a.id] = const [];
+            continue;
+          }
           try {
             final page = await ytm.fetchArtist(a.id);
             lists[a.id] = [

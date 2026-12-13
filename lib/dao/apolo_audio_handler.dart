@@ -114,6 +114,7 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
     MediaAction.playFromSearch,
     MediaAction.prepareFromSearch,
     MediaAction.playFromMediaId,
+    MediaAction.skipToQueueItem,
   };
 
   @override
@@ -193,12 +194,19 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
         return AutoTree.offline(
           downloads: _folderTracks(AutoIds.downloads, limit: 300),
           limit: autoLimit,
+          carMix: _folderTracks(AutoIds.carMix).length,
         );
       case AutoIds.rootDj:
-        return AutoTree.dj(stations: _stations());
+        return AutoTree.dj(
+          stations: _stations(),
+          upNext: _folderTracks(AutoIds.upNext).length,
+        );
     }
     if (parentMediaId == autoDj) {
-      return AutoTree.dj(stations: _stations());
+      return AutoTree.dj(
+        stations: _stations(),
+        upNext: _folderTracks(AutoIds.upNext).length,
+      );
     }
     if (parentMediaId.startsWith(AutoIds.playlistPrefix)) {
       final id = parentMediaId.substring(AutoIds.playlistPrefix.length);
@@ -247,6 +255,12 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
       );
       return;
     }
+    if (mediaId.startsWith(AutoIds.activityPrefix)) {
+      await onAutoCommand?.call(
+        'dj:activity:${mediaId.substring(AutoIds.activityPrefix.length)}',
+      );
+      return;
+    }
     if (mediaId.startsWith(AutoIds.stylePrefix)) {
       await onAutoCommand?.call(
         'style:${mediaId.substring(AutoIds.stylePrefix.length)}',
@@ -266,6 +280,15 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     final (folder, trackId) = parseAutoItemId(mediaId);
+    // v1.0.13: tocar una canción de «A continuación» salta a ella SIN
+    // reemplazar la cola.
+    if (folder == AutoIds.upNext) {
+      final i = _folderTracks(
+        AutoIds.upNext,
+      ).indexWhere((t) => t.id == trackId);
+      if (i >= 0) await onSkipToQueueItem?.call(i + 1);
+      return;
+    }
     final folders = folder != null
         ? [folder]
         : const [
@@ -288,6 +311,59 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
+
+  // ------------------------------- v1.0.13 · cola nativa del MediaSession
+
+  /// Salta a la canción [offset] posiciones después de la actual (0 = la
+  /// actual). La app lo conecta con PlayerController.jumpToIndex.
+  Future<void> Function(int offset)? onSkipToQueueItem;
+
+  /// Máximo de canciones publicadas en la cola nativa (actual + próximas).
+  static const int queueWindow = 30;
+  String _queueSig = '';
+  bool _queuePublished = false;
+
+  /// Ítems de la cola nativa: la actual y las próximas (ventana corta).
+  static List<MediaItem> queueItems(List<TrackDto> tracks, int currentIndex) {
+    if (currentIndex < 0 || currentIndex >= tracks.length) return const [];
+    final end = (currentIndex + queueWindow).clamp(0, tracks.length);
+    return [
+      for (final t in tracks.sublist(currentIndex, end))
+        AutoTree.track(AutoIds.upNext, t, group: 'A continuación'),
+    ];
+  }
+
+  /// Mantiene sincronizada la cola del MediaSession (Android Auto y la
+  /// notificación la muestran). Solo publica si cambió.
+  void syncQueue(List<TrackDto> tracks, int currentIndex) {
+    try {
+      // Firma barata primero (el reproductor avisa muchas veces por segundo).
+      final end = currentIndex < 0 || currentIndex >= tracks.length
+          ? currentIndex
+          : (currentIndex + queueWindow).clamp(0, tracks.length);
+      final sb = StringBuffer();
+      for (var i = currentIndex < 0 ? 0 : currentIndex; i < end; i++) {
+        sb
+          ..write(tracks[i].id)
+          ..write('|');
+      }
+      final sig = sb.toString();
+      if (sig == _queueSig) return;
+      _queueSig = sig;
+      final items = queueItems(tracks, currentIndex);
+      _queuePublished = items.isNotEmpty;
+      queue.add(items);
+      if (items.isNotEmpty) {
+        playbackState.add(playbackState.value.copyWith(queueIndex: 0));
+      }
+    } catch (_) {}
+  }
+
+  /// Tocar una canción de la cola en la pantalla del carro.
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    await onSkipToQueueItem?.call(index);
+  }
 
   /// Star button in the notification / lock screen: adds or removes the
   /// current song from "Favoritos".
@@ -474,7 +550,8 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
           updatePosition: player.position,
           bufferedPosition: player.bufferedPosition,
           speed: player.speed,
-          queueIndex: event.currentIndex ?? 0,
+          // v1.0.13: la cola publicada siempre empieza en la actual.
+          queueIndex: _queuePublished ? 0 : (event.currentIndex ?? 0),
         ),
       );
     } catch (_) {}

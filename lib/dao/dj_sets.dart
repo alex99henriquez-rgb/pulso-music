@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Color;
 
 import '../dto/track_dto.dart';
+import 'dj_modes.dart';
 import 'music_styles.dart';
 import 'track_dedupe.dart';
 
@@ -259,6 +260,7 @@ class DjSetEngine {
     int seed = 1,
     int serial = 0,
     int minTracks = minSize,
+    DjTuning tuning = DjTuning.none,
   }) {
     final rng = math.Random(seed);
     final size = math.min(
@@ -364,14 +366,35 @@ class DjSetEngine {
 
     if (candidates.isEmpty) return null;
 
+    // v1.0.13 · Modo de actividad: si hay suficientes canciones del usuario
+    // cerca de la energía del modo, el set sale solo de ellas (coherente
+    // con Entreno / Chill…); si no, se usan todas (nunca queda vacío).
+    final act = tuning.activity;
+    if (act != null) {
+      final near = [
+        for (final c in candidates)
+          if ((filters.energy(c.$1) - act.energy.target).abs() <= 0.3) c,
+      ];
+      if (near.length >= math.max(size, minTracks)) {
+        candidates
+          ..clear()
+          ..addAll(near);
+      }
+    }
+
     // v1.0.11 · Selección aleatoria PONDERADA (Efraimidis–Spirakis): los
     // que más te gustan salen más seguido, pero no siempre los mismos; lo
     // que el DJ puso en sesiones recientes pierde peso.
     double base((TrackDto, DjReason) c) {
       var s = filters.trackScore(c.$1.id);
       if (pools.likedIds.contains(c.$1.id)) s += 2;
-      s += c.$2 == DjReason.fresh ? 0.6 : 0;
+      // v1.0.13 · Variedad del DJ (familiar / equilibrado / descubrir).
+      s += tuning.variety.reasonBonus(c.$2);
       s -= filters.recentPenalty?.call(c.$1.id) ?? 0;
+      // v1.0.13 · Energía por hora del día o modo de actividad (suave: el
+      // gusto del usuario sigue mandando).
+      final e = tuning.effectiveEnergy;
+      if (e != null) s -= e.penalty(filters.energy(c.$1));
       return s;
     }
 
@@ -404,8 +427,17 @@ class DjSetEngine {
 
     if (req.kind == DjKind.style) {
       // 2 semillas del usuario + nuevas del mismo estilo + el resto.
-      take(order.where((c) => c.$2 == DjReason.favorite), 2, limit: 2);
-      take(order.where((c) => c.$2 == DjReason.fresh), 2, limit: 2);
+      final v = tuning.variety;
+      take(
+        order.where((c) => c.$2 == DjReason.favorite),
+        2,
+        limit: v.favoriteSlots,
+      );
+      take(order.where((c) => c.$2 == DjReason.fresh), 2, limit: v.freshSlots);
+    } else if (tuning.variety == DjVariety.discover) {
+      take(order.where((c) => c.$2 == DjReason.fresh), 2, limit: 3);
+    } else if (tuning.variety == DjVariety.familiar) {
+      take(order.where((c) => c.$2 != DjReason.fresh), 2);
     }
     take(order, 2);
     if (picked.length < minTracks) take(order, 3); // relaja el tope de artista
@@ -435,7 +467,7 @@ class DjSetEngine {
       styleId: styleId,
       styleLabel: styleLabel,
       tracks: [for (final c in spread) DjSetTrack(c.$1, c.$2)],
-      palette: DjPalette.forRequest(req),
+      palette: tuning.activity?.palette ?? DjPalette.forRequest(req),
       artists: artists,
     );
   }
@@ -557,6 +589,7 @@ class DjSetEngine {
     int avoidRecent = 3,
     int hour = 12,
     int seed = 1,
+    DjTuning tuning = DjTuning.none,
   }) {
     final rng = math.Random(seed);
     final others = available.where((r) => r.key != currentKey).toList();
@@ -579,6 +612,7 @@ class DjSetEngine {
       if (night && r.kind == DjKind.relax) w += 0.9;
       if (night && r.kind == DjKind.energy) w -= 0.3;
       if (hour >= 6 && hour < 18 && r.kind == DjKind.energy) w += 0.4;
+      w += tuning.kindWeight(r.kind);
       return w.clamp(0.1, 3.0);
     }
 
@@ -606,6 +640,7 @@ class DjSetEngine {
     int serial = 0,
     int minTracks = minSize,
     DjRequest? first,
+    DjTuning tuning = DjTuning.none,
   }) {
     final order = <DjRequest>[
       ?first,
@@ -615,6 +650,7 @@ class DjSetEngine {
         recentKeys: recentKeys,
         hour: hour,
         seed: seed,
+        tuning: tuning,
       ),
     ];
     for (var i = 0; i < order.length; i++) {
@@ -626,6 +662,7 @@ class DjSetEngine {
         seed: seed + i * 31,
         serial: serial,
         minTracks: minTracks,
+        tuning: tuning,
       );
       if (s != null) return s;
     }

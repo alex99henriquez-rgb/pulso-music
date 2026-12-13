@@ -205,10 +205,23 @@ void main() {
         'aa:dj:mood:fresh',
         'aa:dj:mood:relax',
         'aa:dj:mood:forgotten',
+        // v1.0.13: modos rápidos de actividad.
+        'aa:dj:activity:manejo',
+        'aa:dj:activity:enfoque',
+        'aa:dj:activity:entreno',
+        'aa:dj:activity:chill',
       ]);
       expect(dj.every((m) => m.playable == true), isTrue);
       expect(
-        dj.every((m) => m.extras?[AutoTree.groupKey] == 'Elige la vibra'),
+        dj
+            .take(11)
+            .every((m) => m.extras?[AutoTree.groupKey] == 'Elige la vibra'),
+        isTrue,
+      );
+      expect(
+        dj
+            .skip(11)
+            .every((m) => m.extras?[AutoTree.groupKey] == 'Modos de actividad'),
         isTrue,
       );
       // Estación con foto de artista usa la foto; sin ella, arte propio.
@@ -300,7 +313,8 @@ void main() {
       h.autoStations = () => throw StateError('sin datos');
       h.autoPlaylists = () => throw StateError('sin datos');
       expect(await h.getChildren('recent'), isEmpty);
-      expect((await h.getChildren('root_dj')).length, 6);
+      // v1.0.13: + 4 modos de actividad (Manejo, Enfoque, Entreno, Chill).
+      expect((await h.getChildren('root_dj')).length, 10);
       expect((await h.getChildren('root_library')).length, 3);
     });
 

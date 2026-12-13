@@ -1,3 +1,5 @@
+import '../controller/car_daily_mix.dart';
+import 'widgets/taste_quick_start_sheet.dart';
 import '../app/pulso_services.dart';
 import '../controller/cloud_sync_controller.dart';
 import '../controller/smart_download_controller.dart';
@@ -547,6 +549,24 @@ class _SettingsViewState extends State<SettingsView> {
                       title: Text('Tu Pulso', style: TextStyle(color: primary)),
                       trailing: const CupertinoListTileChevron(),
                       onTap: () => TuPulsoView.open(context),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.slider_horizontal_3, color: AppleMusicTheme.accent),
+                      title: Text('Ajustar mis gustos', style: TextStyle(color: primary)),
+                      additionalInfo: const Text('15 s'),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () => TasteQuickStartSheet.open(
+                        context,
+                        profiles: PulsoServices.I.profiles,
+                      ),
+                    ),
+                    CupertinoListTile(
+                      leading: const Icon(CupertinoIcons.car_detailed, color: AppleMusicTheme.accent),
+                      title: Text('Mezcla diaria del carro en Wi-Fi', style: TextStyle(color: primary)),
+                      trailing: CupertinoSwitch(
+                        value: CarDailyMixService.I.enabled,
+                        onChanged: (v) => setState(() => CarDailyMixService.I.setEnabled(v)),
+                      ),
                     ),
                     CupertinoListTile(
                       leading: const Icon(CupertinoIcons.person_2, color: AppleMusicTheme.accent),

@@ -1,5 +1,6 @@
 import '../app/pulso_brand.dart';
 import '../app/pulso_services.dart';
+import '../dao/listening_context.dart';
 import '../dao/taste_signals_dao.dart';
 import 'dj_pulso_view.dart';
 import 'pulso/pulso_widgets.dart';
@@ -1498,6 +1499,28 @@ class _GlassActionPills extends StatelessWidget {
                   }
                 },
               ),
+              // v1.0.13 · «No encaja aquí» en DJ Pulso y estaciones de
+              // estilo / ánimo (no baja tu gusto ni marca «No me gusta»).
+              if (PulsoServices.I.dj.active || ListeningContext.current != null)
+                _GlassPill(
+                  icon: CupertinoIcons.arrow_turn_up_right,
+                  label: 'No encaja aquí',
+                  active: false,
+                  onTap: () async {
+                    HapticFeedback.selectionClick();
+                    if (PulsoServices.I.dj.active) {
+                      await PulsoServices.I.dj.noFit();
+                    } else {
+                      await player.noFitCurrent();
+                    }
+                    if (context.mounted) {
+                      showPulsoToast(
+                        context,
+                        'No encaja aquí: fuera de esta sesión (tu gusto no cambia)',
+                      );
+                    }
+                  },
+                ),
               _GlassPill(
                 icon: downloaded ? CupertinoIcons.arrow_down_circle_fill : CupertinoIcons.arrow_down_circle,
                 label: downloaded ? 'Descargado' : 'Descargar',

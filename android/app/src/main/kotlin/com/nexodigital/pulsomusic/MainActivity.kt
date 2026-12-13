@@ -57,6 +57,8 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(messenger, NETWORK_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "status") {
                 result.success(networkStatus())
+            } else if (call.method == "freeBytes") {
+                result.success(HeadlessChannels.freeBytes(applicationContext))
             } else {
                 result.notImplemented()
             }

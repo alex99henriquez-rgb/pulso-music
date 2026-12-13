@@ -21,6 +21,7 @@ import 'artist_picker_view.dart';
 import 'artist_view.dart';
 import 'widgets/artwork_image.dart';
 import 'widgets/profile_switcher_sheet.dart';
+import 'widgets/taste_quick_start_sheet.dart';
 
 /// The profile's own page, like a social profile: photo and name (edited
 /// right here), how long they've been on Apolo, their genres, listening
@@ -684,6 +685,22 @@ class _ProfileViewState extends State<ProfileView> {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          CupertinoListTile(
+            leading: const Icon(
+              CupertinoIcons.slider_horizontal_3,
+              color: AppleMusicTheme.accent,
+            ),
+            title: Text('Ajustar mis gustos', style: TextStyle(color: primary)),
+            additionalInfo: const Text('15 s'),
+            trailing: const CupertinoListTileChevron(),
+            onTap: () =>
+                TasteQuickStartSheet.open(context, profiles: widget.profiles),
+          ),
+          Container(
+            height: 0.5,
+            margin: const EdgeInsets.only(left: 56),
+            color: AppleMusicTheme.separator(context),
+          ),
           CupertinoListTile(
             leading: const Icon(
               CupertinoIcons.person_2_fill,

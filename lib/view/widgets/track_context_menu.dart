@@ -144,7 +144,7 @@ Future<void> showTrackContextMenu(
                               icon: CupertinoIcons.list_bullet,
                               onTap: () {
                                 Navigator.pop(ctx);
-                                playerController.addToQueue(track);
+                                playerController.addToQueue(track, pin: true);
                               },
                             ),
                             if (playlistController != null) ...[

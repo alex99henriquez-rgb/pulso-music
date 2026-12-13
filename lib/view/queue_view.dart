@@ -54,6 +54,30 @@ class QueueView extends StatelessWidget {
                 ],
               ),
             ),
+            // v1.0.13: aviso discreto cuando la cola viva se reacomodó.
+            if (player.queueAdjustedNote != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      CupertinoIcons.sparkles,
+                      size: 14,
+                      color: Color(0xB3FFFFFF),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        player.queueAdjustedNote!,
+                        style: const TextStyle(
+                          color: Color(0xB3FFFFFF),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (q.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -153,6 +177,16 @@ class QueueView extends StatelessWidget {
                                     ],
                                   ),
                                 ),
+                                // v1.0.13: fijada por ti (la cola viva no la mueve).
+                                if (!isCurrent && player.isPinned(t.id))
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      CupertinoIcons.pin_fill,
+                                      color: Color(0x99FFFFFF),
+                                      size: 14,
+                                    ),
+                                  ),
                                 if (isCurrent)
                                   const Padding(
                                     padding: EdgeInsets.only(right: 8),

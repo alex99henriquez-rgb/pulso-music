@@ -61,7 +61,7 @@ class TasteSignalsController extends ChangeNotifier {
     } else if (pos < _maxPos && _maxPos - pos > const Duration(seconds: 5)) {
       // Repetición: la canción volvió a empezar tras escucharse completa.
       if (_duration > Duration.zero && _maxPos.inMilliseconds >= _duration.inMilliseconds * 0.75) {
-        _flushCurrent();
+        _flushCurrent(repeated: true);
         _track = t;
       }
       _maxPos = pos;
@@ -69,7 +69,7 @@ class TasteSignalsController extends ChangeNotifier {
     if (_player.duration > Duration.zero) _duration = _player.duration;
   }
 
-  void _flushCurrent() {
+  void _flushCurrent({bool repeated = false}) {
     final t = _track;
     if (t == null || t.isLocal) return;
     final durMs = _duration.inMilliseconds > 0
@@ -77,6 +77,10 @@ class TasteSignalsController extends ChangeNotifier {
         : (t.durationSeconds ?? 0) * 1000;
     if (durMs <= 0) return;
     final fraction = (_maxPos.inMilliseconds / durMs).clamp(0.0, 1.0);
+    // v1.0.13 · ¿ya le gustaba? (antes de registrar): un salto rápido de
+    // algo que le gusta es contextual para la cola viva.
+    final ignored = TasteSignals.I.willIgnore(t.id);
+    final loved = TasteSignals.I.isAlreadyLoved(t);
     lastSignal = TasteSignals.I.recordListen(
       t,
       fraction: fraction,
@@ -86,6 +90,10 @@ class TasteSignalsController extends ChangeNotifier {
     );
     // Descarga inteligente: escucha REAL (los saltos hacia el final no cuentan).
     SmartDownloadController.I.onListen(t, fraction);
+    // v1.0.13 · Cola visible viva: reacomoda de la #3 en adelante.
+    if (!ignored) {
+      _player.onListenSignal(t, fraction, loved: loved, repeated: repeated);
+    }
     _track = null;
   }
 

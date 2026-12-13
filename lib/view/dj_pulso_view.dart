@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/pulso_brand.dart';
 import '../app/pulso_services.dart';
 import '../controller/dj_controller.dart';
+import '../dao/dj_modes.dart';
 import '../dao/dj_sets.dart';
 import '../dao/dj_voice.dart';
 import 'pulso/dj_orb.dart';
@@ -62,6 +63,17 @@ class DjPulsoView extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 170),
                   children: [
                     _OrbHero(dj: dj),
+                    // v1.0.13 · «No encaja aquí» (no es «No me gusta»).
+                    if (dj.active && s.player.currentTrack != null)
+                      _NoFitButton(dj: dj),
+                    // v1.0.13 · Modos de actividad y momento del día.
+                    const PulsoSectionTitle(
+                      'Modo del DJ',
+                      subtitle: 'Automático según la hora, o elige una actividad',
+                    ),
+                    _ActivityModes(dj: dj),
+                    // v1.0.13 · Variedad del DJ.
+                    _VarietyControl(dj: dj),
                     _VoiceModes(dj: dj),
                     const PulsoSectionTitle(
                       'Pídele algo al DJ',
@@ -85,6 +97,7 @@ class DjPulsoView extends StatelessWidget {
                         ),
                       ),
                       _SetPreview(dj: dj),
+                      const _UpNext(title: 'Cola viva'),
                     ] else
                       const _UpNext(),
                     const PulsoSectionTitle(
@@ -839,7 +852,8 @@ class _Mixer extends StatelessWidget {
 }
 
 class _UpNext extends StatelessWidget {
-  const _UpNext();
+  final String title;
+  const _UpNext({this.title = 'Lo que viene'});
 
   @override
   Widget build(BuildContext context) {
@@ -851,11 +865,36 @@ class _UpNext extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const PulsoSectionTitle('Lo que viene'),
+        PulsoSectionTitle(title),
+        // v1.0.13: etiqueta discreta cuando la cola viva se reacomodó.
+        if (player.queueAdjustedNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+            child: Row(
+              children: [
+                const Icon(
+                  CupertinoIcons.sparkles,
+                  size: 14,
+                  color: Color(0xB3FFFFFF),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    player.queueAdjustedNote!,
+                    style: const TextStyle(
+                      color: Color(0xB3FFFFFF),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         for (var i = 0; i < next.length; i++)
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => player.playQueue(q, startIndex: start + i),
+            // v1.0.13: salta a ella sin reemplazar la cola (la viva sigue).
+            onTap: () => player.jumpToIndex(start + i),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
               child: Row(
@@ -899,4 +938,218 @@ class _UpNext extends StatelessWidget {
       ],
     );
   }
+}
+
+
+/// v1.0.13 · «No encaja aquí»: saca la canción de esta sesión / estilo sin
+/// bajar tu gusto global ni marcar «No me gusta».
+class _NoFitButton extends StatelessWidget {
+  final DjController dj;
+  const _NoFitButton({required this.dj});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+    child: GestureDetector(
+      onTap: () async {
+        HapticFeedback.selectionClick();
+        await dj.noFit();
+        if (context.mounted) {
+          showPulsoToast(context, 'No encaja aquí: fuera de esta sesión (tu gusto no cambia)');
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: const Color(0x1AFFFFFF),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0x33FFFFFF)),
+        ),
+        child: const Row(
+          children: [
+            Icon(CupertinoIcons.arrow_turn_up_right, color: CupertinoColors.white, size: 20),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No encaja aquí',
+                    style: TextStyle(
+                      color: CupertinoColors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    'Salta y la saca de este set o estilo, sin «No me gusta»',
+                    style: TextStyle(color: Color(0x99FFFFFF), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// v1.0.13 · Automático por hora + 4 modos de actividad.
+class _ActivityModes extends StatelessWidget {
+  final DjController dj;
+  const _ActivityModes({required this.dj});
+
+  @override
+  Widget build(BuildContext context) {
+    final current = dj.activity;
+    final hour = DateTime.now().hour;
+    Widget card({
+      required String title,
+      required String sub,
+      required List<Color> colors,
+      required bool on,
+      required VoidCallback onTap,
+      required IconData icon,
+    }) => GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: 132,
+        margin: const EdgeInsets.only(right: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              colors[0].withValues(alpha: on ? 0.95 : 0.45),
+              colors[1].withValues(alpha: on ? 0.85 : 0.30),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: on ? CupertinoColors.white : const Color(0x22FFFFFF),
+            width: on ? 1.6 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: CupertinoColors.white, size: 22),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: const TextStyle(
+                color: CupertinoColors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
+            ),
+            Text(
+              sub,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 11.5),
+            ),
+          ],
+        ),
+      ),
+    );
+    IconData iconOf(DjActivity a) => switch (a) {
+      DjActivity.manejo => CupertinoIcons.car_detailed,
+      DjActivity.enfoque => CupertinoIcons.scope,
+      DjActivity.entreno => CupertinoIcons.flame_fill,
+      DjActivity.chill => CupertinoIcons.moon_stars_fill,
+    };
+    return SizedBox(
+      height: 118,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        children: [
+          card(
+            title: 'Automático',
+            sub: '${DjDayPart.forHour(hour).label} · ${DjEnergyProfile.forHour(hour).label}',
+            colors: const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+            on: current == null,
+            icon: CupertinoIcons.clock_fill,
+            onTap: dj.clearActivity,
+          ),
+          for (final a in DjActivity.values)
+            card(
+              title: a.label,
+              sub: a.subtitle,
+              colors: a.palette.colors,
+              on: current == a,
+              icon: iconOf(a),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                dj.startActivity(a);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// v1.0.13 · Variedad del DJ (persistente).
+class _VarietyControl extends StatelessWidget {
+  final DjController dj;
+  const _VarietyControl({required this.dj});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Variedad del DJ',
+          style: TextStyle(
+            color: Color(0xB3FFFFFF),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: CupertinoSlidingSegmentedControl<DjVariety>(
+            groupValue: dj.variety,
+            backgroundColor: const Color(0x26FFFFFF),
+            thumbColor: const Color(0x66FFFFFF),
+            children: {
+              for (final v in DjVariety.values)
+                v: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                  child: Text(
+                    switch (v) {
+                      DjVariety.familiar => 'Lo que ya escucho',
+                      DjVariety.balanced => 'Equilibrado',
+                      DjVariety.discover => 'Descubrir',
+                    },
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) dj.setVariety(v);
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${dj.variety.label}: ${dj.variety.hint}.',
+          style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 12),
+        ),
+      ],
+    ),
+  );
 }

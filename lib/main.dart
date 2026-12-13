@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 
 import 'controller/cloud_sync_controller.dart';
+import 'controller/car_daily_mix.dart';
 import 'controller/smart_download_controller.dart';
 
 import 'package:flutter/cupertino.dart';
@@ -43,6 +44,7 @@ import 'dao/innertube_dao.dart';
 import 'dao/lyrics_dao.dart';
 import 'dao/playlist_dao.dart';
 import 'dao/forgotten_hits.dart';
+import 'dao/dj_modes.dart';
 import 'dao/dj_sets.dart';
 import 'dao/android_auto_tree.dart';
 import 'dao/taste_signals_dao.dart';
@@ -338,6 +340,13 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     // v1.0.9 · Android Auto: Inicio, Biblioteca, Sin conexión y DJ Pulso.
     _audioHandler.autoTracks = (folder) {
       switch (folder) {
+        // v1.0.13: la cola viva y la mezcla diaria del carro.
+        case AutoIds.upNext:
+          return _playerController.upcoming
+              .take(ApoloAudioHandler.autoLimit)
+              .toList();
+        case AutoIds.carMix:
+          return CarDailyMixService.I.readyTracks;
         case AutoIds.recent:
           return _historyController.recentTracks(
             limit: ApoloAudioHandler.autoLimit,
@@ -440,6 +449,20 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       () => _playerController.playQueue(queue, startIndex: index),
       maxWait: const Duration(seconds: 4),
     );
+    // v1.0.13 · Cola nativa del MediaSession siempre sincronizada (Android
+    // Auto muestra las próximas canciones y se puede saltar a cualquiera).
+    _playerController.addListener(
+      () => _audioHandler.syncQueue(
+        _playerController.queue,
+        _playerController.currentIndex,
+      ),
+    );
+    _audioHandler.onSkipToQueueItem = (offset) async {
+      if (offset <= 0) return;
+      await _playerController.jumpToIndex(
+        _playerController.currentIndex + offset,
+      );
+    };
     _audioHandler.onAutoCommand = (cmd) => _autoGate.run(
       _initFuture,
       () => _runAutoCommand(cmd),
@@ -498,6 +521,10 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       };
       if (kind != null) return dj.request(DjRequest(kind));
     }
+    if (cmd.startsWith('dj:activity:')) {
+      final a = DjActivity.parse(cmd.substring('dj:activity:'.length));
+      if (a != null) return dj.startActivity(a);
+    }
     if (cmd.startsWith('style:')) {
       return dj.request(
         DjRequest(DjKind.style, styleId: cmd.substring('style:'.length)),
@@ -527,6 +554,9 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     unawaited(_spotifyController.init());
     unawaited(CloudSyncController.I.init());
     unawaited(SmartDownloadController.I.init());
+    // v1.0.13 · Mezcla diaria del carro en Wi-Fi (app abierta, 1 vez al día).
+    CarDailyMixService.I.prefetchVoice = _djController.prefetchVoiceFor;
+    unawaited(CarDailyMixService.I.init());
     await EasterEggDao.load();
     _telemetryDao.start();
     unawaited(_noticeController.start());

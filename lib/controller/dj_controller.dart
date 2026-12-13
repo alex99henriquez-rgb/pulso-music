@@ -6,6 +6,8 @@ import 'package:flutter/cupertino.dart';
 
 import '../app/pulso_services.dart';
 import '../dao/dj_history.dart';
+import '../dao/dj_modes.dart';
+import '../dao/no_fit.dart';
 import '../dao/dj_scripts.dart';
 import '../dao/dj_sets.dart';
 import '../dao/dj_voice.dart';
@@ -192,6 +194,7 @@ class DjController extends ChangeNotifier {
     unawaited(
       DjPrefs.load().then((p) {
         _voiceMode = p.voiceMode;
+        _variety = p.variety;
         notifyListeners();
       }),
     );
@@ -287,6 +290,93 @@ class DjController extends ChangeNotifier {
       ),
       [for (final t in set.tracks) t.track.id],
     );
+  }
+
+  // ------------------------------------ v1.0.13 · variedad y actividad
+
+  DjVariety _variety = DjVariety.balanced;
+  DjActivity? _activity;
+
+  /// Nivel de variedad (persistente): familiar / equilibrado / descubrir.
+  DjVariety get variety => _variety;
+
+  /// Modo de actividad activo (Manejo, Enfoque, Entreno, Chill) o null =
+  /// automático por hora del día.
+  DjActivity? get activity => _activity;
+
+  /// Perfil de energía que el DJ busca ahora (para mostrarlo).
+  DjEnergyProfile get energyProfile =>
+      _activity?.energy ??
+      DjEnergyProfile.forHour(_hour, setIndex: _sets.length);
+
+  DjTuning get _tuning => DjTuning(
+    variety: _variety,
+    energy: DjEnergyProfile.forHour(_hour, setIndex: _sets.length),
+    activity: _activity,
+  );
+
+  void setVariety(DjVariety v) {
+    if (v == _variety) return;
+    _variety = v;
+    notifyListeners();
+    unawaited(DjPrefs.save(variety: v));
+  }
+
+  /// Inicia (o cambia a) un modo de actividad.
+  Future<void> startActivity(DjActivity a) {
+    _activity = a;
+    if (active) return changeVibra(request: a.firstRequest);
+    return _startSession(first: a.firstRequest);
+  }
+
+  /// Vuelve al modo automático por hora (sin reiniciar la sesión).
+  void clearActivity() {
+    if (_activity == null) return;
+    _activity = null;
+    notifyListeners();
+  }
+
+  /// v1.0.13 · «No encaja aquí»: la canción sale de esta sesión (y de este
+  /// estilo / ánimo) sin tocar tu gusto global; salta y recalcula la cola.
+  Future<void> noFit() async {
+    final t = _player.currentTrack;
+    if (t == null) return;
+    _used.add(t.id);
+    final cur = currentSet;
+    await _player.noFitCurrent(fallbackContextKey: cur?.key ?? NoFit.sessionKey);
+    _notice = 'Listo: «${t.title}» no vuelve en esta sesión (tu gusto no cambia).';
+    notifyListeners();
+  }
+
+  /// v1.0.13 · Pre-caché de voces del DJ para la mezcla del carro: arma
+  /// sets de prueba con esas canciones y guarda sus frases (sin sonar).
+  Future<int> prefetchVoiceFor(List<TrackDto> tracks) async {
+    if (!_voiceMode.speaks || tracks.length < 4) return 0;
+    final pools = DjPools(favorites: tracks, fresh: tracks.reversed.toList());
+    var ok = 0;
+    for (final kind in const [DjKind.favorites, DjKind.energy, DjKind.relax]) {
+      final set = DjSetEngine.build(
+        DjRequest(kind),
+        pools,
+        filters: DjFilters(
+          isBlocked: (_) => false,
+          trackScore: (_) => 0,
+          energy: HomeEnergy.score,
+        ),
+        seed: _rng.nextInt(1 << 30),
+        minTracks: 2,
+      );
+      if (set == null) continue;
+      for (final line in [
+        DjScripts.intro(set, name: _userName, hour: _hour, first: true, rng: _rng),
+        DjScripts.transition(set, hour: _hour, rng: _rng),
+      ]) {
+        try {
+          if (await _speaker.prefetch(line)) ok++;
+        } catch (_) {}
+      }
+    }
+    return ok;
   }
 
   DjVibe? get vibe => _vibe;
@@ -469,19 +559,25 @@ class DjController extends ChangeNotifier {
   Future<void> changeVibe() => changeVibra();
 
   /// «Empezar DJ»: arranca con tus más repetidas y rota los sets.
-  Future<void> start() => _startSession();
+  Future<void> start() {
+    _activity = null;
+    return _startSession();
+  }
 
-  Future<void> startVibe(DjVibe vibe) => _startSession(
-    first: switch (vibe) {
-      DjVibe.mezcla => null,
-      DjVibe.energia || DjVibe.fiesta => const DjRequest(DjKind.energy),
-      DjVibe.chill => const DjRequest(DjKind.relax),
-      DjVibe.nostalgia => const DjRequest(DjKind.forgotten),
-      DjVibe.descubrimiento => const DjRequest(DjKind.fresh),
-      DjVibe.favoritas => const DjRequest(DjKind.favorites),
-    },
-    vibe: vibe,
-  );
+  Future<void> startVibe(DjVibe vibe) {
+    _activity = null;
+    return _startSession(
+      first: switch (vibe) {
+        DjVibe.mezcla => null,
+        DjVibe.energia || DjVibe.fiesta => const DjRequest(DjKind.energy),
+        DjVibe.chill => const DjRequest(DjKind.relax),
+        DjVibe.nostalgia => const DjRequest(DjKind.forgotten),
+        DjVibe.descubrimiento => const DjRequest(DjKind.fresh),
+        DjVibe.favoritas => const DjRequest(DjKind.favorites),
+      },
+      vibe: vibe,
+    );
+  }
 
   /// Chips: pide un set concreto (cambia al instante si el DJ ya suena).
   Future<void> request(DjRequest r) {
@@ -528,9 +624,9 @@ class DjController extends ChangeNotifier {
     _building = true;
     _error = null;
     _announcement = null;
-    _pendingPalette = first == null
-        ? DjPalette.mezcla
-        : DjPalette.forRequest(first);
+    _pendingPalette =
+        _activity?.palette ??
+        (first == null ? DjPalette.mezcla : DjPalette.forRequest(first));
     _speechId++;
     unawaited(_speaker.stop());
     _sets.clear();
@@ -564,6 +660,7 @@ class DjController extends ChangeNotifier {
           seed: _rng.nextInt(1 << 30),
           serial: ++_serial,
           minTracks: min,
+          tuning: _tuning,
           first: start,
         );
         if (set != null) break;
@@ -650,6 +747,7 @@ class DjController extends ChangeNotifier {
             seed: _rng.nextInt(1 << 30),
             serial: ++_serial,
             minTracks: min,
+            tuning: _tuning,
           );
         } else {
           next = DjSetEngine.nextSet(
@@ -662,6 +760,7 @@ class DjController extends ChangeNotifier {
             seed: _rng.nextInt(1 << 30),
             serial: ++_serial,
             minTracks: min,
+            tuning: _tuning,
           );
         }
         if (next != null) break;
@@ -802,6 +901,7 @@ class DjController extends ChangeNotifier {
           seed: _rng.nextInt(1 << 30),
           serial: ++_serial,
           minTracks: min,
+          tuning: _tuning,
         );
         if (next != null) break;
       }

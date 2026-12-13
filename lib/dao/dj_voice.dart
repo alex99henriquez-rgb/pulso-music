@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'dj_modes.dart';
 import 'dj_sets.dart';
 
 /// v1.0.7 · Modos de voz del DJ.
@@ -43,7 +44,14 @@ enum DjVoiceMode {
 class DjPrefs {
   final String? lastVibe;
   final DjVoiceMode voiceMode;
-  const DjPrefs({this.lastVibe, this.voiceMode = DjVoiceMode.voice});
+
+  /// v1.0.13 · Variedad del DJ (Equilibrado por defecto).
+  final DjVariety variety;
+  const DjPrefs({
+    this.lastVibe,
+    this.voiceMode = DjVoiceMode.voice,
+    this.variety = DjVariety.balanced,
+  });
 
   static DjPrefs decode(String? raw) {
     if (raw == null || raw.trim().isEmpty) return const DjPrefs();
@@ -53,6 +61,7 @@ class DjPrefs {
       return DjPrefs(
         lastVibe: m['last_vibe'] as String?,
         voiceMode: DjVoiceMode.parse(m['voice_mode']),
+        variety: DjVariety.parse(m['variety'] as String?),
       );
     } catch (_) {
       return const DjPrefs();
@@ -64,6 +73,7 @@ class DjPrefs {
     String? existing, {
     String? lastVibe,
     DjVoiceMode? voiceMode,
+    DjVariety? variety,
   }) {
     Map<String, dynamic> base = {};
     try {
@@ -72,6 +82,7 @@ class DjPrefs {
     } catch (_) {}
     if (lastVibe != null) base['last_vibe'] = lastVibe;
     if (voiceMode != null) base['voice_mode'] = voiceMode.name;
+    if (variety != null) base['variety'] = variety.name;
     return jsonEncode(base);
   }
 
@@ -90,12 +101,21 @@ class DjPrefs {
     }
   }
 
-  static Future<void> save({String? lastVibe, DjVoiceMode? voiceMode}) async {
+  static Future<void> save({
+    String? lastVibe,
+    DjVoiceMode? voiceMode,
+    DjVariety? variety,
+  }) async {
     try {
       final f = await file();
       final existing = await f.exists() ? await f.readAsString() : null;
       await f.writeAsString(
-        encode(existing, lastVibe: lastVibe, voiceMode: voiceMode),
+        encode(
+          existing,
+          lastVibe: lastVibe,
+          voiceMode: voiceMode,
+          variety: variety,
+        ),
       );
     } catch (_) {}
   }

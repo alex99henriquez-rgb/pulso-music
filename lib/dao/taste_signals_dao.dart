@@ -146,7 +146,10 @@ class TasteSignals extends ChangeNotifier {
     required int seconds,
     ListenContext? context,
   }) {
-    if (track.id.isEmpty || seconds < 2) return null;
+    if (track.id.isEmpty) return null;
+    // v1.0.13 · «No encaja aquí»: ese salto no toca el gusto global.
+    if (_ignoreNext.remove(track.id)) return null;
+    if (seconds < 2) return null;
     final ListenSignal signal;
     if (fraction >= 0.75) {
       signal = ListenSignal.complete;
@@ -186,6 +189,16 @@ class TasteSignals extends ChangeNotifier {
     _changed();
     return signal;
   }
+
+  final Set<String> _ignoreNext = {};
+
+  /// v1.0.13 · La próxima escucha registrada de [trackId] se ignora (la
+  /// canción se sacó con «No encaja aquí», no porque no guste).
+  void ignoreNextListen(String trackId) {
+    if (trackId.isNotEmpty) _ignoreNext.add(trackId);
+  }
+
+  bool willIgnore(String trackId) => _ignoreNext.contains(trackId);
 
   /// Penalización amortiguada de un salto contextual de algo que te gusta.
   static const (double, double) contextSkipDelta = (-0.3, 0.0);

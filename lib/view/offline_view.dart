@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../app/pulso_brand.dart';
 import '../app/pulso_services.dart';
+import '../controller/car_daily_mix.dart';
 import '../controller/smart_download_controller.dart';
 import '../dao/storage_usage.dart';
 import '../dto/download_dto.dart';
@@ -64,7 +65,7 @@ class _OfflineViewState extends State<OfflineView> {
       child: SafeArea(
         bottom: false,
         child: ListenableBuilder(
-          listenable: Listenable.merge([s.downloads, smart]),
+          listenable: Listenable.merge([s.downloads, smart, CarDailyMixService.I]),
           builder: (context, _) {
             final downloads = [...s.downloads.downloads]
               ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
@@ -132,6 +133,8 @@ class _OfflineViewState extends State<OfflineView> {
                     ),
                   ),
                 ),
+                // v1.0.13 · Mezcla diaria del carro en Wi-Fi.
+                const SliverToBoxAdapter(child: _CarMixPanel()),
                 SliverToBoxAdapter(child: _SmartPanel(smart: smart)),
                 if (smart.items.isNotEmpty) ...[
                   const SliverToBoxAdapter(
@@ -294,6 +297,86 @@ class _OfflineViewState extends State<OfflineView> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// v1.0.13 · «Mezcla diaria del carro en Wi-Fi»: interruptor, estado y
+/// reproducir la mezcla de hoy (también aparece en Android Auto).
+class _CarMixPanel extends StatelessWidget {
+  const _CarMixPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final mix = CarDailyMixService.I;
+    final ready = mix.readyTracks;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: PulsoGlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Mezcla diaria del carro en Wi-Fi',
+                        style: TextStyle(
+                          color: CupertinoColors.white,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        'Hasta 20 canciones de tu perfil, 1 vez al día, solo con Wi-Fi y si hay espacio. Rota lo viejo que no guardaste.',
+                        style: TextStyle(
+                          color: Color(0x99FFFFFF),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                CupertinoSwitch(value: mix.enabled, onChanged: mix.setEnabled),
+              ],
+            ),
+            if (mix.status != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                mix.status!,
+                style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: PulsoGradientButton(
+                    label: ready.isEmpty
+                        ? 'Mezcla del carro: aún vacía'
+                        : 'Reproducir mezcla (${ready.length})',
+                    icon: CupertinoIcons.car_detailed,
+                    onPressed: ready.isEmpty
+                        ? null
+                        : () => PulsoServices.I.player.playQueue(ready),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  onPressed: !mix.enabled || mix.working
+                      ? null
+                      : () => mix.maybeRun(force: true),
+                  child: const Icon(CupertinoIcons.refresh),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

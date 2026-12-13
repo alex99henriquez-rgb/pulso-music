@@ -41,7 +41,12 @@ object HeadlessChannels {
             }
         }
         MethodChannel(messenger, "apolo/network").setMethodCallHandler { call, result ->
-            if (call.method == "status") result.success(networkStatus(app)) else result.notImplemented()
+            when (call.method) {
+                "status" -> result.success(networkStatus(app))
+                // v1.0.13: espacio libre (Mezcla diaria del carro).
+                "freeBytes" -> result.success(freeBytes(app))
+                else -> result.notImplemented()
+            }
         }
         MethodChannel(messenger, "apolo/widget").setMethodCallHandler { call, result ->
             if (call.method == "update") {
@@ -121,6 +126,13 @@ object HeadlessChannels {
             context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
                 PackageManager.PERMISSION_GRANTED
         }
+
+    /** v1.0.13 · Bytes libres en el almacenamiento interno de la app. */
+    fun freeBytes(context: Context): Long = try {
+        android.os.StatFs(context.filesDir.path).availableBytes
+    } catch (_: Throwable) {
+        -1L
+    }
 
     fun networkStatus(context: Context): Map<String, Boolean> {
         return try {

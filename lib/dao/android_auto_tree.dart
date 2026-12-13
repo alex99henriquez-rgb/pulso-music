@@ -63,6 +63,10 @@ class AutoIds {
 
   /// v1.0.12: resultados de la lupa / micrófono de Android Auto.
   static const search = 'search';
+
+  /// v1.0.13: la cola viva («A continuación») y la mezcla diaria del carro.
+  static const upNext = 'upnext';
+  static const carMix = 'carmix';
   static const folders = [
     recent,
     downloads,
@@ -71,6 +75,17 @@ class AutoIds {
     discoveries,
     replay,
     search,
+    upNext,
+    carMix,
+  ];
+
+  /// v1.0.13 · Modos de actividad del DJ (id → título, arte).
+  static const activityPrefix = 'aa:dj:activity:';
+  static const activities = <(String, String, String)>[
+    ('manejo', 'Manejo', artDj),
+    ('enfoque', 'Enfoque', artRelax),
+    ('entreno', 'Entreno', artEnergy),
+    ('chill', 'Chill', artRelax),
   ];
 
   // Acciones.
@@ -279,6 +294,8 @@ class AutoTree {
     AutoIds.forgotten: 'Éxitos olvidados',
     AutoIds.discoveries: 'Descubrimientos para ti',
     AutoIds.replay: 'Volver a escuchar',
+    AutoIds.upNext: 'A continuación',
+    AutoIds.carMix: 'Mezcla diaria del carro',
   };
 
   static const _folderArt = {
@@ -288,6 +305,8 @@ class AutoTree {
     AutoIds.forgotten: AutoIds.artForgotten,
     AutoIds.discoveries: AutoIds.artDiscover,
     AutoIds.replay: AutoIds.artRecent,
+    AutoIds.upNext: AutoIds.artDj,
+    AutoIds.carMix: AutoIds.artOffline,
   };
 
   static String folderArt(String folder) =>
@@ -384,7 +403,17 @@ class AutoTree {
   static List<MediaItem> offline({
     required List<TrackDto> downloads,
     int limit = 100,
+    int carMix = 0,
   }) => [
+    // v1.0.13: «Mezcla diaria del carro» (lista sin internet).
+    if (carMix > 0)
+      folderCard(
+        AutoIds.carMix,
+        'Mezcla diaria del carro',
+        AutoIds.artOffline,
+        subtitle: '$carMix canciones listas',
+        group: offlineGroup,
+      ),
     card(
       AutoIds.offlineAll,
       'Reproducir todo sin conexión',
@@ -404,7 +433,10 @@ class AutoTree {
       ),
   ];
 
-  static List<MediaItem> dj({required List<AutoStation> stations}) => [
+  static List<MediaItem> dj({
+    required List<AutoStation> stations,
+    int upNext = 0,
+  }) => [
     card(
       AutoIds.djStart,
       'Iniciar DJ Pulso',
@@ -419,9 +451,29 @@ class AutoTree {
       subtitle: 'Salta a otro set',
       group: djGroup,
     ),
+    // v1.0.13: la cola viva navegable (tocar una canción salta a ella).
+    if (upNext > 0)
+      folderCard(
+        AutoIds.upNext,
+        'A continuación',
+        AutoIds.artDj,
+        subtitle: '$upNext canciones en la cola',
+        group: djGroup,
+      ),
     for (final s in stations) _stationCard(s, djGroup),
     for (final m in AutoIds.moods) _mood(m.$1, djGroup),
+    // v1.0.13: modos rápidos de actividad.
+    for (final a in AutoIds.activities)
+      card(
+        '${AutoIds.activityPrefix}${a.$1}',
+        a.$2,
+        a.$3,
+        subtitle: 'Modo DJ',
+        group: djActivityGroup,
+      ),
   ];
+
+  static const djActivityGroup = 'Modos de actividad';
 
   /// Canciones de una carpeta o playlist.
   static List<MediaItem> folder(String folder, List<TrackDto> tracks) => [
