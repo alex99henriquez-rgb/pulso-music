@@ -37,12 +37,12 @@ void main() {
     test(
       'artista de nicho toma el estilo de con quién se escucha (co-escucha)',
       () {
-        // Coy Sifuentes no está en la lista: suena entre artistas de rap.
+        // v1.0.11: Coy Sifuentes ya es referente curado; un nicho sin lista aprende.
         final samples = [
           StyleSample(tr('A', 'Green A'), 5),
-          StyleSample(tr('B', 'Coy Sifuentes'), 4),
+          StyleSample(tr('B', 'MC Nicho'), 4),
           StyleSample(tr('C', 'Solitario'), 5),
-          StyleSample(tr('D', 'Coy Sifuentes', id: 'coy2'), 3),
+          StyleSample(tr('D', 'MC Nicho', id: 'coy2'), 3),
           StyleSample(tr('E', 'Cartel de Santa'), 4),
           StyleSample(tr('F', 'Peso Pluma'), 2),
           StyleSample(tr('G', 'Natanael Cano'), 2),
@@ -52,9 +52,9 @@ void main() {
           StyleSample(tr('K', 'Karol G'), 1),
         ];
         final c = StyleClusters.build(samples);
-        expect(c.learned['coy sifuentes'], 'rap');
+        expect(c.learned['mc nicho'], 'rap');
         final rap = c.clusters.firstWhere((x) => x.style.id == 'rap');
-        expect(rap.artists, contains('Coy Sifuentes'));
+        expect(rap.artists, contains('MC Nicho'));
         expect(rap.artists, isNot(contains('Peso Pluma')));
         expect(c.clusters.first.style.id, 'rap'); // el de más peso primero
         expect(c.clusters.length, lessThanOrEqualTo(5));

@@ -388,6 +388,19 @@ class BackupDao {
   /// Restores local DB & configuration automatically on startup if the internal
   /// database is missing (for example, after an uninstall/reinstall or APK update
   /// that cleared app-private storage).
+  /// v1.0.11: ¿hay un respaldo por restaurar (datos locales vacíos)?
+  /// Solo en ese caso el arranque espera (con tope) la hoja del permiso.
+  static Future<bool> restorePending() async {
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      final internalProfiles = File('${appDir.path}/ytm_profiles/profiles.json');
+      if (!await internalProfiles.exists()) return true;
+      return await _isFreshInstallWithBackup(appDir);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> restoreIfNeeded() async {
     try {
       final appDir = await getApplicationDocumentsDirectory();

@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../dto/track_dto.dart';
 import 'backup_dao.dart';
+import 'listening_context.dart';
+import 'music_styles.dart';
 
 /// Cómo se escuchó una canción antes de pasar a otra.
 enum ListenSignal { complete, partial, skip }
@@ -132,7 +134,18 @@ class TasteSignals extends ChangeNotifier {
   // ------------------------------------------------------------- Escritura
 
   /// Registra cómo se escuchó [track]. [fraction] = parte escuchada (0–1).
-  ListenSignal? recordListen(TrackDto track, {required double fraction, required int seconds}) {
+  ///
+  /// v1.0.11 · [context]: sesión de estilo / ánimo en la que sonó. Saltar
+  /// una canción que ya te gusta dentro de un estilo o ánimo NO la castiga
+  /// como si la odiaras: casi no baja su gusto global, sale de esa sesión y,
+  /// si estaba en el estilo solo por aprendizaje, se suelta de ese estilo
+  /// («me gusta, pero no para Rap conciencia»).
+  ListenSignal? recordListen(
+    TrackDto track, {
+    required double fraction,
+    required int seconds,
+    ListenContext? context,
+  }) {
     if (track.id.isEmpty || seconds < 2) return null;
     final ListenSignal signal;
     if (fraction >= 0.75) {
@@ -142,11 +155,19 @@ class TasteSignals extends ChangeNotifier {
     } else {
       signal = ListenSignal.partial;
     }
-    final (trackDelta, artistDelta) = switch (signal) {
+    var (trackDelta, artistDelta) = switch (signal) {
       ListenSignal.complete => (2.0, 1.0),
       ListenSignal.partial => (0.3, 0.1),
       ListenSignal.skip => (-1.5, -0.4),
     };
+    if (signal == ListenSignal.skip && context != null) {
+      if (isAlreadyLoved(track)) {
+        (trackDelta, artistDelta) = contextSkipDelta;
+      }
+      ContextSkips.I.add(context.key, track.id);
+      final style = context.styleId;
+      if (style != null) StyleVetoes.I.onContextSkip(style, track);
+    }
     switch (signal) {
       case ListenSignal.complete:
         completes++;
@@ -164,6 +185,19 @@ class TasteSignals extends ChangeNotifier {
     }
     _changed();
     return signal;
+  }
+
+  /// Penalización amortiguada de un salto contextual de algo que te gusta.
+  static const (double, double) contextSkipDelta = (-0.3, 0.0);
+
+  /// Ya te gusta: Me gusta, buena afinidad de la canción o de su artista.
+  bool isAlreadyLoved(TrackDto t) {
+    if (_liked.containsKey(t.id)) return true;
+    if ((_trackScore[t.id] ?? 0) >= 2) return true;
+    for (final a in t.artists.take(2)) {
+      if ((_artistScore[norm(a.name)] ?? 0) >= 3) return true;
+    }
+    return false;
   }
 
   void _bump(Map<String, double> map, String key, double delta) {
@@ -275,6 +309,7 @@ class TasteSignals extends ChangeNotifier {
         'liked': _liked,
         'blocked_artists': _blockedArtists,
         'counts': [completes, partials, skips],
+        'style_vetoes': StyleVetoes.I.toJson(),
       };
 
   void _fromJson(Map<String, dynamic> j) {
@@ -308,6 +343,7 @@ class TasteSignals extends ChangeNotifier {
     maps(j['disliked'], _disliked);
     maps(j['liked'], _liked);
     strings(j['blocked_artists'], _blockedArtists);
+    StyleVetoes.I.load(j['style_vetoes']);
     final c = j['counts'];
     if (c is List && c.length == 3) {
       completes = (c[0] as num).toInt();
@@ -324,6 +360,7 @@ class TasteSignals extends ChangeNotifier {
     _liked.clear();
     _blockedArtists.clear();
     completes = partials = skips = 0;
+    StyleVetoes.I.clear();
   }
 
   Future<void> loadProfile(String profileId) async {

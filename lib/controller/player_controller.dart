@@ -202,6 +202,7 @@ class PlayerController extends ChangeNotifier {
     );
     _subs.add(
       _player.playerStateStream.listen((state) {
+        _watchUnexpectedPause(state);
         _isPlaying = state.playing;
         final bufferingNow =
             state.processingState == ProcessingState.buffering ||
@@ -248,7 +249,68 @@ class PlayerController extends ChangeNotifier {
     try {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
+      // v1.0.11: saber cuándo OTRA app tiene el foco (llamada, Asistente,
+      // navegación) o se desconectaron los auriculares, para no confundir
+      // esas pausas legítimas con una pausa que nadie pidió.
+      _subs.add(
+        session.interruptionEventStream.listen((e) {
+          if (e.type == AudioInterruptionType.duck) return;
+          _interrupted = e.begin;
+        }),
+      );
+      _subs.add(
+        session.becomingNoisyEventStream.listen((_) {
+          _noisyAt = DateTime.now();
+        }),
+      );
     } catch (_) {}
+  }
+
+  // v1.0.11 · Pausa inesperada --------------------------------------------
+  bool _interrupted = false;
+  DateTime? _noisyAt;
+  bool _wasPlaying = false;
+  int _seenPauseCount = 0;
+  DateTime? _userPauseAt;
+  int _resumeGen = -1;
+  int _resumes = 0;
+
+  void _watchUnexpectedPause(PlayerState state) {
+    final wasPlaying = _wasPlaying;
+    _wasPlaying = state.playing;
+    final pauses = _audioHandler.pauseCount;
+    if (pauses != _seenPauseCount) _userPauseAt = DateTime.now();
+    _seenPauseCount = pauses;
+    final upAt = _userPauseAt;
+    final userPaused =
+        upAt != null &&
+        DateTime.now().difference(upAt) < const Duration(seconds: 3);
+    if (!wasPlaying || state.playing) return;
+    if (_resumeGen != _playGeneration) {
+      _resumeGen = _playGeneration;
+      _resumes = 0;
+    }
+    final noisyAt = _noisyAt;
+    bool ok() => UnexpectedPauseGuard.shouldResume(
+      wasPlaying: true,
+      playingNow: _player.playing,
+      ready: _player.processingState == ProcessingState.ready,
+      loading: _loadingTrack,
+      userPaused: userPaused || _audioHandler.pauseCount != pauses,
+      interrupted: _interrupted,
+      noisy:
+          noisyAt != null &&
+          DateTime.now().difference(noisyAt) < const Duration(seconds: 5),
+      sameGeneration: _resumeGen == _playGeneration,
+      resumesSoFar: _resumes,
+    );
+    if (!ok()) return;
+    final gen = _playGeneration;
+    Timer(const Duration(milliseconds: 1200), () {
+      if (gen != _playGeneration || !ok()) return;
+      _resumes++;
+      unawaited(_audioHandler.play());
+    });
   }
 
   TrackDto? get currentTrack =>

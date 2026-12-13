@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -11,15 +12,38 @@ import '../../dao/storage_access_dao.dart';
 /// `Documentos/PulsoBackup`, so they survive uninstalling the app.
 class StorageAccessSheet {
   static const String _snoozeName = 'apolo_storage_prompt_snooze.txt';
-  static const Duration _snooze = Duration(days: 3);
 
-  /// Shows the prompt if access is missing (and not snoozed). Always resolves
-  /// the startup gate so app data can load afterwards.
+  /// v1.0.11: «Ahora no» se respeta una semana (antes 3 días).
+  static const Duration _snooze = Duration(days: 7);
+
+  static bool _asking = false;
+
+  /// Muestra la hoja solo si el permiso falta DE VERDAD, la app está visible
+  /// en el teléfono y no se eligió «Ahora no» hace poco. Nunca bloquea el
+  /// reproductor ni Android Auto (el arranque de datos ya no la espera).
+  ///
+  /// v1.0.11: con Android Auto la app arranca sin pantalla; antes la hoja se
+  /// abría «invisible» (el canal nativo no existía y el permiso parecía
+  /// faltar) y aparecía al abrir la app aunque ya se hubiera concedido.
   static Future<void> maybeAsk(BuildContext context) async {
+    if (_asking) return;
+    _asking = true;
     try {
-      if (!Platform.isAndroid || await StorageAccessDao.hasAccess()) return;
-      if (await _isSnoozed()) return;
+      if (!Platform.isAndroid) return;
+      final has = await StorageAccessDao.hasAccessOrNull();
+      if (has != false) return; // concedido o desconocido: no preguntar
+      await _waitForeground();
       if (!context.mounted) return;
+      // Se vuelve a leer justo antes de mostrar (pudo concederse en Ajustes).
+      final again = await StorageAccessDao.hasAccessOrNull();
+      final show = StoragePromptPolicy.shouldShow(
+        isAndroid: Platform.isAndroid,
+        hasAccess: again,
+        foreground: _isForeground,
+        snoozed: await _isSnoozed(),
+      );
+      if (!show || !context.mounted) return;
+      StorageAccessDao.markResolved();
       await showCupertinoModalPopup<void>(
         context: context,
         barrierDismissible: false,
@@ -27,13 +51,34 @@ class StorageAccessSheet {
       );
     } catch (_) {
     } finally {
+      _asking = false;
       StorageAccessDao.markResolved();
+    }
+  }
+
+  static bool get _isForeground =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// Espera a que la app esté de verdad en pantalla (no en el motor de
+  /// Android Auto sin pantalla).
+  static Future<void> _waitForeground() async {
+    if (_isForeground) return;
+    final done = Completer<void>();
+    final listener = AppLifecycleListener(
+      onResume: () {
+        if (!done.isCompleted) done.complete();
+      },
+    );
+    try {
+      await done.future;
+    } finally {
+      listener.dispose();
     }
   }
 
   static Future<File> _snoozeFile() async {
     final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_snoozeName');
+    return File('${dir.path}/${_snoozeName}');
   }
 
   static Future<bool> _isSnoozed() async {
@@ -66,6 +111,27 @@ class _StorageAccessSheetBody extends StatefulWidget {
 class _StorageAccessSheetBodyState extends State<_StorageAccessSheetBody> {
   bool _requesting = false;
   bool _denied = false;
+  AppLifecycleListener? _life;
+
+  @override
+  void initState() {
+    super.initState();
+    // v1.0.11: si el permiso se concede (o ya estaba) al volver de Ajustes,
+    // la hoja se cierra sola.
+    _life = AppLifecycleListener(onResume: _closeIfGranted);
+  }
+
+  @override
+  void dispose() {
+    _life?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _closeIfGranted() async {
+    if (await StorageAccessDao.hasAccessOrNull() == true && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
 
   Future<void> _allow() async {
     if (_requesting) return;

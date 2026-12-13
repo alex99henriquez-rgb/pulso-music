@@ -430,6 +430,16 @@ abstract class DjClipPlayer {
   Future<void> stop();
 }
 
+/// v1.0.11 · Configuración de audio de la voz del DJ. La voz NUNCA pide el
+/// foco de audio de Android (si lo pidiera, Android pausaría la música del
+/// reproductor principal, también en Android Auto) ni reacciona a
+/// interrupciones: solo suena encima mientras la música baja (ducking).
+class DjVoiceAudio {
+  DjVoiceAudio._();
+  static const bool handleInterruptions = false;
+  static const bool handleAudioSessionActivation = false;
+}
+
 /// `AudioPlayer` dedicado a la voz del DJ: no toma el foco de audio ni pausa
 /// la música (el ducking lo hace el reproductor principal).
 class JustAudioClipPlayer implements DjClipPlayer {
@@ -437,8 +447,8 @@ class JustAudioClipPlayer implements DjClipPlayer {
   int _id = 0;
 
   AudioPlayer get _player => _p ??= AudioPlayer(
-    handleInterruptions: false,
-    handleAudioSessionActivation: false,
+    handleInterruptions: DjVoiceAudio.handleInterruptions,
+    handleAudioSessionActivation: DjVoiceAudio.handleAudioSessionActivation,
   );
 
   Future<bool> _play(Future<Duration?> Function(AudioPlayer p) load) async {

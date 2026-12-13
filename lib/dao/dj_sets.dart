@@ -208,10 +208,24 @@ class DjFilters {
   final bool Function(TrackDto) isBlocked;
   final double Function(String id) trackScore;
   final double Function(TrackDto) energy;
+
+  /// v1.0.11 · Castigo por canciones que el DJ puso hace poco (otras
+  /// sesiones), para no repetir la misma lista cada vez.
+  final double Function(String id)? recentPenalty;
+
+  /// v1.0.11 · Canciones con las que el DJ abrió hace poco: no abren otra vez.
+  final bool Function(String id)? isRecentOpener;
+
+  /// v1.0.11 · Saltada dentro de este contexto (estilo / ánimo): fuera de él.
+  final bool Function(String contextKey, String id)? avoidInContext;
+
   const DjFilters({
     required this.isBlocked,
     required this.trackScore,
     required this.energy,
+    this.recentPenalty,
+    this.isRecentOpener,
+    this.avoidInContext,
   });
 }
 
@@ -254,10 +268,18 @@ class DjSetEngine {
 
     final seenIds = <String>{...used};
     final seenKeys = <String>{};
+    final contextual =
+        req.kind == DjKind.style ||
+        req.kind == DjKind.energy ||
+        req.kind == DjKind.relax;
     bool fresh(TrackDto t) {
       if (t.id.isEmpty) return false;
       if (t.video || filters.isBlocked(t)) return false;
       if (filters.trackScore(t.id) <= -4.5) return false;
+      if (contextual &&
+          (filters.avoidInContext?.call(req.key, t.id) ?? false)) {
+        return false;
+      }
       return !seenIds.contains(t.id) &&
           !seenKeys.contains(TrackDedupe.titleArtistKey(t));
     }
@@ -270,6 +292,7 @@ class DjSetEngine {
 
     String? styleLabel;
     String? styleId;
+    MusicStyle? styleObj;
     String title;
     String label;
     switch (req.kind) {
@@ -315,14 +338,16 @@ class DjSetEngine {
         styleLabel = style.short;
         title = 'Sesión de ${style.short}';
         label = 'Set de ${style.short}';
-        bool inStyle(TrackDto t) {
-          final s = MusicStyles.ofTrack(t, learned: pools.learnedStyles);
-          return s != null && s.id == style.id;
-        }
+        bool inStyle(TrackDto t) =>
+            MusicStyles.matches(t, style, learned: pools.learnedStyles);
+        styleObj = style;
 
         // Semillas del usuario (de ese estilo) → «Tu favorita».
+        // v1.0.11: las semillas del grupo también pasan el filtro estricto
+        // (antes entraban directo, así se coló «Mi versión de ti» de DAAZ).
         final seeds = <TrackDto>[
-          ...?cluster?.seeds,
+          for (final t in cluster?.seeds ?? const <TrackDto>[])
+            if (inStyle(t)) t,
           for (final t in pools.favorites)
             if (inStyle(t)) t,
         ];
@@ -339,16 +364,19 @@ class DjSetEngine {
 
     if (candidates.isEmpty) return null;
 
-    // Mejor puntuados primero con un poco de rotación determinista (seed).
-    double score((TrackDto, DjReason) c) {
+    // v1.0.11 · Selección aleatoria PONDERADA (Efraimidis–Spirakis): los
+    // que más te gustan salen más seguido, pero no siempre los mismos; lo
+    // que el DJ puso en sesiones recientes pierde peso.
+    double base((TrackDto, DjReason) c) {
       var s = filters.trackScore(c.$1.id);
       if (pools.likedIds.contains(c.$1.id)) s += 2;
       s += c.$2 == DjReason.fresh ? 0.6 : 0;
-      return s + rng.nextDouble() * 4;
+      s -= filters.recentPenalty?.call(c.$1.id) ?? 0;
+      return s;
     }
 
     final scored = <(TrackDto, DjReason), double>{
-      for (final c in candidates) c: score(c),
+      for (final c in candidates) c: weightedKey(base(c), rng),
     };
     final order = candidates.toList()
       ..sort((a, b) => scored[b]!.compareTo(scored[a]!));
@@ -383,7 +411,13 @@ class DjSetEngine {
     if (picked.length < minTracks) take(order, 3); // relaja el tope de artista
     if (picked.length < minTracks) return null;
 
-    final spread = _spread(picked);
+    final spread = _withOpener(
+      _spread(picked),
+      isRecentOpener: filters.isRecentOpener,
+      core: styleObj != null && styleObj.strict
+          ? (t) => MusicStyles.isCore(t, styleObj!)
+          : null,
+    );
     final artists = <String>[];
     for (final c in spread) {
       for (final a in c.$1.artists) {
@@ -404,6 +438,34 @@ class DjSetEngine {
       palette: DjPalette.forRequest(req),
       artists: artists,
     );
+  }
+
+  /// Clave de orden aleatorio ponderado: peso = e^(puntaje/3).
+  static double weightedKey(double score, math.Random rng) {
+    final w = math.exp(score.clamp(-6.0, 9.0) / 3);
+    final u = rng.nextDouble().clamp(1e-9, 1.0);
+    return math.pow(u, 1 / w).toDouble();
+  }
+
+  /// v1.0.11 · Elige con qué abre el set: nunca una apertura reciente de
+  /// otra sesión y, en un estilo estricto, un referente real del estilo.
+  static List<(TrackDto, DjReason)> _withOpener(
+    List<(TrackDto, DjReason)> list, {
+    bool Function(String id)? isRecentOpener,
+    bool Function(TrackDto)? core,
+  }) {
+    if (list.length < 2) return list;
+    bool notRecent((TrackDto, DjReason) c) =>
+        !(isRecentOpener?.call(c.$1.id) ?? false);
+    var idx = list.indexWhere(
+      (c) => notRecent(c) && (core?.call(c.$1) ?? true),
+    );
+    if (idx < 0 && core != null) idx = list.indexWhere((c) => core(c.$1));
+    if (idx < 0) idx = list.indexWhere(notRecent);
+    if (idx <= 0) return list;
+    final first = list[idx];
+    final rest = [...list]..removeAt(idx);
+    return _spread(rest, prefix: first);
   }
 
   static List<(TrackDto, DjReason)> _byEnergy(
@@ -454,9 +516,12 @@ class DjSetEngine {
 
   /// Evita dos canciones seguidas del mismo artista cuando hay alternativa:
   /// siempre toma, de otro artista distinto al anterior, el que más le queda.
-  static List<(TrackDto, DjReason)> _spread(List<(TrackDto, DjReason)> input) {
+  static List<(TrackDto, DjReason)> _spread(
+    List<(TrackDto, DjReason)> input, {
+    (TrackDto, DjReason)? prefix,
+  }) {
     final pending = [...input];
-    final out = <(TrackDto, DjReason)>[];
+    final out = <(TrackDto, DjReason)>[?prefix];
     while (pending.isNotEmpty) {
       final prev = out.isEmpty ? null : _artistKey(out.last.$1);
       final remaining = <String, int>{};

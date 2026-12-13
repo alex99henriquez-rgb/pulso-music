@@ -756,6 +756,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.1"
+  pulso_headless:
+    dependency: "direct main"
+    description:
+      path: "packages/pulso_headless"
+      relative: true
+    source: path
+    version: "1.0.0"
   record_use:
     dependency: transitive
     description:

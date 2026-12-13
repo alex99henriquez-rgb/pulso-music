@@ -1,0 +1,19 @@
+name: pulso_headless
+description: Registra los canales nativos de Pulso Music en cualquier motor Flutter, también el que crea Android Auto en segundo plano (sin MainActivity).
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.nexodigital.pulsoheadless
+        pluginClass: PulsoHeadlessPlugin

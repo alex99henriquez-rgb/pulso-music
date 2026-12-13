@@ -5,11 +5,13 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 
 import '../app/pulso_services.dart';
+import '../dao/dj_history.dart';
 import '../dao/dj_scripts.dart';
 import '../dao/dj_sets.dart';
 import '../dao/dj_voice.dart';
 import '../dao/forgotten_hits.dart';
 import '../dao/home_blocks.dart';
+import '../dao/listening_context.dart';
 import '../dao/music_styles.dart';
 import '../dao/network_dao.dart';
 import '../dao/playlist_dao.dart';
@@ -224,6 +226,69 @@ class DjController extends ChangeNotifier {
   final List<TrackDto> _extras = [];
   final Set<String> _extraQueries = {};
 
+  final Set<String> _styleLoaded = {};
+
+  // v1.0.11 · memoria entre sesiones (aperturas y canciones recientes).
+  DjHistory _djHistory = DjHistory();
+  bool _historyLoaded = false;
+  Timer? _historySave;
+  String? _lastPlayedId;
+
+  Future<void> _ensureHistory() async {
+    if (_historyLoaded) return;
+    _djHistory = await DjHistoryStore.load();
+    _historyLoaded = true;
+  }
+
+  void _saveHistorySoon() {
+    _historySave?.cancel();
+    _historySave = Timer(const Duration(seconds: 3), () {
+      unawaited(DjHistoryStore.save(_djHistory));
+    });
+  }
+
+  /// v1.0.11 · Con qué arranca «Empezar DJ»: pesa tus más repetidas, pero
+  /// también tu estilo principal, olvidadas y nuevas, y nunca repite el
+  /// arranque de la sesión anterior (si hay alternativas).
+  DjRequest _pickStart(DjPools pools) {
+    final options = <(DjRequest, double)>[
+      (const DjRequest(DjKind.favorites), 1.0),
+      if (pools.clusters.isNotEmpty)
+        (DjRequest(DjKind.style, styleId: pools.clusters.first.style.id), 0.8),
+      if (pools.forgotten.length >= 4)
+        (const DjRequest(DjKind.forgotten), 0.55),
+      if (pools.fresh.length >= 4) (const DjRequest(DjKind.fresh), 0.5),
+    ];
+    final last = _djHistory.lastStart;
+    final pool = options.length > 1
+        ? options.where((o) => o.$1.key != last).toList()
+        : options;
+    final keyed = [
+      for (final o in pool)
+        (o.$1, pow(_rng.nextDouble().clamp(1e-9, 1.0), 1 / o.$2).toDouble()),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return keyed.first.$1;
+  }
+
+  /// Contexto de escucha (para leer los saltos según estilo / ánimo).
+  void _syncContext(DjSet set) {
+    final key = switch (set.kind) {
+      DjKind.style || DjKind.energy || DjKind.relax => set.key,
+      _ => null,
+    };
+    if (key == null) {
+      ListeningContext.clear();
+      return;
+    }
+    ListeningContext.set(
+      ListenContext(
+        key,
+        styleId: set.kind == DjKind.style ? set.styleId : null,
+      ),
+      [for (final t in set.tracks) t.track.id],
+    );
+  }
+
   DjVibe? get vibe => _vibe;
   bool get building => _building;
   bool get changing => _changing;
@@ -424,11 +489,18 @@ class DjController extends ChangeNotifier {
     return _startSession(first: r);
   }
 
-  DjFilters get _filters => DjFilters(
-    isBlocked: TasteSignals.I.isBlocked,
-    trackScore: TasteSignals.I.trackAffinity,
-    energy: HomeEnergy.score,
-  );
+  DjFilters get _filters {
+    final now = DateTime.now();
+    final h = _djHistory;
+    return DjFilters(
+      isBlocked: TasteSignals.I.isBlocked,
+      trackScore: TasteSignals.I.trackAffinity,
+      energy: HomeEnergy.score,
+      recentPenalty: (id) => h.penalty(id, now),
+      isRecentOpener: h.isRecentOpener,
+      avoidInContext: ContextSkips.I.contains,
+    );
+  }
 
   int get _hour => DateTime.now().hour;
 
@@ -466,15 +538,23 @@ class DjController extends ChangeNotifier {
     _recentKeys.clear();
     _lastEntered = null;
     _poolsCache = null;
+    _styleLoaded.clear();
     notifyListeners();
     try {
+      await _ensureHistory();
       final net = await NetworkDao.status();
       _offline = !net.connected;
-      final pools = await _gatherPools(
+      var pools = await _gatherPools(
         online: !_offline,
         party: vibe == DjVibe.fiesta,
+        styleId: first?.kind == DjKind.style ? first?.styleId : null,
       );
       if (gen != _gen) return;
+      final start = first ?? _pickStart(pools);
+      if (first == null && start.kind == DjKind.style && !_offline) {
+        pools = await _gatherPools(online: true, styleId: start.styleId);
+        if (gen != _gen) return;
+      }
       DjSet? set;
       for (final min in const [4, 3, 2, 1]) {
         set = DjSetEngine.nextSet(
@@ -484,7 +564,7 @@ class DjController extends ChangeNotifier {
           seed: _rng.nextInt(1 << 30),
           serial: ++_serial,
           minTracks: min,
-          first: first ?? const DjRequest(DjKind.favorites),
+          first: start,
         );
         if (set != null) break;
       }
@@ -507,6 +587,10 @@ class DjController extends ChangeNotifier {
       }
       _commit(set);
       _firstIntroPending = true;
+      _djHistory.recordStart(set.key);
+      _djHistory.recordOpener(set.plainTracks.first.id);
+      _saveHistorySoon();
+      _syncContext(set);
       await _player.playQueue(set.plainTracks);
       unawaited(DjPrefs.save(lastVibe: _vibeFor(set).name));
     } catch (_) {
@@ -547,7 +631,11 @@ class DjController extends ChangeNotifier {
     try {
       final net = await NetworkDao.status();
       _offline = !net.connected;
-      final pools = await _gatherPools(online: !_offline);
+      await _ensureHistory();
+      final pools = await _gatherPools(
+        online: !_offline,
+        styleId: request?.kind == DjKind.style ? request?.styleId : null,
+      );
       final cur = currentSet;
       final curKey = cur?.key;
       final used = {..._used};
@@ -609,6 +697,9 @@ class DjController extends ChangeNotifier {
       if (gen != _gen) return;
       _commit(next);
       _vibe = _vibeFor(next);
+      _djHistory.recordOpener(next.plainTracks.first.id);
+      _saveHistorySoon();
+      _syncContext(next);
       await _player.playQueue(next.plainTracks);
       unawaited(DjPrefs.save(lastVibe: _vibe!.name));
     } catch (_) {
@@ -630,9 +721,16 @@ class DjController extends ChangeNotifier {
     if (set == null) {
       if (_lastEntered != null && !_building && !_changing) {
         _lastEntered = null; // el usuario puso otra cosa: el DJ se desactiva
+        ListeningContext.clear();
         notifyListeners();
       }
       return;
+    }
+    final playingId = _player.currentTrack?.id;
+    if (playingId != null && playingId != _lastPlayedId) {
+      _lastPlayedId = playingId;
+      _djHistory.recordPlayed(playingId, DateTime.now());
+      _saveHistorySoon();
     }
     if (!identical(set, _lastEntered)) {
       _lastEntered = set;
@@ -643,6 +741,7 @@ class DjController extends ChangeNotifier {
 
   void _enterSet(DjSet set) {
     _vibe = _vibeFor(set);
+    _syncContext(set);
     if (_recentKeys.isEmpty || _recentKeys.last != set.key) {
       _recentKeys.add(set.key);
       if (_recentKeys.length > 12) _recentKeys.removeAt(0);
@@ -760,14 +859,19 @@ class DjController extends ChangeNotifier {
   Future<DjPools> _gatherPools({
     required bool online,
     bool party = false,
+    String? styleId,
   }) async {
     final cached = _poolsCache;
     final at = _poolsAt;
+    final style = styleId == null ? null : MusicStyles.byId(styleId);
+    final needStyle =
+        online && style != null && !_styleLoaded.contains(style.id);
     if (cached != null &&
         at != null &&
         _poolsOnline == online &&
         DateTime.now().difference(at) < const Duration(seconds: 90) &&
-        !party) {
+        !party &&
+        !needStyle) {
       return cached;
     }
     final signals = TasteSignals.I;
@@ -861,6 +965,13 @@ class DjController extends ChangeNotifier {
         ]);
       }
       if (party) await _loadExtras(['fiesta latina', 'perreo']);
+      // v1.0.11: estilo pedido → búsquedas ancladas a referentes reales,
+      // 3 al azar (variedad entre sesiones); el filtro estricto del motor
+      // descarta lo que no sea del estilo.
+      if (style != null && _styleLoaded.add(style.id)) {
+        final qs = [...style.allQueries]..shuffle(_rng);
+        await _loadExtras(qs.take(3).toList());
+      }
     }
 
     final cut = DateTime.now().subtract(const Duration(days: 14));

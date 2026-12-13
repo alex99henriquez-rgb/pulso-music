@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../dao/listening_context.dart';
 import '../dao/discovery_builder.dart';
 import '../dao/home_blocks.dart';
 import '../dao/music_styles.dart';
@@ -409,6 +410,14 @@ class DiscoveryController extends ChangeNotifier {
         _message = 'No pude armar «$title» ahora. Intenta de nuevo.';
         return;
       }
+      // v1.0.11: los saltos en esta estación se leen según su estilo/ánimo.
+      ListeningContext.set(
+        ListenContext(
+          enforceStyle ? 'style:${cluster.style.id}' : 'mood:$id',
+          styleId: enforceStyle ? cluster.style.id : null,
+        ),
+        [for (final t in tracks) t.id],
+      );
       await _player.playEndlessSession(tracks, title: 'Estación · $title');
     } catch (_) {
       _message = 'No pude armar «$title». Revisa tu conexión.';

@@ -29,6 +29,7 @@ import 'controller/playlist_controller.dart';
 import 'controller/profile_controller.dart';
 import 'controller/search_controller.dart';
 import 'dao/apolo_audio_handler.dart';
+import 'dao/auto_command_gate.dart';
 import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
 import 'dao/backup_dao.dart';
@@ -140,6 +141,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
   late final YtmAccountController _accountController;
   late final SpotifyAccountController _spotifyController;
   late final Future<void> _initFuture;
+  final AutoCommandGate _autoGate = AutoCommandGate();
 
   @override
   void initState() {
@@ -269,10 +271,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       }
       _syncFavoriteStar();
     };
-    _audioHandler.onDjSwitchVibe = () async {
-      try {
-        await _initFuture;
-      } catch (_) {}
+    _audioHandler.onDjSwitchVibe = () => _autoGate.run(_initFuture, () async {
       final dj = _djController;
       if (dj.changing || dj.building) return;
       if (dj.active) {
@@ -280,7 +279,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       } else {
         await dj.start();
       }
-    };
+    }, maxWait: const Duration(seconds: 10));
     void syncAutoControls() {
       final t = _playerController.currentTrack;
       _audioHandler.setLiked(t != null && _tasteController.isLiked(t));
@@ -326,12 +325,11 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       startDj: () => _djController.start(),
       notify: (m) => _playerController.showNotice(m),
     );
-    Future<void> voice(String q, Map<String, dynamic>? e) async {
-      try {
-        await _initFuture;
-      } catch (_) {}
-      await _voiceController.handle(q, e);
-    }
+    Future<void> voice(String q, Map<String, dynamic>? e) => _autoGate.run(
+      _initFuture,
+      () => _voiceController.handle(q, e),
+      maxWait: const Duration(seconds: 10),
+    );
 
     // v1.0.9 · Android Auto: Inicio, Biblioteca, Sin conexión y DJ Pulso.
     _audioHandler.autoTracks = (folder) {
@@ -431,38 +429,20 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
                       : null),
           ),
     ];
-    _audioHandler.onAutoPlayQueue = (queue, index) async {
-      try {
-        await _initFuture;
-      } catch (_) {}
-      await _playerController.playQueue(queue, startIndex: index);
-    };
-    _audioHandler.onAutoCommand = (cmd) async {
-      try {
-        await _initFuture;
-      } catch (_) {}
-      final dj = _djController;
-      if (cmd == 'dj:start') return dj.start();
-      if (cmd == 'dj:switch') {
-        return dj.active ? dj.changeVibra() : dj.start();
-      }
-      if (cmd.startsWith('dj:mood:')) {
-        final kind = switch (cmd.substring('dj:mood:'.length)) {
-          'energy' => DjKind.energy,
-          'fresh' => DjKind.fresh,
-          'relax' => DjKind.relax,
-          'forgotten' => DjKind.forgotten,
-          _ => null,
-        };
-        if (kind != null) return dj.request(DjRequest(kind));
-      }
-      if (cmd.startsWith('style:')) {
-        return dj.request(
-          DjRequest(DjKind.style, styleId: cmd.substring('style:'.length)),
-        );
-      }
-    };
+    // v1.0.11: la carpeta ya trae sus canciones; suena casi al instante
+    // aunque la app siga cargando (tope corto) y solo cuenta el último toque.
+    _audioHandler.onAutoPlayQueue = (queue, index) => _autoGate.run(
+      _initFuture,
+      () => _playerController.playQueue(queue, startIndex: index),
+      maxWait: const Duration(seconds: 4),
+    );
+    _audioHandler.onAutoCommand = (cmd) => _autoGate.run(
+      _initFuture,
+      () => _runAutoCommand(cmd),
+      maxWait: const Duration(seconds: 10),
+    );
     _audioHandler.onPlayFromSearch = voice;
+
     VoiceSearchDao.onVoiceQuery = (q, e) => unawaited(voice(q, e));
     unawaited(() async {
       try {
@@ -474,12 +454,44 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     }());
   }
 
+  /// Órdenes del DJ desde el carro: dj:start, dj:switch, dj:mood:<ánimo> y
+  /// style:<id>.
+  Future<void> _runAutoCommand(String cmd) async {
+    final dj = _djController;
+    if (cmd == 'dj:start') return dj.start();
+    if (cmd == 'dj:switch') {
+      return dj.active ? dj.changeVibra() : dj.start();
+    }
+    if (cmd.startsWith('dj:mood:')) {
+      final kind = switch (cmd.substring('dj:mood:'.length)) {
+        'energy' => DjKind.energy,
+        'fresh' => DjKind.fresh,
+        'relax' => DjKind.relax,
+        'forgotten' => DjKind.forgotten,
+        _ => null,
+      };
+      if (kind != null) return dj.request(DjRequest(kind));
+    }
+    if (cmd.startsWith('style:')) {
+      return dj.request(
+        DjRequest(DjKind.style, styleId: cmd.substring('style:'.length)),
+      );
+    }
+  }
+
   Future<void> _initAppData() async {
     // Restore local DB & configuration from persistent backup if app storage was
     // reset during an update or reinstall. Wait until the user answered the
     // storage-access prompt so the public backup folder is readable.
     await UpdateDao.loadInstalledVersion();
-    await StorageAccessDao.waitUntilResolved();
+    // v1.0.11: ya no se espera a la hoja del permiso (Android Auto arranca
+    // sin pantalla y nunca la respondía); solo en una reinstalación con
+    // respaldo pendiente y la app visible se espera, con tope.
+    await StorageAccessDao.startupGate(
+      restorePending: BackupDao.restorePending,
+      foreground: () =>
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
     await _historyController.init();

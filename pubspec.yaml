@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.10+21
+version: 1.0.11+22
 
 environment:
   sdk: ^3.14.0
@@ -53,6 +53,9 @@ dependencies:
   video_player: ^2.14.1
   webview_flutter: ^4.14.1
   file_picker: ^13.6.1
+  # v1.0.11: canales nativos también en el motor de Android Auto (sin pantalla).
+  pulso_headless:
+    path: packages/pulso_headless
 
 # Patched copy of just_audio 0.10.6: the Android plugin crashed with a
 # NullPointerException when the system Equalizer could not be created.

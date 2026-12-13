@@ -57,3 +57,37 @@ class VolumeGuard {
   }) =>
       sameGeneration && !tailActive && !crossfading;
 }
+
+/// v1.0.11 · Pausas que nadie pidió (Android Auto / DJ).
+///
+/// La música se detenía sola al rato de empezar desde el carro y había que
+/// darle Play en el teléfono. Si el reproductor pasa de sonar a detenido
+/// con la canción lista, sin que el usuario pausara (notificación, carro,
+/// auriculares), sin otra app con el foco de audio (llamada, Asistente) y
+/// sin una carga en curso, se reanuda solo (con tope por canción).
+class UnexpectedPauseGuard {
+  UnexpectedPauseGuard._();
+
+  static const int maxResumesPerTrack = 3;
+
+  static bool shouldResume({
+    required bool wasPlaying,
+    required bool playingNow,
+    required bool ready,
+    required bool loading,
+    required bool userPaused,
+    required bool interrupted,
+    required bool noisy,
+    required bool sameGeneration,
+    required int resumesSoFar,
+  }) =>
+      wasPlaying &&
+      !playingNow &&
+      ready &&
+      !loading &&
+      !userPaused &&
+      !interrupted &&
+      !noisy &&
+      sameGeneration &&
+      resumesSoFar < maxResumesPerTrack;
+}

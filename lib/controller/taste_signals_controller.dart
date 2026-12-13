@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../dao/listening_context.dart';
 import '../dao/taste_signals_dao.dart';
 import '../dto/track_dto.dart';
 import 'download_controller.dart';
@@ -76,7 +77,13 @@ class TasteSignalsController extends ChangeNotifier {
         : (t.durationSeconds ?? 0) * 1000;
     if (durMs <= 0) return;
     final fraction = (_maxPos.inMilliseconds / durMs).clamp(0.0, 1.0);
-    lastSignal = TasteSignals.I.recordListen(t, fraction: fraction, seconds: _maxPos.inSeconds);
+    lastSignal = TasteSignals.I.recordListen(
+      t,
+      fraction: fraction,
+      seconds: _maxPos.inSeconds,
+      // v1.0.11: el salto se lee según la sesión de estilo / ánimo.
+      context: ListeningContext.forTrack(t.id),
+    );
     // Descarga inteligente: escucha REAL (los saltos hacia el final no cuentan).
     SmartDownloadController.I.onListen(t, fraction);
     _track = null;

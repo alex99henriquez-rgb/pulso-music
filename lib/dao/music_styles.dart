@@ -22,6 +22,23 @@ class MusicStyle {
   /// Palabras clave en título / artista (palabra completa).
   final List<String> keywords;
 
+  /// v1.0.11 · Búsquedas ancladas a referentes reales del estilo (se eligen
+  /// al azar para que cada sesión arranque distinta).
+  final List<String> queries;
+
+  /// v1.0.11 · Señales de que una canción NO es de este estilo (pop
+  /// romántico, reggaetón, baladas, versiones acústicas…). Pesan sobre lo
+  /// aprendido por escucha cercana; un referente curado solo las pierde
+  /// ante [hardNegatives].
+  final List<String> negativeKeywords;
+
+  /// Covers / karaoke: fuera aunque el artista sea del estilo.
+  final List<String> hardNegatives;
+
+  /// Estilo estricto (rap conciencia): lo aprendido por escucha cercana
+  /// necesita más evidencia y el set siempre abre con un referente real.
+  final bool strict;
+
   const MusicStyle({
     required this.id,
     required this.label,
@@ -29,7 +46,93 @@ class MusicStyle {
     required this.query,
     this.artists = const [],
     this.keywords = const [],
+    this.queries = const [],
+    this.negativeKeywords = const [],
+    this.hardNegatives = const ['karaoke', 'cover'],
+    this.strict = false,
   });
+
+  /// Búsquedas de respaldo (ancladas si las hay).
+  List<String> get allQueries => queries.isEmpty ? [query] : queries;
+}
+
+/// v1.0.11 · Lo que el usuario enseñó saltando canciones dentro de un estilo:
+/// «esta canción me gusta, pero NO para Rap conciencia». Se guarda con las
+/// señales de gusto del perfil (pulso_taste_signals.json).
+class StyleVetoes {
+  StyleVetoes();
+  static StyleVetoes I = StyleVetoes();
+
+  /// Saltos (en ese estilo) que bastan para soltar la asociación aprendida
+  /// de un artista con el estilo.
+  static const int artistThreshold = 2;
+
+  final Map<String, Set<String>> _tracks = {};
+  final Map<String, Map<String, int>> _artistSkips = {};
+
+  bool isTrackVetoed(String styleId, String trackId) =>
+      _tracks[styleId]?.contains(trackId) ?? false;
+
+  bool isArtistVetoed(String styleId, String artistNorm) =>
+      (_artistSkips[styleId]?[artistNorm] ?? 0) >= artistThreshold;
+
+  int artistSkips(String styleId, String artistNorm) =>
+      _artistSkips[styleId]?[artistNorm] ?? 0;
+
+  /// Saltó [t] dentro de una sesión de [styleId]. Si la canción estaba en
+  /// el estilo solo por aprendizaje (no por un referente curado ni por
+  /// palabra clave), sale del estilo y su artista pierde fuerza; con
+  /// [artistThreshold] saltos la asociación aprendida se descarta.
+  void onContextSkip(String styleId, TrackDto t) {
+    final style = MusicStyles.byId(styleId);
+    if (style == null || t.id.isEmpty) return;
+    if (MusicStyles.isCore(t, style)) return; // referente real: solo la sesión
+    _tracks.putIfAbsent(styleId, () => <String>{}).add(t.id);
+    for (final a in t.artists.take(2)) {
+      final n = TrackDedupe.normalize(a.name);
+      if (n.isEmpty || style.artists.contains(n)) continue;
+      final m = _artistSkips.putIfAbsent(styleId, () => <String, int>{});
+      m[n] = (m[n] ?? 0) + 1;
+    }
+  }
+
+  void clear() {
+    _tracks.clear();
+    _artistSkips.clear();
+  }
+
+  Map<String, dynamic> toJson() => {
+    'tracks': {for (final e in _tracks.entries) e.key: e.value.toList()},
+    'artists': _artistSkips,
+  };
+
+  void load(Object? j) {
+    clear();
+    if (j is! Map) return;
+    final t = j['tracks'];
+    if (t is Map) {
+      t.forEach((k, v) {
+        if (k is String && v is List) {
+          _tracks[k] = {
+            for (final x in v)
+              if (x is String) x,
+          };
+        }
+      });
+    }
+    final a = j['artists'];
+    if (a is Map) {
+      a.forEach((k, v) {
+        if (k is String && v is Map) {
+          _artistSkips[k] = {
+            for (final e in v.entries)
+              if (e.key is String && e.value is num)
+                e.key as String: (e.value as num).toInt(),
+          };
+        }
+      });
+    }
+  }
 }
 
 class MusicStyles {
@@ -40,9 +143,84 @@ class MusicStyles {
     label: 'Rap conciencia / Hip-Hop',
     short: 'Rap conciencia',
     query: 'rap consciente letras profundas',
+    strict: true,
+    queries: [
+      'Canserbero rap conciencia',
+      'Nach rap consciente',
+      'Solitario rap',
+      'Green A rap',
+      'Coy Sifuentes rap',
+      'Sharif rap conciencia',
+      'Rafael Lechowski',
+      'Rapsusklei rap',
+      'Kase.O rap',
+      'Tote King rap',
+      'Foyone rap',
+      'Ambkor rap conciencia',
+      'Akapellah rap conciencia',
+      'Porta rap conciencia',
+      'Ana Tijoux rap',
+    ],
+    negativeKeywords: [
+      'balada',
+      'baladas',
+      'romantica',
+      'romanticas',
+      'bachata',
+      'cumbia',
+      'reggaeton',
+      'perreo',
+      'dembow',
+      'mariachi',
+      'banda',
+      'corrido',
+      'corridos',
+      'acustico',
+      'acustica',
+      'version acustica',
+      'unplugged',
+      'pop',
+      'lofi',
+      'lo fi',
+    ],
     artists: [
       'green a',
       'solitario',
+      'coy sifuentes',
+      'nach',
+      'sharif',
+      'rafael lechowski',
+      'rapsusklei',
+      'kase o',
+      'toteking',
+      'tote king',
+      'foyone',
+      'ambkor',
+      'porta',
+      'zpu',
+      'xhelazz',
+      'el chojin',
+      'violadores del verso',
+      'ana tijoux',
+      'tiro de gracia',
+      'vico c',
+      'lasso mc',
+      'cevlade',
+      'mcklopedia',
+      'nekro',
+      'santaflow',
+      'arianna puello',
+      'apache',
+      'lil supa',
+      'rxnde akozta',
+      'jayder',
+      'bta',
+      'hard gz',
+      'ayax y prok',
+      'natos y waor',
+      'doble v',
+      'mc rene',
+      'tiano bless',
       'c kan',
       'mc davo',
       'cartel de santa',
@@ -189,6 +367,36 @@ class MusicStyles {
       'fonseca',
       'carlos rivera',
       'mon laferte',
+      // v1.0.11: pop / R&B romántico que la escucha cercana metía en rap.
+      'daaz',
+      'camilo',
+      'kenia os',
+      'danna paola',
+      'danna',
+      'mau y ricky',
+      'tini',
+      'jesse joy',
+      'jesse y joy',
+      'ha ash',
+      'natalia lafourcade',
+      'enrique iglesias',
+      'prince royce',
+      'romeo santos',
+      'alejandro fernandez',
+      'yuridia',
+      'rio roma',
+      'matisse',
+      'kany garcia',
+      'joss favela',
+      'lasso',
+      'manuel turizo',
+      'cnco',
+      'luis fonsi',
+      'tommy torres',
+      'jessie reyez',
+      'humbe',
+      'dano',
+      'santiago cruz',
     ],
     keywords: ['balada', 'baladas', 'romantica', 'romantic', 'love song'],
   );
@@ -310,39 +518,101 @@ class MusicStyles {
 
   static String _n(String s) => TrackDedupe.normalize(s);
 
-  /// Estilo de un artista por la lista de conocidos, o null.
-  static MusicStyle? ofArtist(
-    String name, {
-    Map<String, String> learned = const {},
-  }) {
+  /// Estilo curado de un artista (listas de referentes), o null.
+  static MusicStyle? curatedOf(String name) {
     final n = _n(name);
     if (n.isEmpty) return null;
-    final l = learned[n];
-    if (l != null) return byId(l);
     for (final s in all) {
       if (s.artists.contains(n)) return s;
     }
     return null;
   }
 
-  /// Estilo de una canción: primero por sus artistas (conocidos o aprendidos
-  /// por co-escucha), luego por palabras clave en título/artista/álbum.
+  /// Estilo de un artista. v1.0.11: las listas curadas mandan sobre lo
+  /// aprendido por escucha cercana (antes era al revés, y DAAZ entraba a
+  /// «Rap conciencia» solo por sonar junto a Green A / Solitario); y lo
+  /// aprendido se descarta si el usuario lo fue saltando en ese estilo.
+  static MusicStyle? ofArtist(
+    String name, {
+    Map<String, String> learned = const {},
+  }) {
+    final n = _n(name);
+    if (n.isEmpty) return null;
+    final curated = curatedOf(n);
+    if (curated != null) return curated;
+    final l = learned[n];
+    if (l != null && !StyleVetoes.I.isArtistVetoed(l, n)) return byId(l);
+    return null;
+  }
+
+  static bool _hasAny(String spacedText, List<String> words) {
+    for (final w in words) {
+      if (spacedText.contains(' ${_n(w)} ')) return true;
+    }
+    return false;
+  }
+
+  /// ¿Es un referente real del estilo (artista curado o palabra clave en el
+  /// título)? El set de un estilo estricto abre siempre con uno de estos.
+  static bool isCore(TrackDto t, MusicStyle style) {
+    for (final a in t.artists) {
+      if (style.artists.contains(_n(a.name))) return true;
+    }
+    final title = ' ${_n(t.title)} ';
+    if (_hasAny(title, style.hardNegatives)) return false;
+    return _hasAny(title, style.keywords);
+  }
+
+  /// Estilo de una canción: primero por sus artistas (curados, luego
+  /// aprendidos por co-escucha), luego por palabras clave en
+  /// título/artista/álbum; con filtros de géneros que no corresponden.
   static MusicStyle? ofTrack(
     TrackDto t, {
     Map<String, String> learned = const {},
   }) {
+    MusicStyle? found;
+    var curated = false;
     for (final a in t.artists) {
-      final s = ofArtist(a.name, learned: learned);
-      if (s != null) return s;
-    }
-    final text = ' ${_n('${t.title} ${t.artistLine} ${t.album?.name ?? ''}')} ';
-    for (final s in all) {
-      for (final k in s.keywords) {
-        if (text.contains(' ${_n(k)} ')) return s;
+      final c = curatedOf(a.name);
+      if (c != null) {
+        found = c;
+        curated = true;
+        break;
       }
     }
-    return null;
+    if (found == null) {
+      for (final a in t.artists) {
+        final s = ofArtist(a.name, learned: learned);
+        if (s != null) {
+          found = s;
+          break;
+        }
+      }
+    }
+    final text = ' ${_n('${t.title} ${t.artistLine} ${t.album?.name ?? ''}')} ';
+    if (found == null) {
+      for (final s in all) {
+        if (_hasAny(text, s.keywords)) {
+          found = s;
+          curated = true;
+          break;
+        }
+      }
+    }
+    if (found == null) return null;
+    final title = ' ${_n(t.title)} ';
+    if (_hasAny(title, found.hardNegatives)) return null;
+    if (!curated && _hasAny(text, found.negativeKeywords)) return null;
+    if (StyleVetoes.I.isTrackVetoed(found.id, t.id)) return null;
+    return found;
   }
+
+  /// ¿La canción entra en [style]? (para sets y estaciones de un estilo).
+  static bool matches(
+    TrackDto t,
+    MusicStyle style, {
+    Map<String, String> learned = const {},
+  }) => ofTrack(t, learned: learned)?.id == style.id;
 }
 
 /// Una canción del historial/Me gusta con su peso (reproducciones).
@@ -419,10 +689,31 @@ class StyleClusters {
         m[st] = (m[st] ?? 0) + (d.abs() == 1 ? 1.0 : 0.6);
       }
     }
+    // v1.0.11: el aprendizaje se mantiene, pero inteligente: un estilo
+    // estricto (rap conciencia) pide más evidencia, lo que el usuario fue
+    // saltando en ese estilo no se vuelve a aprender, y un artista cuyas
+    // canciones llevan señales de otro género (balada, reggaetón, acústico…)
+    // tampoco.
+    final negByArtist = <String, String>{};
+    for (final sm in samples) {
+      final a = primary(sm.track);
+      if (a.isNotEmpty) {
+        negByArtist[a] =
+            '${negByArtist[a] ?? ''} ${TrackDedupe.normalize('${sm.track.title} ${sm.track.album?.name ?? ''}')}';
+      }
+    }
     votes.forEach((artist, m) {
       final total = m.values.fold<double>(0, (x, y) => x + y);
       final best = m.entries.reduce((x, y) => x.value >= y.value ? x : y);
-      if (total >= 2 && best.value / total >= 0.6) learned[artist] = best.key;
+      final style = MusicStyles.byId(best.key);
+      if (style == null) return;
+      final minTotal = style.strict ? 3.0 : 2.0;
+      final minRatio = style.strict ? 0.7 : 0.6;
+      if (total < minTotal || best.value / total < minRatio) return;
+      if (StyleVetoes.I.isArtistVetoed(style.id, artist)) return;
+      final text = ' ${negByArtist[artist] ?? ''} ';
+      if (MusicStyles._hasAny(text, style.negativeKeywords)) return;
+      learned[artist] = best.key;
     });
     final allArtistStyle = {...artistStyle, ...learned};
 
@@ -434,6 +725,7 @@ class StyleClusters {
           allArtistStyle[a] ??
           MusicStyles.ofTrack(s.track, learned: allArtistStyle)?.id;
       if (id == null) continue;
+      if (StyleVetoes.I.isTrackVetoed(id, s.track.id)) continue;
       byStyle.putIfAbsent(id, () => []).add(s);
     }
     final clusters = <StyleCluster>[];

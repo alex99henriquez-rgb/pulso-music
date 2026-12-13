@@ -17,6 +17,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -46,6 +48,8 @@ class MainActivity : AudioServiceActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         // v1.0.7: voz del DJ (TTS del teléfono).
         djSpeech?.shutdown()
+        // v1.0.11: el DjSpeech del modo sin pantalla (Android Auto) se libera.
+        HeadlessChannels.release()
         djSpeech = DjSpeech(this, messenger)
 
         // Connection state for streaming quality (Wi-Fi vs mobile data) and
@@ -504,7 +508,16 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         djSpeech?.shutdown()
+        djSpeech = null
         unregisterVolumeReceiver()
+        // v1.0.11: si el motor sigue vivo (música / Android Auto en segundo
+        // plano), vuelve a dejar los canales que no dependen de la pantalla.
+        try {
+            FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId())?.let {
+                HeadlessChannels.register(applicationContext, it.dartExecutor.binaryMessenger)
+            }
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
     }
 
