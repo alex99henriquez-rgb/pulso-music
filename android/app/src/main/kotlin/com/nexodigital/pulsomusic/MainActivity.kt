@@ -144,22 +144,7 @@ class MainActivity : AudioServiceActivity() {
         // In-app self-update (see AppUpdater).
         MethodChannel(messenger, UPDATER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "versionInfo" -> {
-                    val info = packageManager.getPackageInfo(packageName, 0)
-                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        info.longVersionCode
-                    } else {
-                        @Suppress("DEPRECATION") info.versionCode.toLong()
-                    }
-                    result.success(
-                        mapOf(
-                            "versionName" to info.versionName,
-                            "versionCode" to code,
-                            "sdkInt" to Build.VERSION.SDK_INT,
-                            "model" to "${Build.MANUFACTURER} ${Build.MODEL}"
-                        )
-                    )
-                }
+                "versionInfo" -> result.success(HeadlessChannels.versionInfo(this))
                 "canInstall" -> result.success(AppUpdater.canInstall(this))
                 "openInstallSettings" -> {
                     AppUpdater.openInstallPermissionSettings(this)

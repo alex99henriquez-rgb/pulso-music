@@ -284,12 +284,8 @@ class DiscoveryController extends ChangeNotifier {
     final taste = TasteDao.active.value;
     for (final a in [...?taste?.artists, ...?taste?.related]) {
       for (final g in a.genres) {
-        final id = switch (g) {
-          'rap_mx' => 'rap',
-          'urbano' => 'urbano',
-          'corridos' || 'regional' => 'regional',
-          _ => null,
-        };
+        // v1.0.12: todos los géneros del onboarding siembran su estilo.
+        final id = MusicStyles.fromPickerGenre(g);
         if (id != null) {
           m[TrackDedupe.normalize(a.name)] = id;
           break;

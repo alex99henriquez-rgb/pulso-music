@@ -479,10 +479,14 @@ void main() {
       },
     );
 
-    test('búsquedas de rap ancladas a referentes reales', () {
+    test('búsquedas de rap ancladas a referentes del género (v1.0.12: sin '
+        'artistas personales fijos)', () {
       final qs = MusicStyles.rap.allQueries.join(' ').toLowerCase();
-      for (final a in ['canserbero', 'nach', 'solitario', 'green a']) {
+      for (final a in ['canserbero', 'nach', 'kase.o', 'ana tijoux']) {
         expect(qs, contains(a));
+      }
+      for (final a in ['solitario', 'green a', 'coy sifuentes']) {
+        expect(qs, isNot(contains(a)));
       }
     });
   });

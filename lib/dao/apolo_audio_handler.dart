@@ -92,7 +92,52 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   static (String?, String) parseAutoItemId(String mediaId) =>
       AutoTree.parseItemId(mediaId);
 
+  // ------------------------------------- v1.0.12 · búsqueda en Android Auto
+
+  /// Lupa / micrófono de la pantalla del carro. La app lo conecta con
+  /// [AutoSearch.resolve] (biblioteca primero, luego YouTube Music).
+  Future<List<TrackDto>> Function(String query)? autoSearch;
+
+  /// Últimos resultados: al tocar uno, suena con el resto como cola.
+  List<TrackDto> _lastSearch = const [];
+  List<TrackDto> get lastSearchResults => _lastSearch;
+
+  /// Acciones que la sesión anuncia siempre (Android Auto muestra la
+  /// búsqueda y el dictado solo si existe ACTION_PLAY_FROM_SEARCH).
+  static const Set<MediaAction> baseSystemActions = {
+    MediaAction.seek,
+    MediaAction.seekForward,
+    MediaAction.seekBackward,
+    MediaAction.skipToNext,
+    MediaAction.skipToPrevious,
+    MediaAction.playPause,
+    MediaAction.playFromSearch,
+    MediaAction.prepareFromSearch,
+    MediaAction.playFromMediaId,
+  };
+
+  @override
+  Future<List<MediaItem>> search(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final fn = autoSearch;
+    if (fn == null || query.trim().isEmpty) return const [];
+    try {
+      final found = await fn(query).timeout(const Duration(seconds: 9));
+      final seen = <String>{};
+      _lastSearch = [
+        for (final t in found)
+          if (t.id.isNotEmpty && seen.add(t.id)) t,
+      ].take(autoLimit).toList();
+    } catch (_) {
+      _lastSearch = const [];
+    }
+    return AutoTree.folder(AutoIds.search, _lastSearch);
+  }
+
   List<TrackDto> _folderTracks(String folder, {int limit = autoLimit}) {
+    if (folder == AutoIds.search) return _lastSearch.take(limit).toList();
     try {
       final all = autoTracks?.call(folder) ?? const <TrackDto>[];
       final seen = <String>{};
@@ -349,6 +394,10 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   ApoloAudioHandler() {
+    // v1.0.12: desde el arranque (aún sin música) se anuncia la búsqueda.
+    playbackState.add(
+      playbackState.value.copyWith(systemActions: baseSystemActions),
+    );
     player.playbackEventStream.listen(_broadcastState);
     player.playerStateStream.listen(
       (_) => _broadcastState(player.playbackEvent),
@@ -418,14 +467,7 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
             // v1.0.8: Me gusta, No me gusta y Cambiar vibra (Android Auto).
             ...customControls(liked: _liked, djActive: _djActive),
           ],
-          systemActions: const {
-            MediaAction.seek,
-            MediaAction.seekForward,
-            MediaAction.seekBackward,
-            MediaAction.skipToNext,
-            MediaAction.skipToPrevious,
-            MediaAction.playPause,
-          },
+          systemActions: baseSystemActions,
           androidCompactActionIndices: const [0, 1, 2],
           processingState: procState,
           playing: playing,

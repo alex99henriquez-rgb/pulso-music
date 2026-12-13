@@ -29,6 +29,8 @@ import 'controller/playlist_controller.dart';
 import 'controller/profile_controller.dart';
 import 'controller/search_controller.dart';
 import 'dao/apolo_audio_handler.dart';
+import 'dao/auto_search.dart';
+import 'dto/track_dto.dart';
 import 'dao/auto_command_gate.dart';
 import 'dao/art_dao.dart';
 import 'dao/audio_proxy_dao.dart';
@@ -82,6 +84,8 @@ Future<void> main() async {
       androidNotificationIcon: 'drawable/ic_stat_pulso',
       // v1.0.9: estilo de contenido de Android Auto (tarjetas en cuadrícula).
       androidBrowsableRootExtras: {
+        // v1.0.12: lupa y dictado en la pantalla de Android Auto.
+        AutoTree.searchSupportedKey: true,
         AndroidContentStyle.supportedKey: true,
         AndroidContentStyle.browsableHintKey:
             AndroidContentStyle.gridItemHintValue,
@@ -442,6 +446,28 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
       maxWait: const Duration(seconds: 10),
     );
     _audioHandler.onPlayFromSearch = voice;
+    // v1.0.12 · Lupa / micrófono de Android Auto: biblioteca primero
+    // (suena sin internet), luego YouTube Music; funciona sin abrir la app.
+    _audioHandler.autoSearch = (q) async {
+      try {
+        await _initFuture.timeout(const Duration(seconds: 4));
+      } catch (_) {}
+      final local = <TrackDto>[
+        for (final d in _downloadController.downloads) d.track,
+        ...LocalMusicController.instance.tracks,
+        for (final p in _playlistController.playlists)
+          if (p.id == PlaylistDao.favoritesId) ...p.tracks,
+        ...TasteSignals.I.likedTracks,
+        ..._historyController.recentTracks(limit: 200),
+      ];
+      return AutoSearch.resolve(
+        q,
+        local: local,
+        online: (text) => _ytmDao.searchTracks(text),
+        isExcluded: (t) =>
+            TasteSignals.I.isDisliked(t.id) || TasteSignals.I.isBlocked(t),
+      );
+    };
 
     VoiceSearchDao.onVoiceQuery = (q, e) => unawaited(voice(q, e));
     unawaited(() async {

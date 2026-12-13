@@ -8,21 +8,40 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../app/app_version.dart';
 import '../app/apple_music_theme.dart';
 import '../app/pulso_brand.dart';
 import 'backup_dao.dart';
+import 'network_dao.dart';
 import 'progress_notification_dao.dart';
 
-enum UpdateDownloadPhase { downloading, installing, failed }
+/// v1.0.12 · Estados de la cápsula de actualización (arriba de la app).
+enum UpdateDownloadPhase {
+  /// Hay versión nueva pero no se descargó sola (descarga automática
+  /// apagada o datos móviles con «Solo Wi-Fi»): toca para actualizar.
+  available,
+  downloading,
 
-/// State of a manual update download, shown as a pill at the top of the app
+  /// APK descargado y verificado: toca para abrir el instalador.
+  ready,
+  installing,
+  failed,
+}
+
+/// State of an update, shown as a pill at the top of the app
 /// (see UpdateProgressPill) and in the notification shade.
 class UpdateDownloadState {
   final AppUpdateInfo info;
   final UpdateDownloadPhase phase;
   final double progress;
+  final File? apk;
 
-  const UpdateDownloadState(this.info, this.phase, [this.progress = 0]);
+  const UpdateDownloadState(
+    this.info,
+    this.phase, [
+    this.progress = 0,
+    this.apk,
+  ]);
 }
 
 class AppUpdateInfo {
@@ -30,6 +49,9 @@ class AppUpdateInfo {
   final int versionCode;
   final String releaseNotes;
   final String downloadUrl;
+
+  /// SHA-256 publicado (digest del asset o archivo .sha256); vacío si la
+  /// release no trae ninguno (entonces se verifica tamaño y cabecera ZIP).
   final String sha256;
   final int sizeBytes;
   final bool mandatory;
@@ -45,109 +67,328 @@ class AppUpdateInfo {
   });
 }
 
-/// Automatic self-update from GitHub Releases (alex99henriquez-rgb/pulso-music).
+/// v1.0.12 · Lógica pura del actualizador (probada en test/).
+class UpdateLogic {
+  UpdateLogic._();
+
+  /// [mayor, menor, parche] de «v1.0.12», «1.0.12+23» o «1.0.12-beta».
+  static List<int> parseSemver(String raw) {
+    var s = raw.trim();
+    if (s.startsWith('v') || s.startsWith('V')) s = s.substring(1);
+    final parts = s.split('-').first.split('+').first.split('.');
+    return List<int>.generate(
+      3,
+      (i) => i < parts.length ? (int.tryParse(parts[i].trim()) ?? 0) : 0,
+    );
+  }
+
+  /// Comparación numérica real (1.0.10 > 1.0.9; nunca alfabética).
+  static int compareSemver(String a, String b) {
+    final x = parseSemver(a);
+    final y = parseSemver(b);
+    for (var i = 0; i < 3; i++) {
+      if (x[i] != y[i]) return x[i].compareTo(y[i]);
+    }
+    return 0;
+  }
+
+  /// ¿La release es más nueva que lo instalado? Manda el versionCode cuando
+  /// ambos lo tienen; si no, la versión semántica.
+  static bool isNewer({
+    required String remoteVersion,
+    required int remoteCode,
+    required String installedVersion,
+    required int installedCode,
+  }) {
+    if (remoteCode > 0 && installedCode > 0) {
+      return remoteCode > installedCode;
+    }
+    return compareSemver(remoteVersion, installedVersion) > 0;
+  }
+
+  static String _name(Map a) => (a['name'] as String? ?? '').trim();
+  static String _url(Map a) =>
+      (a['browser_download_url'] as String? ?? '').trim();
+
+  /// El APK correcto de la release: termina en «.apk» (no «.apk.sha256»),
+  /// tiene URL; se prefiere el que se llama «Pulso-Music…».
+  static Map? pickApkAsset(List assets) {
+    final apks = [
+      for (final a in assets.whereType<Map>())
+        if (_name(a).toLowerCase().endsWith('.apk') && _url(a).isNotEmpty) a,
+    ];
+    if (apks.isEmpty) return null;
+    return apks.firstWhere(
+      (a) => _name(a).toLowerCase().contains('pulso'),
+      orElse: () => apks.first,
+    );
+  }
+
+  /// URL del .sha256 que corresponde a [apkName] (o el único publicado).
+  static String? shaAssetUrl(List assets, String apkName) {
+    final shas = [
+      for (final a in assets.whereType<Map>())
+        if (_name(a).toLowerCase().endsWith('.sha256') && _url(a).isNotEmpty) a,
+    ];
+    if (shas.isEmpty) return null;
+    final exact = shas.where(
+      (a) => _name(a).toLowerCase() == '${apkName.toLowerCase()}.sha256',
+    );
+    return _url(exact.isNotEmpty ? exact.first : shas.first);
+  }
+
+  /// SHA-256 del campo «digest» que GitHub agrega a cada asset.
+  static String digestOf(Map apk) {
+    final d = (apk['digest'] as String? ?? '').trim().toLowerCase();
+    return d.startsWith('sha256:') && d.length == 71 ? d.substring(7) : '';
+  }
+
+  /// Primer token de un archivo «.sha256» («<hash>  archivo.apk»).
+  static String parseShaFile(String body) {
+    final t = body.trim().split(RegExp(r'\s+')).first.toLowerCase();
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(t) ? t : '';
+  }
+
+  static int versionCodeFromNotes(String notes) =>
+      int.tryParse(
+        RegExp(r'versionCode:?\s*\**\s*(\d+)').firstMatch(notes)?.group(1) ??
+            '',
+      ) ??
+      0;
+
+  /// Lee la release de GitHub: null si no aplica (borrador, sin APK, no es
+  /// más nueva). Devuelve la info sin SHA si hay que bajar el .sha256.
+  static ({AppUpdateInfo info, String? shaUrl})? parseRelease(
+    Map<String, dynamic> data, {
+    required String installedVersion,
+    required int installedCode,
+  }) {
+    if (data['draft'] == true || data['prerelease'] == true) return null;
+    final tag = (data['tag_name'] as String? ?? '').trim();
+    final version = tag.startsWith('v') ? tag.substring(1) : tag;
+    final assets = (data['assets'] as List? ?? const []);
+    final apk = pickApkAsset(assets);
+    if (version.isEmpty || apk == null) return null;
+    final notes = (data['body'] as String? ?? '').trim();
+    final code = versionCodeFromNotes(notes);
+    if (!isNewer(
+      remoteVersion: version,
+      remoteCode: code,
+      installedVersion: installedVersion,
+      installedCode: installedCode,
+    )) {
+      return null;
+    }
+    final sha = digestOf(apk);
+    return (
+      info: AppUpdateInfo(
+        version: version,
+        versionCode: code,
+        releaseNotes: notes
+            .replaceAll(RegExp(r'versionCode:?\s*\**\s*\d+\**'), '')
+            .trim(),
+        downloadUrl: _url(apk),
+        sha256: sha,
+        sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
+        mandatory: notes.contains('[obligatoria]'),
+      ),
+      shaUrl: sha.isEmpty ? shaAssetUrl(assets, _name(apk)) : null,
+    );
+  }
+
+  static final RegExp _fileVersion = RegExp(r'(\d+\.\d+\.\d+)\.apk(\.part)?$');
+
+  /// Descargas que sobran: APKs de versiones ya instaladas (o más viejas),
+  /// de otra versión distinta a [keepVersion], o sin versión reconocible.
+  static List<File> staleDownloads(
+    List<File> files, {
+    required String installedVersion,
+    String? keepVersion,
+  }) {
+    final out = <File>[];
+    for (final f in files) {
+      final name = f.uri.pathSegments.isEmpty
+          ? f.path
+          : f.uri.pathSegments.last;
+      if (!name.contains('.apk')) continue;
+      final m = _fileVersion.firstMatch(name);
+      if (m == null) {
+        out.add(f);
+        continue;
+      }
+      final v = m.group(1)!;
+      if (compareSemver(v, installedVersion) <= 0) {
+        out.add(f);
+      } else if (keepVersion != null && compareSemver(v, keepVersion) != 0) {
+        out.add(f);
+      }
+    }
+    return out;
+  }
+
+  /// ¿Se descarga sola ahora? (preferencias + tipo de red).
+  static bool shouldAutoDownload({
+    required bool autoDownload,
+    required bool wifiOnly,
+    required bool connected,
+    required bool metered,
+    bool mandatory = false,
+  }) {
+    if (!connected) return false;
+    if (mandatory) return true;
+    if (!autoDownload) return false;
+    return !(wifiOnly && metered);
+  }
+}
+
+/// v1.0.12 · Preferencias del actualizador (por defecto: descargar sola,
+/// solo con Wi-Fi).
+class UpdatePrefs {
+  final bool autoDownload;
+  final bool wifiOnly;
+  const UpdatePrefs({this.autoDownload = true, this.wifiOnly = true});
+
+  static const String _fileName = 'pulso_update_prefs.json';
+  static UpdatePrefs current = const UpdatePrefs();
+
+  static Future<File> _file() async =>
+      File('${(await getApplicationDocumentsDirectory()).path}/$_fileName');
+
+  static Future<UpdatePrefs> load() async {
+    try {
+      final f = await _file();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map) {
+          current = UpdatePrefs(
+            autoDownload: j['autoDownload'] != false,
+            wifiOnly: j['wifiOnly'] != false,
+          );
+        }
+      }
+    } catch (_) {}
+    return current;
+  }
+
+  static Future<void> save(UpdatePrefs p) async {
+    current = p;
+    try {
+      await (await _file()).writeAsString(
+        jsonEncode({'autoDownload': p.autoDownload, 'wifiOnly': p.wifiOnly}),
+        flush: true,
+      );
+    } catch (_) {}
+  }
+}
+
+/// Self-update from GitHub Releases (alex99henriquez-rgb/pulso-music).
 ///
-/// Flow (no user action needed):
-///  1. On startup and every 6 h, ask the server for the latest published APK.
-///  2. If its versionCode is higher, download it in the background to private
-///     storage and verify its SHA-256.
-///  3. Install it through PackageInstaller at a moment that doesn't interrupt
-///     the user: when Apolo goes to background and nothing is playing (or right
-///     away if the release is marked as mandatory). On Android 12+ the system
-///     installs it silently; older versions show one "Update" confirmation.
-/// Updates are signed with the same permanent key, so they never conflict.
+/// v1.0.12:
+///  1. La versión instalada se lee SIEMPRE de Android (PackageInfo) por el
+///     canal «apolo/updater», que ahora existe también en el motor sin
+///     pantalla de Android Auto. Si por algo no responde, se usa la versión
+///     con la que se compiló la app ([kPulsoVersion]) — nunca «1.0.0».
+///  2. Al abrir la app (y cada 6 h) se revisa la última release; si es más
+///     nueva se descarga sola (Wi-Fi por defecto) a la caché interna de la
+///     app y se verifica (SHA-256 / tamaño).
+///  3. Lista: la cápsula dice «Toca para instalar» y abre el instalador del
+///     sistema (PackageInstaller). Si Pulso ya es quien instaló la versión
+///     actual y tiene «Instalar apps desconocidas», Android 12+ puede
+///     instalar sin preguntar al pasar la app a segundo plano.
+///  4. Al arrancar la versión nueva se borran los APK viejos de la caché.
 class UpdateDao {
-  /// Fallback only; the real installed version comes from the platform.
-  static const String _fallbackVersion = '1.0.0';
   static const String latestEndpoint = PulsoBrand.latestReleaseApi;
   static const MethodChannel _channel = MethodChannel('apolo/updater');
-  static const String _permissionAskedName = 'apolo_update_permission_asked.flag';
+  static const String _permissionAskedName =
+      'apolo_update_permission_asked.flag';
 
-  static String _currentVersion = _fallbackVersion;
-  static int _currentVersionCode = 0;
+  static String _currentVersion = kPulsoVersion;
+  static int _currentVersionCode = kPulsoVersionCode;
   static bool _versionLoaded = false;
 
   static String get currentVersion => _currentVersion;
+  static int get currentVersionCode => _currentVersionCode;
+
+  /// Para pruebas.
+  @visibleForTesting
+  static void debugSetInstalled(String version, int code) {
+    _currentVersion = version;
+    _currentVersionCode = code;
+    _versionLoaded = true;
+  }
 
   /// "Manufacturer Model" on Android (null elsewhere or before loading).
   static String? deviceModel;
 
+  /// v1.0.12: solo se da por cargada cuando Android respondió (antes un
+  /// fallo — p. ej. el motor de Android Auto sin el canal — dejaba «1.0.0»
+  /// fijo hasta cerrar la app).
   static Future<void> loadInstalledVersion() async {
-    if (_versionLoaded) return;
+    if (_versionLoaded || !Platform.isAndroid) return;
     try {
-      final info = await _channel.invokeMapMethod<String, dynamic>('versionInfo');
-      if (info != null) {
-        _currentVersion = (info['versionName'] as String?) ?? _fallbackVersion;
-        _currentVersionCode = (info['versionCode'] as num?)?.toInt() ?? 0;
-        deviceModel = (info['model'] as String?)?.trim();
-      }
+      final info = await _channel
+          .invokeMapMethod<String, dynamic>('versionInfo')
+          .timeout(const Duration(seconds: 3));
+      if (info == null) return;
+      final name = (info['versionName'] as String?)?.trim();
+      final code = (info['versionCode'] as num?)?.toInt() ?? 0;
+      if (name != null && name.isNotEmpty) _currentVersion = name;
+      if (code > 0) _currentVersionCode = code;
+      deviceModel = (info['model'] as String?)?.trim();
+      _versionLoaded = true;
     } catch (_) {}
-    _versionLoaded = true;
   }
 
-  /// Pulso Music: lee la última versión publicada en GitHub Releases
-  /// (`alex99henriquez-rgb/pulso-music`). El APK se verifica con su SHA-256
-  /// (campo `digest` del asset o archivo `.sha256` publicado junto al APK).
-  static Future<AppUpdateInfo?> checkForUpdate({http.Client? client}) async {
-    if (!Platform.isAndroid) return null;
-    await loadInstalledVersion();
+  /// Lee la última versión publicada en GitHub Releases.
+  static Future<AppUpdateInfo?> checkForUpdate({
+    http.Client? client,
+    bool? isAndroid,
+  }) async {
+    if (!(isAndroid ?? Platform.isAndroid)) return null;
+    if (isAndroid == null) await loadInstalledVersion();
     final httpClient = client ?? http.Client();
     try {
-      final resp = await httpClient.get(
-        Uri.parse(latestEndpoint),
-        headers: {
-          'User-Agent': 'Pulso-Music/$_currentVersion',
-          'Accept': 'application/vnd.github+json',
-        },
-      ).timeout(const Duration(seconds: 12));
+      final resp = await httpClient
+          .get(
+            Uri.parse(latestEndpoint),
+            headers: {
+              'User-Agent': 'Pulso-Music/$_currentVersion',
+              'Accept': 'application/vnd.github+json',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200) return null;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (data['draft'] == true || data['prerelease'] == true) return null;
-
-      final tag = (data['tag_name'] as String? ?? '').trim();
-      final version = tag.startsWith('v') ? tag.substring(1) : tag;
-      final assets = (data['assets'] as List? ?? const []).whereType<Map>().toList();
-      final apk = assets.where((a) => (a['name'] as String? ?? '').toLowerCase().endsWith('.apk')).firstOrNull;
-      if (version.isEmpty || apk == null) return null;
-      final url = (apk['browser_download_url'] as String? ?? '').trim();
-      if (url.isEmpty) return null;
-
-      var sha = '';
-      final digest = (apk['digest'] as String? ?? '').trim().toLowerCase();
-      if (digest.startsWith('sha256:')) sha = digest.substring(7);
-      if (sha.length != 64) {
-        final shaAsset = assets
-            .where((a) => (a['name'] as String? ?? '').toLowerCase().endsWith('.sha256'))
-            .firstOrNull;
-        final shaUrl = shaAsset?['browser_download_url'] as String?;
-        if (shaUrl != null) {
-          final r = await httpClient.get(Uri.parse(shaUrl)).timeout(const Duration(seconds: 12));
-          if (r.statusCode == 200) {
-            sha = r.body.trim().split(RegExp(r'\s+')).first.toLowerCase();
-          }
-        }
-      }
-      if (sha.length != 64) return null;
-
-      // El versionCode va en el cuerpo de la release como "versionCode: N".
-      final notes = (data['body'] as String? ?? '').trim();
-      final codeMatch = RegExp(r'versionCode:\s*(\d+)').firstMatch(notes);
-      final code = int.tryParse(codeMatch?.group(1) ?? '') ?? 0;
-
-      final newer = _currentVersionCode > 0 && code > 0
-          ? code > _currentVersionCode
-          : _isNewer(version, _currentVersion);
-      if (!newer) return null;
-
-      return AppUpdateInfo(
-        version: version,
-        versionCode: code,
-        releaseNotes: notes.replaceAll(RegExp(r'versionCode:\s*\d+'), '').trim(),
-        downloadUrl: url,
-        sha256: sha,
-        sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
-        mandatory: notes.contains('[obligatoria]'),
+      final parsed = UpdateLogic.parseRelease(
+        data,
+        installedVersion: _currentVersion,
+        installedCode: _currentVersionCode,
       );
+      if (parsed == null) return null;
+      var info = parsed.info;
+      final shaUrl = parsed.shaUrl;
+      if (info.sha256.isEmpty && shaUrl != null) {
+        try {
+          final r = await httpClient
+              .get(Uri.parse(shaUrl))
+              .timeout(const Duration(seconds: 12));
+          if (r.statusCode == 200) {
+            final sha = UpdateLogic.parseShaFile(r.body);
+            if (sha.isNotEmpty) {
+              info = AppUpdateInfo(
+                version: info.version,
+                versionCode: info.versionCode,
+                releaseNotes: info.releaseNotes,
+                downloadUrl: info.downloadUrl,
+                sha256: sha,
+                sizeBytes: info.sizeBytes,
+                mandatory: info.mandatory,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+      return info;
     } catch (_) {
       return null;
     } finally {
@@ -155,13 +396,70 @@ class UpdateDao {
     }
   }
 
+  // ------------------------------------------------------------ descargas
+
+  /// Caché interna de la app: no necesita ningún permiso de almacenamiento.
+  static Future<Directory> _updatesDir() async {
+    final dir = Directory(
+      '${(await getTemporaryDirectory()).path}/pulso_updates',
+    );
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Borra APKs que ya no sirven (versiones instaladas o viejas). También
+  /// limpia la carpeta que usaban las versiones anteriores.
+  static Future<int> cleanupDownloads({String? keepVersion}) async {
+    var removed = 0;
+    final dirs = <Directory>[];
+    try {
+      dirs.add(await _updatesDir());
+    } catch (_) {}
+    try {
+      dirs.add(
+        Directory('${(await getApplicationSupportDirectory()).path}/updates'),
+      );
+    } catch (_) {}
+    for (final d in dirs) {
+      removed += await cleanupDir(
+        d,
+        installedVersion: _currentVersion,
+        keepVersion: keepVersion,
+      );
+    }
+    return removed;
+  }
+
+  @visibleForTesting
+  static Future<int> cleanupDir(
+    Directory dir, {
+    required String installedVersion,
+    String? keepVersion,
+  }) async {
+    if (!await dir.exists()) return 0;
+    final files = [
+      await for (final f in dir.list())
+        if (f is File) f,
+    ];
+    var n = 0;
+    for (final f in UpdateLogic.staleDownloads(
+      files,
+      installedVersion: installedVersion,
+      keepVersion: keepVersion,
+    )) {
+      try {
+        await f.delete();
+        n++;
+      } catch (_) {}
+    }
+    return n;
+  }
+
   static Future<File?>? _inFlight;
   static String? _inFlightVersion;
   static final List<void Function(double)> _progressListeners = [];
 
   /// Downloads (or reuses an already verified download of) the update APK.
-  /// A second caller for the same version (manual tap while the automatic
-  /// download runs) joins the download already in progress.
   static Future<File?> downloadUpdate(
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
@@ -170,35 +468,49 @@ class UpdateDao {
     final running = _inFlight;
     if (running != null && _inFlightVersion == info.version) return running;
     _inFlightVersion = info.version;
-    return _inFlight = _downloadUpdate(info, (p) {
-      for (final l in List.of(_progressListeners)) {
-        l(p);
+    return _inFlight =
+        _downloadUpdate(info, (p) {
+          for (final l in List.of(_progressListeners)) {
+            l(p);
+          }
+        }).whenComplete(() {
+          _inFlight = null;
+          _inFlightVersion = null;
+          _progressListeners.clear();
+        });
+  }
+
+  /// ¿El archivo descargado es el APK publicado? SHA-256 si existe; si no,
+  /// tamaño exacto y cabecera ZIP («PK»).
+  @visibleForTesting
+  static Future<bool> verifyApk(File f, AppUpdateInfo info) async {
+    try {
+      if (!await f.exists()) return false;
+      final len = await f.length();
+      if (len < 1024) return false;
+      if (info.sizeBytes > 0 && len != info.sizeBytes) return false;
+      if (info.sha256.length == 64) return await _sha256Of(f) == info.sha256;
+      final raf = await f.open();
+      try {
+        final head = await raf.read(2);
+        return head.length == 2 && head[0] == 0x50 && head[1] == 0x4B;
+      } finally {
+        await raf.close();
       }
-    }).whenComplete(() {
-      _inFlight = null;
-      _inFlightVersion = null;
-      _progressListeners.clear();
-    });
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<File?> _downloadUpdate(
     AppUpdateInfo info,
     void Function(double progress) onProgress,
   ) async {
-    final dir = Directory('${(await getApplicationSupportDirectory()).path}/updates');
-    await dir.create(recursive: true);
+    final dir = await _updatesDir();
     final apk = File('${dir.path}/pulso-music-${info.version}.apk');
+    await cleanupDownloads(keepVersion: info.version);
 
-    // Remove stale downloads of other versions.
-    await for (final f in dir.list()) {
-      if (f is File && f.path != apk.path && !f.path.endsWith('${info.version}.apk.part')) {
-        try {
-          await f.delete();
-        } catch (_) {}
-      }
-    }
-
-    if (await apk.exists() && await _sha256Of(apk) == info.sha256) return apk;
+    if (await verifyApk(apk, info)) return apk;
 
     final part = File('${apk.path}.part');
     final client = http.Client();
@@ -211,7 +523,9 @@ class UpdateDao {
       var received = 0;
       final sink = part.openWrite();
       try {
-        await for (final chunk in resp.stream.timeout(const Duration(seconds: 60))) {
+        await for (final chunk in resp.stream.timeout(
+          const Duration(seconds: 60),
+        )) {
           sink.add(chunk);
           received += chunk.length;
           if (total > 0) onProgress(received / total);
@@ -219,8 +533,10 @@ class UpdateDao {
       } finally {
         await sink.close();
       }
-      if (await _sha256Of(part) != info.sha256) {
-        await part.delete();
+      if (!await verifyApk(part, info)) {
+        try {
+          await part.delete();
+        } catch (_) {}
         return null; // corrupted or tampered download
       }
       if (await apk.exists()) await apk.delete();
@@ -232,17 +548,20 @@ class UpdateDao {
     }
   }
 
-  /// Backs up user data and hands the APK to the system installer. The app
-  /// process is replaced when the install finishes.
+  // ----------------------------------------------------------- instalación
+
+  /// Backs up user data and hands the APK to the system installer.
   static Future<bool> install(File apk) async {
     try {
       await BackupDao.backupAll(reason: 'pre_update');
-      return await _channel.invokeMethod<bool>('install', {'path': apk.path}) ?? false;
+      return await _channel.invokeMethod<bool>('install', {'path': apk.path}) ??
+          false;
     } catch (_) {
       return false;
     }
   }
 
+  /// ¿Pulso tiene «Instalar apps desconocidas»?
   static Future<bool> canInstallSilently() async {
     try {
       return await _channel.invokeMethod<bool>('canInstall') ?? false;
@@ -251,8 +570,51 @@ class UpdateDao {
     }
   }
 
-  /// One-time sheet asking to allow "Install unknown apps" for Apolo, which
-  /// is what makes future updates install with no prompts at all.
+  /// Explica y abre «Instalar apps desconocidas» si falta; espera a que el
+  /// usuario vuelva (hasta 2 min). true si ya se puede instalar.
+  static Future<bool> ensureInstallPermission(BuildContext context) async {
+    if (!Platform.isAndroid || await canInstallSilently()) return true;
+    if (!context.mounted) return false;
+    final go = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Permitir actualizaciones'),
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Pulso se actualiza desde la propia app. Android pide que actives '
+            '«Permitir de esta fuente» para Pulso una sola vez. Luego vuelve '
+            'y toca «Instalar» en el aviso del sistema.',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Ahora no'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Activar',
+              style: TextStyle(color: AppleMusicTheme.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return false;
+    try {
+      await _channel.invokeMethod<void>('openInstallSettings');
+    } catch (_) {}
+    for (var i = 0; i < 120; i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (await canInstallSilently()) return true;
+    }
+    return false;
+  }
+
+  /// One-time sheet asking to allow "Install unknown apps" for Pulso.
   static Future<void> maybeAskInstallPermission(BuildContext context) async {
     if (!Platform.isAndroid || await canInstallSilently()) return;
     final flag = File(
@@ -268,8 +630,9 @@ class UpdateDao {
         content: const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text(
-            'Para que Pulso se actualice solo cuando publiquemos una versión '
-            'nueva, activa "Permitir de esta fuente" en la siguiente pantalla.',
+            'Pulso descarga sola cada versión nueva. Para poder instalarla '
+            'desde la app, activa "Permitir de esta fuente" en la siguiente '
+            'pantalla (solo una vez).',
           ),
         ),
         actions: [
@@ -293,54 +656,117 @@ class UpdateDao {
     );
   }
 
-  /// Manual update in progress (null when idle). Drives the top pill.
-  static final ValueNotifier<UpdateDownloadState?> download = ValueNotifier(null);
+  /// Estado de la actualización (null cuando no hay nada). Drives the pill.
+  static final ValueNotifier<UpdateDownloadState?> download = ValueNotifier(
+    null,
+  );
 
-  /// Downloads [info] in the background (pill + notification, the app stays
-  /// usable) and installs it as soon as it's verified.
-  static Future<void> startManualDownload(AppUpdateInfo info) async {
+  /// Hay una versión nueva que aún no se descargó (toca para actualizar).
+  static void announceAvailable(AppUpdateInfo info) {
+    final cur = download.value;
+    if (cur != null && cur.phase != UpdateDownloadPhase.failed) return;
+    download.value = UpdateDownloadState(info, UpdateDownloadPhase.available);
+  }
+
+  /// APK listo y verificado: la cápsula ofrece «Toca para instalar».
+  static void announceReady(AppUpdateInfo info, File apk) {
+    final cur = download.value;
+    if (cur != null && cur.phase == UpdateDownloadPhase.installing) return;
+    download.value = UpdateDownloadState(
+      info,
+      UpdateDownloadPhase.ready,
+      1,
+      apk,
+    );
+  }
+
+  /// Descarga [info] (cápsula + notificación; la app sigue usable) y la
+  /// deja lista para instalar. Con [installWhenReady] abre el instalador.
+  static Future<File?> startManualDownload(
+    AppUpdateInfo info, {
+    bool installWhenReady = true,
+  }) async {
     final current = download.value;
-    if (current != null && current.phase != UpdateDownloadPhase.failed) return;
+    if (current != null &&
+        (current.phase == UpdateDownloadPhase.downloading ||
+            current.phase == UpdateDownloadPhase.installing)) {
+      return null;
+    }
     download.value = UpdateDownloadState(info, UpdateDownloadPhase.downloading);
     var lastPct = -1;
-    final apk = await downloadUpdate(info, onProgress: (p) {
-      final pct = (p * 100).floor();
-      if (pct == lastPct) return; // one update per percent is enough
-      lastPct = pct;
-      download.value = UpdateDownloadState(info, UpdateDownloadPhase.downloading, p);
-      unawaited(ProgressNotificationDao.updateProgress(
-        title: 'Actualizando Pulso a v${info.version}',
-        text: '$pct %',
-        progress: p,
-      ));
-    });
+    final apk = await downloadUpdate(
+      info,
+      onProgress: (p) {
+        final pct = (p * 100).floor();
+        if (pct == lastPct) return; // one update per percent is enough
+        lastPct = pct;
+        download.value = UpdateDownloadState(
+          info,
+          UpdateDownloadPhase.downloading,
+          p,
+        );
+        unawaited(
+          ProgressNotificationDao.updateProgress(
+            title: 'Descargando Pulso v${info.version}',
+            text: '$pct %',
+            progress: p,
+          ),
+        );
+      },
+    );
+    await ProgressNotificationDao.updateDone();
     if (apk == null) {
       download.value = UpdateDownloadState(info, UpdateDownloadPhase.failed);
-      await ProgressNotificationDao.updateDone();
-      return;
+      return null;
     }
-    download.value = UpdateDownloadState(info, UpdateDownloadPhase.installing, 1);
-    await ProgressNotificationDao.updateProgress(
-      title: 'Instalando Pulso v${info.version}',
-      text: 'La app se reiniciará en unos segundos',
+    announceReady(info, apk);
+    if (installWhenReady) await installReady(info, apk);
+    return apk;
+  }
+
+  /// Abre el instalador del sistema con el APK ya verificado.
+  static Future<bool> installReady(
+    AppUpdateInfo info,
+    File apk, {
+    BuildContext? context,
+  }) async {
+    if (context != null && context.mounted) {
+      final ok = await ensureInstallPermission(context);
+      if (!ok) {
+        announceReady(info, apk);
+        return false;
+      }
+    }
+    download.value = UpdateDownloadState(
+      info,
+      UpdateDownloadPhase.installing,
+      1,
+      apk,
     );
     final ok = await install(apk);
     if (!ok) {
       download.value = UpdateDownloadState(info, UpdateDownloadPhase.failed);
-      await ProgressNotificationDao.updateDone();
-      return;
+      return false;
     }
-    // Normally the app restarts into the new version. If the user declined
-    // the system prompt (Android < 12), don't leave the pill stuck.
-    await Future<void>.delayed(const Duration(seconds: 90));
-    if (download.value?.phase == UpdateDownloadPhase.installing) {
-      download.value = null;
-      await ProgressNotificationDao.updateDone();
-    }
+    // Normalmente la app se reinicia en la versión nueva. Si el usuario
+    // canceló el aviso del sistema, vuelve a quedar «lista para instalar».
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 60), () {
+        if (download.value?.phase == UpdateDownloadPhase.installing) {
+          announceReady(info, apk);
+        }
+      }),
+    );
+    return true;
   }
 
   static void dismissDownload() {
-    if (download.value?.phase == UpdateDownloadPhase.failed) download.value = null;
+    final p = download.value?.phase;
+    if (p == UpdateDownloadPhase.failed ||
+        p == UpdateDownloadPhase.available ||
+        p == UpdateDownloadPhase.ready) {
+      download.value = null;
+    }
   }
 
   /// Manual check from About: asks, then downloads in the background.
@@ -356,9 +782,9 @@ class UpdateDao {
         content: Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
-            info.releaseNotes.isNotEmpty
-                ? info.releaseNotes
-                : 'Hay una actualización con mejoras y correcciones.',
+            'Tienes la v$currentVersion.\n\n${info.releaseNotes.isNotEmpty ? info.releaseNotes : 'Hay una actualización con mejoras y correcciones.'}',
+            maxLines: 18,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
         actions: [
@@ -377,33 +803,21 @@ class UpdateDao {
         ],
       ),
     );
-    if (go != true) return;
+    if (go != true || !context.mounted) return;
+    if (!await ensureInstallPermission(context)) {
+      unawaited(startManualDownload(info, installWhenReady: false));
+      return;
+    }
     unawaited(startManualDownload(info));
   }
 
   static Future<String> _sha256Of(File f) async =>
       (await sha256.bind(f.openRead()).first).toString();
-
-  static bool _isNewer(String candidate, String current) {
-    final a = _parseSemver(candidate);
-    final b = _parseSemver(current);
-    for (var i = 0; i < 3; i++) {
-      if (a[i] > b[i]) return true;
-      if (a[i] < b[i]) return false;
-    }
-    return false;
-  }
-
-  static List<int> _parseSemver(String raw) {
-    final parts = raw.split('-').first.split('+').first.split('.');
-    return List<int>.generate(
-      3,
-      (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
-    );
-  }
 }
 
-/// Runs the background check → download → install-when-idle loop.
+/// Revisión automática → descarga silenciosa → «Toca para instalar».
+/// Solo corre con la app en pantalla (la crea RootShell tras el primer
+/// cuadro): nunca bloquea el arranque ni Android Auto.
 class AutoUpdater with WidgetsBindingObserver {
   final bool Function() isPlaying;
   final Listenable playerChanges;
@@ -420,8 +834,18 @@ class AutoUpdater with WidgetsBindingObserver {
   void start() {
     WidgetsBinding.instance.addObserver(this);
     playerChanges.addListener(_maybeInstall);
-    unawaited(_checkAndDownload());
-    _timer = Timer.periodic(const Duration(hours: 6), (_) => _checkAndDownload());
+    unawaited(() async {
+      await UpdateDao.loadInstalledVersion();
+      await UpdateDao.cleanupDownloads();
+      await UpdatePrefs.load();
+      // Unos segundos después de abrir: no compite con el arranque.
+      await Future<void>.delayed(const Duration(seconds: 8));
+      await _checkAndDownload();
+    }());
+    _timer = Timer.periodic(
+      const Duration(hours: 6),
+      (_) => _checkAndDownload(),
+    );
   }
 
   void dispose() {
@@ -436,10 +860,26 @@ class AutoUpdater with WidgetsBindingObserver {
     try {
       final info = await UpdateDao.checkForUpdate();
       if (info == null) return;
+      final net = await NetworkDao.status();
+      final prefs = UpdatePrefs.current;
+      if (!UpdateLogic.shouldAutoDownload(
+        autoDownload: prefs.autoDownload,
+        wifiOnly: prefs.wifiOnly,
+        connected: net.connected,
+        metered: net.metered,
+        mandatory: info.mandatory,
+      )) {
+        UpdateDao.announceAvailable(info);
+        return;
+      }
       final apk = await UpdateDao.downloadUpdate(info);
-      if (apk == null) return;
+      if (apk == null) {
+        UpdateDao.announceAvailable(info);
+        return;
+      }
       _readyApk = apk;
       _readyInfo = info;
+      UpdateDao.announceReady(info, apk);
       _maybeInstall();
     } finally {
       _busy = false;
@@ -448,12 +888,17 @@ class AutoUpdater with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _inBackground = state == AppLifecycleState.paused ||
+    _inBackground =
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached;
+    if (state == AppLifecycleState.resumed) unawaited(_checkAndDownload());
     _maybeInstall();
   }
 
+  /// Instalación sin molestar: con la app en segundo plano, sin música y
+  /// con el permiso ya dado (Android 12+ puede instalar sin preguntar). Si
+  /// no, queda la cápsula «Toca para instalar».
   void _maybeInstall() {
     final apk = _readyApk;
     final info = _readyInfo;
@@ -461,8 +906,13 @@ class AutoUpdater with WidgetsBindingObserver {
     final idle = _inBackground && !isPlaying();
     if (!idle && !info.mandatory) return;
     _installing = true;
-    UpdateDao.install(apk).then((ok) {
+    unawaited(() async {
+      if (!await UpdateDao.canInstallSilently()) {
+        _installing = false;
+        return;
+      }
+      final ok = await UpdateDao.install(apk);
       if (!ok) _installing = false; // retry on the next idle moment
-    });
+    }());
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../dto/track_dto.dart';
 import 'track_dedupe.dart';
 
@@ -144,22 +146,26 @@ class MusicStyles {
     short: 'Rap conciencia',
     query: 'rap consciente letras profundas',
     strict: true,
+    // v1.0.12: respaldo variado y representativo del GÉNERO (no de los
+    // gustos de una persona). Los artistas propios del usuario van primero
+    // (ver [MusicStyles.sessionQueries]).
     queries: [
-      'Canserbero rap conciencia',
-      'Nach rap consciente',
-      'Solitario rap',
-      'Green A rap',
-      'Coy Sifuentes rap',
-      'Sharif rap conciencia',
-      'Rafael Lechowski',
-      'Rapsusklei rap',
-      'Kase.O rap',
-      'Tote King rap',
-      'Foyone rap',
-      'Ambkor rap conciencia',
-      'Akapellah rap conciencia',
-      'Porta rap conciencia',
-      'Ana Tijoux rap',
+      'rap consciente en español',
+      'hip hop conciencia social',
+      'rap latinoamericano letras profundas',
+      'boom bap español',
+      'rap reflexivo',
+      'Canserbero',
+      'Nach rap',
+      'Kase.O',
+      'Residente rap',
+      'Ana Tijoux',
+      'Akapellah',
+      'Vico C',
+      'Tiro de Gracia',
+      'Kendrick Lamar',
+      'J. Cole',
+      'Nas hip hop',
     ],
     negativeKeywords: [
       'balada',
@@ -259,6 +265,20 @@ class MusicStyles {
     label: 'Regional / Banda / Corridos',
     short: 'Regional / Banda',
     query: 'banda corridos regional mexicano exitos',
+    queries: [
+      'corridos tumbados',
+      'banda sinaloense exitos',
+      'norteño exitos',
+      'regional mexicano nuevo',
+      'sierreño',
+      'Peso Pluma',
+      'Grupo Frontera',
+      'Carin Leon',
+      'Calibre 50',
+      'Los Tigres del Norte',
+      'Banda MS',
+      'Junior H',
+    ],
     artists: [
       'peso pluma',
       'natanael cano',
@@ -312,6 +332,20 @@ class MusicStyles {
     label: 'Reggaetón / Urbano',
     short: 'Reggaetón / Urbano',
     query: 'reggaeton urbano exitos',
+    queries: [
+      'reggaeton nuevo',
+      'reggaeton clasico',
+      'trap latino',
+      'perreo',
+      'dembow',
+      'Bad Bunny',
+      'Karol G',
+      'Feid',
+      'Daddy Yankee',
+      'Rauw Alejandro',
+      'Myke Towers',
+      'Ozuna',
+    ],
     artists: [
       'bad bunny',
       'feid',
@@ -347,6 +381,19 @@ class MusicStyles {
     label: 'Románticas / Baladas',
     short: 'Románticas',
     query: 'baladas romanticas en español',
+    queries: [
+      'baladas romanticas en español',
+      'pop latino romantico',
+      'baladas pop',
+      'canciones de amor',
+      'Luis Miguel',
+      'Ricardo Arjona',
+      'Camilo',
+      'Morat',
+      'Sin Bandera',
+      'Reik',
+      'Alejandro Sanz',
+    ],
     artists: [
       'ricardo arjona',
       'luis miguel',
@@ -406,6 +453,20 @@ class MusicStyles {
     label: 'Rock / Alternativo',
     short: 'Rock / Alternativo',
     query: 'rock alternativo en español e ingles',
+    queries: [
+      'rock en español',
+      'rock alternativo',
+      'rock clasico',
+      'indie rock',
+      'pop punk',
+      'Soda Stereo',
+      'Caifanes',
+      'Coldplay',
+      'Linkin Park',
+      'Arctic Monkeys',
+      'Heroes del Silencio',
+      'Foo Fighters',
+    ],
     artists: [
       'mana',
       'caifanes',
@@ -442,6 +503,18 @@ class MusicStyles {
     label: 'Electrónica / Energía',
     short: 'Electrónica',
     query: 'electronica edm exitos para bailar',
+    queries: [
+      'electronica para bailar',
+      'house music',
+      'edm festival',
+      'deep house',
+      'techno',
+      'David Guetta',
+      'Calvin Harris',
+      'Avicii',
+      'Martin Garrix',
+      'Kygo',
+    ],
     artists: [
       'david guetta',
       'calvin harris',
@@ -476,6 +549,17 @@ class MusicStyles {
     label: 'Chill / Acústico',
     short: 'Chill / Acústico',
     query: 'chill acustico relajante',
+    queries: [
+      'chill acustico relajante',
+      'lofi chill',
+      'indie acustico',
+      'canciones tranquilas',
+      'Cigarettes After Sex',
+      'Khruangbin',
+      'Rels B',
+      'Novo Amor',
+      'Boy Pablo',
+    ],
     artists: [
       'cigarettes after sex',
       'boy pablo',
@@ -499,6 +583,83 @@ class MusicStyles {
     ],
   );
 
+  /// v1.0.12: salsa, bachata, merengue y cumbia (antes no existía y esos
+  /// usuarios no tenían estación propia).
+  static const tropical = MusicStyle(
+    id: 'tropical',
+    label: 'Salsa / Bachata / Cumbia',
+    short: 'Tropical',
+    query: 'salsa bachata merengue cumbia exitos',
+    queries: [
+      'salsa clasica',
+      'salsa romantica',
+      'bachata exitos',
+      'merengue clasico',
+      'cumbia para bailar',
+      'cumbia sonidera',
+      'Marc Anthony',
+      'Grupo Niche',
+      'Hector Lavoe',
+      'Aventura bachata',
+      'Juan Luis Guerra',
+      'Los Angeles Azules',
+    ],
+    artists: [
+      'marc anthony',
+      'grupo niche',
+      'hector lavoe',
+      'willie colon',
+      'ruben blades',
+      'celia cruz',
+      'oscar d leon',
+      'gilberto santa rosa',
+      'victor manuelle',
+      'frankie ruiz',
+      'el gran combo de puerto rico',
+      'la sonora ponceña',
+      'jerry rivera',
+      'eddie santiago',
+      'tito rojas',
+      'aventura',
+      'juan luis guerra',
+      'elvis crespo',
+      'olga tañon',
+      'wilfrido vargas',
+      'los hermanos rosario',
+      'johnny ventura',
+      'sergio vargas',
+      'toño rosario',
+      'monchy y alexandra',
+      'frank reyes',
+      'anthony santos',
+      'zacarias ferreira',
+      'raulin rodriguez',
+      'los angeles azules',
+      'grupo 5',
+      'agua marina',
+      'la sonora dinamita',
+      'celso piña',
+      'los askis',
+      'kumbia kings',
+      'a b quintanilla',
+      'rodolfo aicardi',
+      'los mirlos',
+      'tropical florida',
+      'hermanos flores',
+      'orquesta la solucion',
+    ],
+    keywords: [
+      'salsa',
+      'bachata',
+      'merengue',
+      'cumbia',
+      'tropical',
+      'son cubano',
+      'vallenato',
+      'sonidera',
+    ],
+  );
+
   static const List<MusicStyle> all = [
     rap,
     regional,
@@ -507,6 +668,7 @@ class MusicStyles {
     rock,
     electronica,
     chill,
+    tropical,
   ];
 
   static MusicStyle? byId(String id) {
@@ -517,6 +679,54 @@ class MusicStyles {
   }
 
   static String _n(String s) => TrackDedupe.normalize(s);
+
+  /// v1.0.12 · Géneros del selector de artistas (onboarding) → estilo. Todos
+  /// los géneros cuentan (antes solo rap, urbano y regional, y un usuario de
+  /// rock, pop o cumbia no sembraba nada).
+  static String? fromPickerGenre(String genreId) => switch (genreId) {
+    'rap_mx' || 'hiphop' => rap.id,
+    'urbano' => urbano.id,
+    'corridos' || 'regional' => regional.id,
+    'pop_latino' || 'baladas' || 'pop' => romantico.id,
+    'rock_es' || 'rock' || 'indie' => rock.id,
+    'cumbia' || 'salsa' || 'bachata' || 'tropical' => tropical.id,
+    'electronica' => electronica.id,
+    _ => null,
+  };
+
+  /// v1.0.12 · Búsquedas de respaldo para una sesión de [style]: primero
+  /// los artistas DEL USUARIO en ese estilo ([userArtists], de su historial
+  /// y Me gusta), luego búsquedas variadas del género. Nunca artistas fijos
+  /// de otra persona.
+  static List<String> sessionQueries(
+    MusicStyle style, {
+    List<String> userArtists = const [],
+    Random? rng,
+    int take = 3,
+  }) {
+    final r = rng ?? Random();
+    final own = <String>[];
+    final seen = <String>{};
+    for (final a in userArtists) {
+      final n = _n(a);
+      if (n.isEmpty || !seen.add(n)) continue;
+      own.add(a.trim());
+    }
+    final ownPick = (own.take(6).toList()..shuffle(r));
+    final out = <String>[];
+    // Deja al menos un hueco para descubrir algo del género.
+    final ownSlots = take <= 1 ? take : take - 1;
+    for (final a in ownPick.take(ownSlots)) {
+      out.add(a);
+    }
+    final generic = [...style.allQueries]..shuffle(r);
+    for (final q in generic) {
+      if (out.length >= take) break;
+      if (seen.contains(_n(q))) continue;
+      out.add(q);
+    }
+    return out;
+  }
 
   /// Estilo curado de un artista (listas de referentes), o null.
   static MusicStyle? curatedOf(String name) {
@@ -529,8 +739,8 @@ class MusicStyles {
   }
 
   /// Estilo de un artista. v1.0.11: las listas curadas mandan sobre lo
-  /// aprendido por escucha cercana (antes era al revés, y DAAZ entraba a
-  /// «Rap conciencia» solo por sonar junto a Green A / Solitario); y lo
+  /// aprendido por escucha cercana (antes era al revés, y un artista pop
+  /// entraba a «Rap conciencia» solo por sonar junto a raperos); y lo
   /// aprendido se descarta si el usuario lo fue saltando en ese estilo.
   static MusicStyle? ofArtist(
     String name, {
@@ -650,8 +860,8 @@ class StyleClusters {
   /// Agrupa lo que escucha el usuario en estilos reales.
   ///
   /// [samples] va en el orden en que se escuchó (lo más reciente primero):
-  /// los artistas sin estilo conocido (nicho: Green A, Solitario, Coy
-  /// Sifuentes…) toman el estilo de los artistas que suenan junto a ellos.
+  /// los artistas sin estilo conocido (nicho, de cualquier género) toman el
+  /// estilo de los artistas que suenan junto a ellos (escucha cercana).
   /// [extraArtistStyles] permite sumar artistas elegidos en el onboarding
   /// (nombre normalizado → id de estilo).
   static StyleClustering build(

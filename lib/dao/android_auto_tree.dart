@@ -60,6 +60,9 @@ class AutoIds {
   static const forgotten = 'forgotten';
   static const discoveries = 'discoveries';
   static const replay = 'replay';
+
+  /// v1.0.12: resultados de la lupa / micrófono de Android Auto.
+  static const search = 'search';
   static const folders = [
     recent,
     downloads,
@@ -67,6 +70,7 @@ class AutoIds {
     forgotten,
     discoveries,
     replay,
+    search,
   ];
 
   // Acciones.
@@ -141,6 +145,10 @@ class AutoTree {
       'android.media.browse.CONTENT_STYLE_BROWSABLE_HINT';
   static const playableKey = 'android.media.browse.CONTENT_STYLE_PLAYABLE_HINT';
   static const groupKey = 'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT';
+
+  /// v1.0.12: la raíz avisa a Android Auto que la app acepta búsquedas
+  /// (muestra la lupa / el micrófono en la pantalla del carro).
+  static const searchSupportedKey = 'android.media.browse.SEARCH_SUPPORTED';
   static const downloadKey = 'android.media.extra.DOWNLOAD_STATUS';
   static const list = 1;
   static const grid = 2;

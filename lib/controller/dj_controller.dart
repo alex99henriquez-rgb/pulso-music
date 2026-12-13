@@ -959,18 +959,38 @@ class DjController extends ChangeNotifier {
     if (online) {
       final total = favorites.length + forgotten.length + fresh.length;
       if (total < 45) {
-        await _loadExtras([
-          Mood.energy.queries.first,
-          Mood.relax.queries.first,
-        ]);
+        // v1.0.12: con pocos datos, relleno del estilo que MÁS escucha el
+        // usuario (con sus artistas); solo sin ningún estilo, por ánimo.
+        if (clusters.isNotEmpty) {
+          final top = clusters.first;
+          await _loadExtras(
+            MusicStyles.sessionQueries(
+              top.style,
+              userArtists: top.artists,
+              rng: _rng,
+              take: 2,
+            ),
+          );
+        } else {
+          await _loadExtras([
+            Mood.energy.queries.first,
+            Mood.relax.queries.first,
+          ]);
+        }
       }
       if (party) await _loadExtras(['fiesta latina', 'perreo']);
       // v1.0.11: estilo pedido → búsquedas ancladas a referentes reales,
       // 3 al azar (variedad entre sesiones); el filtro estricto del motor
       // descarta lo que no sea del estilo.
       if (style != null && _styleLoaded.add(style.id)) {
-        final qs = [...style.allQueries]..shuffle(_rng);
-        await _loadExtras(qs.take(3).toList());
+        // v1.0.12: primero TUS artistas de ese estilo, luego el género.
+        final own = clusters
+            .where((c) => c.style.id == style.id)
+            .expand((c) => c.artists)
+            .toList();
+        await _loadExtras(
+          MusicStyles.sessionQueries(style, userArtists: own, rng: _rng),
+        );
       }
     }
 

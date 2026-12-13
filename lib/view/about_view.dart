@@ -63,6 +63,7 @@ class _AboutViewState extends State<AboutView> {
   bool _backingUp = false;
   String? _updateStatus;
   String? _backupStatus;
+  UpdatePrefs _updatePrefs = UpdatePrefs.current;
 
   int _logoTaps = 0;
   DateTime _lastLogoTap = DateTime(2000);
@@ -120,6 +121,22 @@ class _AboutViewState extends State<AboutView> {
     });
   }
 
+  @override
+  void initState() {
+    super.initState();
+    UpdatePrefs.load().then((p) {
+      if (mounted) setState(() => _updatePrefs = p);
+    });
+    UpdateDao.loadInstalledVersion().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> _saveUpdatePrefs(UpdatePrefs p) async {
+    setState(() => _updatePrefs = p);
+    await UpdatePrefs.save(p);
+  }
+
   Future<void> _checkUpdates() async {
     if (_checkingUpdate) return;
     setState(() {
@@ -132,7 +149,7 @@ class _AboutViewState extends State<AboutView> {
     if (info != null) {
       await UpdateDao.showUpdateDialog(context, info);
     } else if (Platform.isAndroid) {
-      setState(() => _updateStatus = 'Tienes la última versión (${UpdateDao.currentVersion})');
+      setState(() => _updateStatus = 'Tienes la última versión (v${UpdateDao.currentVersion} · código ${UpdateDao.currentVersionCode})');
     } else {
       setState(() => _updateStatus = 'Versión ${UpdateDao.currentVersion}');
     }
@@ -239,6 +256,33 @@ class _AboutViewState extends State<AboutView> {
                 onTap: _checkingUpdate ? null : _checkUpdates,
                 trailing: _checkingUpdate ? const CupertinoActivityIndicator() : null,
               ),
+              tile(
+                icon: CupertinoIcons.cloud_download_fill,
+                title: 'Descargar actualizaciones solas',
+                subtitle: 'Pulso descarga la versión nueva y solo te pide tocar «Instalar»',
+                trailing: CupertinoSwitch(
+                  value: _updatePrefs.autoDownload,
+                  activeTrackColor: AppleMusicTheme.accent,
+                  onChanged: (v) => _saveUpdatePrefs(
+                    UpdatePrefs(autoDownload: v, wifiOnly: _updatePrefs.wifiOnly),
+                  ),
+                ),
+                color: const Color(0xFF34C759),
+              ),
+              if (_updatePrefs.autoDownload)
+                tile(
+                  icon: CupertinoIcons.wifi,
+                  title: 'Solo con Wi-Fi',
+                  subtitle: 'Con datos móviles solo te avisa',
+                  trailing: CupertinoSwitch(
+                    value: _updatePrefs.wifiOnly,
+                    activeTrackColor: AppleMusicTheme.accent,
+                    onChanged: (v) => _saveUpdatePrefs(
+                      UpdatePrefs(autoDownload: _updatePrefs.autoDownload, wifiOnly: v),
+                    ),
+                  ),
+                  color: const Color(0xFF00C2FF),
+                ),
               tile(
                 icon: CupertinoIcons.sparkles,
                 title: 'Novedades de cada versión',

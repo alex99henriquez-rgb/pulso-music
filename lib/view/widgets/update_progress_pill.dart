@@ -38,16 +38,29 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final failed = state.phase == UpdateDownloadPhase.failed;
+    final dismissible = failed ||
+        state.phase == UpdateDownloadPhase.available ||
+        state.phase == UpdateDownloadPhase.ready;
     final version = 'v${state.info.version}';
     final String label = switch (state.phase) {
+      UpdateDownloadPhase.available => 'Pulso $version disponible · Actualizar',
       UpdateDownloadPhase.downloading =>
-        'Actualizando a $version · ${(state.progress * 100).floor()} %',
+        'Descargando $version · ${(state.progress * 100).floor()} %',
+      UpdateDownloadPhase.ready => 'Pulso $version lista · Toca para instalar',
       UpdateDownloadPhase.installing => 'Instalando $version…',
       UpdateDownloadPhase.failed => 'No se pudo actualizar · Reintentar',
     };
+    final apk = state.apk;
+    final VoidCallback? onTap = switch (state.phase) {
+      UpdateDownloadPhase.available || UpdateDownloadPhase.failed => () =>
+          unawaited(UpdateDao.startManualDownload(state.info)),
+      UpdateDownloadPhase.ready when apk != null => () => unawaited(
+          UpdateDao.installReady(state.info, apk, context: context)),
+      _ => null,
+    };
 
     return GestureDetector(
-      onTap: failed ? () => unawaited(UpdateDao.startManualDownload(state.info)) : null,
+      onTap: onTap,
       child: Container(
         height: 34,
         padding: const EdgeInsets.only(left: 8, right: 12),
@@ -74,6 +87,16 @@ class _Pill extends StatelessWidget {
                     size: 19,
                     color: AppleMusicTheme.accent,
                   ),
+                UpdateDownloadPhase.available => const Icon(
+                    CupertinoIcons.arrow_down_circle_fill,
+                    size: 19,
+                    color: AppleMusicTheme.accent,
+                  ),
+                UpdateDownloadPhase.ready => const Icon(
+                    CupertinoIcons.checkmark_seal_fill,
+                    size: 19,
+                    color: AppleMusicTheme.accent,
+                  ),
               },
             ),
             const SizedBox(width: 8),
@@ -86,7 +109,7 @@ class _Pill extends StatelessWidget {
                 decoration: TextDecoration.none,
               ),
             ),
-            if (failed) ...[
+            if (dismissible) ...[
               const SizedBox(width: 6),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,

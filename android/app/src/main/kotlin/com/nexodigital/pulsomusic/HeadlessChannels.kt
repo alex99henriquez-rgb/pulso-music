@@ -57,6 +57,37 @@ object HeadlessChannels {
                 result.notImplemented()
             }
         }
+        // v1.0.12: la versión instalada también sin pantalla. Antes este canal
+        // solo existía en MainActivity: si Android Auto arrancaba la app, Dart
+        // no podía leer PackageInfo, se quedaba con «1.0.0» (y versionCode 0)
+        // y el motor reutilizado lo mostraba aunque luego se abriera la app.
+        MethodChannel(messenger, "apolo/updater").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "versionInfo" -> result.success(versionInfo(app))
+                "canInstall" -> result.success(AppUpdater.canInstall(app))
+                "openInstallSettings" -> {
+                    AppUpdater.openInstallPermissionSettings(app)
+                    result.success(null)
+                }
+                "install" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("ARG", "path requerido", null)
+                    } else {
+                        val main = android.os.Handler(android.os.Looper.getMainLooper())
+                        Thread {
+                            try {
+                                AppUpdater.install(app, path)
+                                main.post { result.success(true) }
+                            } catch (e: Exception) {
+                                main.post { result.error("INSTALL", e.message, null) }
+                            }
+                        }.start()
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         speech?.shutdown()
         speech = DjSpeech(app, messenger)
     }
@@ -65,6 +96,22 @@ object HeadlessChannels {
     fun release() {
         speech?.shutdown()
         speech = null
+    }
+
+    /** versionName / versionCode reales del paquete instalado (PackageInfo). */
+    fun versionInfo(context: Context): Map<String, Any?> {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+        return mapOf(
+            "versionName" to info.versionName,
+            "versionCode" to code,
+            "sdkInt" to Build.VERSION.SDK_INT,
+            "model" to "${Build.MANUFACTURER} ${Build.MODEL}"
+        )
     }
 
     fun hasStorageAccess(context: Context): Boolean =
