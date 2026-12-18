@@ -380,6 +380,9 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
   /// La app lo conecta con PlayerController.playFromSystem.
   Future<void> Function()? onPlayRequest;
 
+  /// v1.0.16: guardar la sesión antes de que la app se cierre.
+  Future<void> Function()? onBeforeTaskRemoved;
+
   /// Botón aleatorio (pantalla de bloqueo, notificación, Bluetooth, Auto).
   Future<void> Function(bool enabled)? onSetShuffle;
 
@@ -678,6 +681,10 @@ class ApoloAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
+    // v1.0.16: guardar cola, canción y segundo antes de cerrar.
+    try {
+      await onBeforeTaskRemoved?.call();
+    } catch (_) {}
     // Keep music playing in background when the user closes/swipes away the app.
     if (!player.playing) {
       await stop();

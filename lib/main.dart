@@ -299,6 +299,9 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _playlistController.addListener(syncAutoControls);
     syncAutoControls();
     _playerController.addListener(_syncFavoriteStar);
+    // v1.0.16
+    _audioHandler.onBeforeTaskRemoved = () =>
+        _playerController.saveResumeState(force: true);
     _playlistController.addListener(_syncFavoriteStar);
 
     ErrorReportDao.userName = () => _profileController.activeProfile.name;
@@ -310,6 +313,7 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     };
 
     _initFuture = _initAppData();
+    _playerController.bindRestoreGate(() => _initFuture);
 
     // v1.0.5: «Hey Google, reproduce … en Pulso Music» (MEDIA_PLAY_FROM_SEARCH
     // y playFromSearch de la sesión de medios: Asistente, Android Auto).
@@ -547,6 +551,8 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     );
     await BackupDao.restoreIfNeeded();
     await _profileController.init();
+    // v1.0.16: volver a la última canción y segundo (pausada, sin sonar).
+    await _playerController.restoreLastSession();
     await _historyController.init();
     await _statsController.init();
     await _tasteController.init();
@@ -593,6 +599,13 @@ class _AppleYtmAppState extends State<AppleYtmApp> with WidgetsBindingObserver {
     _telemetryDao.setAppForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) _noticeController.onAppResumed();
     if (state == AppLifecycleState.paused) _statsController.flush();
+    // v1.0.16: al salir de la app (o antes de que Android la cierre) se
+    // guarda dónde quedó la reproducción.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_playerController.saveResumeState(force: true));
+    }
   }
 
   @override

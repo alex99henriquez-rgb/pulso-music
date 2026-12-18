@@ -25,6 +25,7 @@ import '../dao/audio_proxy_dao.dart';
 import '../dao/download_dao.dart';
 import '../dao/error_report_dao.dart';
 import '../dao/network_dao.dart';
+import '../dao/playback_resume_dao.dart';
 import '../dao/playback_settings_dao.dart';
 import '../dao/stream_dao.dart';
 import '../dao/taste_dao.dart';
@@ -201,8 +202,22 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     };
     _initAudioSession();
+    // v1.0.16: mientras suena, guardar cada 10 s (si Android mata la app
+    // tras un rato, se pierde como mucho eso).
+    _resumeTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) {
+        if (_isPlaying && !_loadingTrack) unawaited(saveResumeState());
+      },
+    );
     _subs.add(
       _player.positionStream.listen((pos) {
+        // v1.0.16: sesión restaurada aún sin cargar: el reproductor vacío
+        // no debe pisar el segundo guardado.
+        if (_restoredPending &&
+            _player.processingState == ProcessingState.idle) {
+          return;
+        }
         _position = pos;
         if (pos > Duration.zero) {
           _lastKnownPosition = pos;
@@ -236,6 +251,10 @@ class PlayerController extends ChangeNotifier {
     _subs.add(
       _player.playerStateStream.listen((state) {
         _watchUnexpectedPause(state);
+        // v1.0.16: al pausar se guarda el segundo exacto.
+        if (_isPlaying && !state.playing && !_loadingTrack) {
+          unawaited(saveResumeState(force: true));
+        }
         _isPlaying = state.playing;
         final bufferingNow =
             state.processingState == ProcessingState.buffering ||
@@ -885,16 +904,54 @@ class PlayerController extends ChangeNotifier {
     await _loadAndPlayCurrent();
   }
 
+  /// Hay canción en la cola pero el reproductor no la tiene cargada.
+  bool get _idleWithTrack =>
+      currentTrack != null &&
+      !_loadingTrack &&
+      _player.processingState == ProcessingState.idle;
+
+  /// Segundo desde el que reintentar una carga que falló.
+  Duration? get _retryPosition {
+    final p = _position > Duration.zero ? _position : _lastKnownPosition;
+    return p > Duration.zero ? p : null;
+  }
+
   Future<void> togglePlayPause() async {
     if (_isPlaying) {
       await _audioHandler.pause();
+    } else if (_restoredPending ||
+        _idleWithTrack ||
+        (_restoreFuture == null && _queue.isEmpty)) {
+      // v1.0.16: canción restaurada, todavía no cargada en el reproductor
+      // (o la carga anterior falló, p. ej. sin internet).
+      if (_restoreFuture == null && _queue.isEmpty) {
+        try {
+          await _beforeRestore?.call().timeout(const Duration(seconds: 8));
+        } catch (_) {}
+      }
+      await restoreLastSession();
+      if (_restoredPending) {
+        await _resumeRestored(autoplay: true);
+      } else if (_idleWithTrack) {
+        await _loadAndPlayCurrent(resumeAt: _retryPosition);
+      }
     } else {
       await _audioHandler.play();
     }
   }
 
   Future<void> seek(Duration pos) async {
+    if (_restoredPending) {
+      // v1.0.16: mover la barra antes de darle Play a la canción restaurada.
+      _resumeAt = pos < Duration.zero ? Duration.zero : pos;
+      _position = _resumeAt!;
+      _lastKnownPosition = _position;
+      notifyListeners();
+      unawaited(saveResumeState(force: true));
+      return;
+    }
     await _audioHandler.seek(pos);
+    unawaited(saveResumeState(force: true));
   }
 
   /// Player (software) volume, 0..1. Desktop has no hardware volume keys
@@ -951,6 +1008,13 @@ class PlayerController extends ChangeNotifier {
   /// played more than 3 s restarts instead; swiping always changes song.
   Future<void> skipPrevious({bool restartIfPlayed = true}) async {
     if (restartIfPlayed && _position.inSeconds > 3) {
+      if (_restoredPending) {
+        _resumeAt = Duration.zero;
+        _position = Duration.zero;
+        notifyListeners();
+        unawaited(saveResumeState(force: true));
+        return;
+      }
       await _player.seek(Duration.zero);
       return;
     }
@@ -971,6 +1035,7 @@ class PlayerController extends ChangeNotifier {
     _pickShuffleNext();
     _publishModes();
     notifyListeners();
+    unawaited(saveResumeState(force: true));
   }
 
   /// v1.0.14: aleatorio / repetir visibles en la notificación y el bloqueo.
@@ -988,12 +1053,28 @@ class PlayerController extends ChangeNotifier {
   /// v1.0.14 · «Play» desde fuera de la app con el reproductor vacío (idle):
   /// vuelve a cargar la canción actual en vez de no hacer nada.
   Future<void> playFromSystem() async {
+    // Si todavía no empezó a restaurar (Play desde Android Auto apenas
+    // arranca el servicio), esperar a que la app termine de cargar.
+    if (_restoreFuture == null && _queue.isEmpty) {
+      try {
+        await _beforeRestore?.call().timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    await restoreLastSession();
     if (_currentIndex < 0 || _currentIndex >= _queue.length) {
       unawaited(_player.play().catchError((_) {}));
       return;
     }
+    if (_restoredPending) {
+      // v1.0.16: Play desde notificación, bloqueo, audífonos o Android Auto
+      // después de que Android cerró la app.
+      await _resumeRestored(autoplay: true);
+      return;
+    }
     if (_player.processingState == ProcessingState.idle) {
-      await _loadAndPlayCurrent();
+      // v1.0.16: si el reproductor se detuvo (p. ej. se cerró la app en
+      // pausa), seguir desde el segundo donde iba, no desde el inicio.
+      await _loadAndPlayCurrent(resumeAt: _retryPosition);
     } else {
       unawaited(_player.play().catchError((_) {}));
     }
@@ -1382,10 +1463,15 @@ class PlayerController extends ChangeNotifier {
     bool altRetried = false,
     bool forceSubstitute = false,
     int? pauseMark,
+    // v1.0.16: dejar la canción cargada y pausada (sesión restaurada).
+    bool startPaused = false,
   }) async {
     final pauses = pauseMark ?? _audioHandler.pauseCount;
     final track = currentTrack;
     if (track == null) return;
+    // v1.0.16: cualquier carga nueva (otra canción elegida, siguiente…)
+    // reemplaza la sesión restaurada que estaba esperando Play.
+    _restoredPending = false;
     final automatic = _autoAdvance;
     _autoAdvance = false;
     if (!automatic) {
@@ -1469,7 +1555,11 @@ class PlayerController extends ChangeNotifier {
         _statusHint = null;
         notifyListeners();
         fadedIn = true;
-        unawaited(_playWithFadeIn(gen, pauses));
+        if (startPaused) {
+          await _stayPaused(gen);
+        } else {
+          unawaited(_playWithFadeIn(gen, pauses));
+        }
         return;
       }
 
@@ -1493,7 +1583,11 @@ class PlayerController extends ChangeNotifier {
         _statusHint = null;
         notifyListeners();
         fadedIn = true;
-        unawaited(_playWithFadeIn(gen, pauses));
+        if (startPaused) {
+          await _stayPaused(gen);
+        } else {
+          unawaited(_playWithFadeIn(gen, pauses));
+        }
         return;
       }
 
@@ -1597,7 +1691,11 @@ class PlayerController extends ChangeNotifier {
       _statusHint = null;
       notifyListeners();
       fadedIn = true;
-      unawaited(_playWithFadeIn(gen, pauses));
+      if (startPaused) {
+        await _stayPaused(gen);
+      } else {
+        unawaited(_playWithFadeIn(gen, pauses));
+      }
     } on PlayerInterruptedException {
       // Normal when user or playlist rapidly switches tracks; ignore cleanly.
     } catch (e, st) {
@@ -1706,6 +1804,18 @@ class PlayerController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// v1.0.16: la canción quedó cargada en su segundo; no empieza sola.
+  Future<void> _stayPaused(int gen) async {
+    _audioHandler.endTransition();
+    ++_volumeRampId;
+    try {
+      await _player.setVolume(1);
+    } catch (_) {}
+    if (gen != _playGeneration) return;
+    _isPlaying = false;
+    notifyListeners();
   }
 
   Future<void> _playWithFadeIn(int gen, int pauseMark) async {
@@ -1892,6 +2002,24 @@ class PlayerController extends ChangeNotifier {
   void notifyListeners() {
     super.notifyListeners();
     _scheduleRefill();
+    _scheduleResumeSaveOnChange();
+  }
+
+  Timer? _resumeChangeDebounce;
+
+  /// v1.0.16: cambio de canción o de cola → guardar pronto (agrupado).
+  void _scheduleResumeSaveOnChange() {
+    if (!_restoreDone && _restoreFuture != null) return;
+    if (_queue.isEmpty || _currentIndex < 0) return;
+    if (_lastSavedIndex == _currentIndex &&
+        _lastSavedQueueLen == _queue.length &&
+        _lastSavedEpoch == _queueEpoch) {
+      return;
+    }
+    _resumeChangeDebounce?.cancel();
+    _resumeChangeDebounce = Timer(const Duration(milliseconds: 800), () {
+      unawaited(saveResumeState(force: true));
+    });
   }
 
   /// Revisión barata en cada cambio (empezar, saltar, reordenar, quitar,
@@ -2144,6 +2272,10 @@ class PlayerController extends ChangeNotifier {
     _queueEpoch++;
     _queue = [];
     _currentIndex = -1;
+    _restoredPending = false;
+    _resumeAt = null;
+    // v1.0.16: la sesión guardada era del perfil anterior.
+    unawaited(PlaybackResumeDao.clear());
     _currentStream = null;
     _position = Duration.zero;
     _buffered = Duration.zero;
@@ -2155,8 +2287,152 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+
+  // v1.0.16 · Seguir donde se quedó --------------------------------------
+  //
+  // Guarda la cola, la canción y el segundo en disco, y al abrir la app de
+  // nuevo (arranque en frío) los restaura SIN reproducir: el mini
+  // reproductor muestra la canción pausada y, al darle Play, se carga
+  // (archivo descargado o stream nuevo de YouTube) y sigue en ese segundo.
+
+  Timer? _resumeTimer;
+
+  /// La cola se restauró del disco pero la canción aún no se cargó en el
+  /// reproductor (processingState idle).
+  bool _restoredPending = false;
+  bool get restoredPending => _restoredPending;
+
+  /// Segundo donde seguir al cargar la canción restaurada.
+  Duration? _resumeAt;
+
+  Future<void>? _restoreFuture;
+
+  /// v1.0.16: inicialización de la app (respaldo, perfiles) que debe
+  /// terminar antes de leer la sesión guardada.
+  Future<void> Function()? _beforeRestore;
+  void bindRestoreGate(Future<void> Function() gate) => _beforeRestore = gate;
+  bool _restoreDone = false;
+  int _lastSavedPositionMs = -1;
+  int _lastSavedIndex = -1;
+  int _lastSavedQueueLen = -1;
+  int _lastSavedEpoch = -1;
+
+  /// Carga la última sesión guardada si el reproductor está vacío. Se puede
+  /// llamar varias veces: solo corre una vez.
+  Future<void> restoreLastSession() => _restoreFuture ??= _restoreLastSession();
+
+  Future<void> _restoreLastSession() async {
+    try {
+      if (_queue.isNotEmpty || _loadingTrack) return;
+      final snap = await PlaybackResumeDao.load();
+      if (snap == null) return;
+      // El usuario ya eligió algo mientras se leía el archivo.
+      if (_queue.isNotEmpty || _loadingTrack) return;
+      final profile = await PlaybackResumeDao.activeProfileId();
+      if (snap.profileId != profile) return;
+      if (_queue.isNotEmpty || _loadingTrack) return;
+
+      _queueEpoch++;
+      _queue = List<TrackDto>.from(snap.queue);
+      _currentIndex = snap.index;
+      _shuffle = snap.shuffle;
+      _repeat = PlaybackRepeatMode.values.firstWhere(
+        (m) => m.name == snap.repeat,
+        orElse: () => PlaybackRepeatMode.off,
+      );
+      _radioMode = snap.radioMode;
+      _pinned
+        ..clear()
+        ..addAll(snap.pinned);
+      final track = currentTrack;
+      if (track == null) return;
+      var pos = Duration(milliseconds: snap.positionMs);
+      final len = track.durationSeconds ?? 0;
+      // Si se guardó casi al final, empezar la canción de nuevo.
+      if (len > 0 && pos >= Duration(seconds: len) - const Duration(seconds: 3)) {
+        pos = Duration.zero;
+      }
+      _resumeAt = pos;
+      _position = pos;
+      _lastKnownPosition = pos;
+      _duration = Duration(seconds: len);
+      _isPlaying = false;
+      _restoredPending = true;
+      _lastSavedPositionMs = pos.inMilliseconds;
+      _lastSavedIndex = _currentIndex;
+      _lastSavedQueueLen = _queue.length;
+      _lastSavedEpoch = _queueEpoch;
+      _publishModes();
+      _publishMediaItem(track);
+      unawaited(_updatePalette(track));
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _restoreDone = true;
+    }
+  }
+
+  /// Carga la canción restaurada en el segundo guardado.
+  /// [autoplay] false: queda lista y pausada.
+  Future<void> _resumeRestored({required bool autoplay}) async {
+    if (!_restoredPending) return;
+    final at = _resumeAt ?? _position;
+    _restoredPending = false;
+    _resumeAt = null;
+    if (currentTrack == null) return;
+    await _loadAndPlayCurrent(
+      resumeAt: at > Duration.zero ? at : null,
+      startPaused: !autoplay,
+    );
+  }
+
+  /// Guarda la sesión actual (cola, índice, segundo, modos).
+  Future<void> saveResumeState({bool force = false}) async {
+    try {
+      if (!_restoreDone && _restoreFuture != null) return;
+      if (_queue.isEmpty || currentTrack == null) return;
+      Duration pos;
+      if (_restoredPending) {
+        pos = _resumeAt ?? _position;
+      } else if (_loadingTrack) {
+        pos = _position;
+      } else {
+        pos = _player.position;
+        if (pos <= Duration.zero && _position > Duration.zero) pos = _position;
+      }
+      final ms = pos.inMilliseconds;
+      if (!force &&
+          (ms - _lastSavedPositionMs).abs() < 2000 &&
+          _lastSavedIndex == _currentIndex &&
+          _lastSavedQueueLen == _queue.length &&
+          _lastSavedEpoch == _queueEpoch) {
+        return;
+      }
+      _lastSavedPositionMs = ms;
+      _lastSavedIndex = _currentIndex;
+      _lastSavedQueueLen = _queue.length;
+      _lastSavedEpoch = _queueEpoch;
+      await PlaybackResumeDao.save(
+        PlaybackResumeSnapshot(
+          profileId: await PlaybackResumeDao.activeProfileId(),
+          queue: List<TrackDto>.from(_queue),
+          index: _currentIndex,
+          positionMs: ms,
+          shuffle: _shuffle,
+          repeat: _repeat.name,
+          autoplayRadio: _autoplayRadio,
+          radioMode: _radioMode,
+          pinned: _pinned.toList(),
+          savedAt: DateTime.now(),
+        ),
+      );
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _resumeTimer?.cancel();
+    _resumeChangeDebounce?.cancel();
     _cancelStallWatchdog();
     ++_tailId;
     unawaited(_stopTail());

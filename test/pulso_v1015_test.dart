@@ -28,12 +28,11 @@ List<TrackDto> _batch(String p, int n) => [
 ];
 
 void main() {
-  test('versión 1.0.15 (26)', () {
-    expect(kPulsoVersion, '1.0.15');
-    expect(kPulsoVersionCode, 26);
+  test('versión 1.0.15 (26) o posterior', () {
+    expect(kPulsoVersionCode, greaterThanOrEqualTo(26));
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.0.15+26'),
+      contains('version: $kPulsoVersion+$kPulsoVersionCode'),
     );
   });
 
